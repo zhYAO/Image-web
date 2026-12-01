@@ -58,6 +58,7 @@ describe("home commerce carousel", () => {
     expect(visibleNames()).toEqual(["商品套图", "A+ 详情页", "爆款图复刻"]);
     fireEvent.keyDown(region(), { key: "ArrowRight" });
     expect(visibleNames()).toEqual(["爆款图复刻", "AI 商品图", "服装商品图片"]);
+    expect(links[4]).toHaveTextContent("填写商品资料，将生成的提示词带到生图工作台编辑。");
     expect(screen.getByText("3–5 / 5")).toBeInTheDocument();
     expect([...container.querySelectorAll("a")]).toEqual(links);
     fireEvent.keyDown(region(), { key: "ArrowLeft" });
