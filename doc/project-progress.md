@@ -1,10 +1,17 @@
 # ZImage 项目进度
 
+## 2026-12-01 · 原版 Web UI 桌面画板本地核验
+
+- 采用 [00 · ZImage Web UI 归档画板](https://www.figma.com/design/UhuJceVw3CZMfIIcy4qlll/ZImage-%C2%B7-Web-UI-%E5%BD%92%E6%A1%A3?node-id=0-1)。登录、账户和电商操作区复用现有主题变量。桌面浏览器实测登录标题为 28 px，登录、商品套图与服装页的主按钮高 44 px、圆角 12 px。
+- 在 Next 本地 Mock 核对品牌首页、邮箱及手机登录入口、工作台两种模式、电商目录与五个场景、资产空状态和账户积分。Vite 静态构建也核对了首页、目录、场景封面和服装入口文案。账户首次打开和刷新都能从占位内容更新为 Mock 余额。对延迟加载的积分区域增加了回归测试。
+- 服装页沿用原版布局，首页、目录及工作台轮播共用提示词流程说明。已在浏览器填写样例商品资料，确认其进入可编辑的工作台图片草稿。此次验收停在发送前，未产生模型费用。历史固定排版任务沿用原有查看和下载流程。
+- 最终本地检查通过 lint、类型检查、Next 和 Vite 构建、Web 1,235 项、Domain 286 项、两组预算检查各 5 项。Frontend 238/240 项通过，另外 2 项在 Windows 创建符号链接时返回 `EPERM`，未执行到断言。生产环境、真实登录及付费生成未在本轮验收。
+
 ## 2026-11-25 · 合并后自动发布：计划已复核，生产开关仍关
 
 `main@a0de637` 的[最近一次合并构建](https://github.com/zhYAO/Image-web/actions/runs/45539467107)成功，`publish` 跳过。07:02 UTC 上海 ECS 检查与公网核对均为原后端 `7a811b3`、原前端 `release-7a811b326aa4`。受限密钥已通过身份认证，但服务器缺 `/usr/bin/gh`、独立验签根和目标兼容策略，账户执行路径与 systemd preload 也未就绪。公网匿名入口正常，证书到期时间为 2026-12-16 14:41 UTC。
 
-本轮只交付[两工作流实施计划](../docs/superpowers/plans/2026-11-25-1506-fix-aliyun-merge-release-plan.md)和[复核记录](../docs/superpowers/reviews/2026-11-25-aliyun-merge-release-review.md)。下一步是开关关闭时提交实施 PR：修复硬链接影响切换/回退的问题，迁移有效检查后从四个工作流减到两个，再安排首次维护窗口。本轮未删工作流、未更改生产配置、未重启或发布。
+本轮只交付[两工作流实施计划](https://github.com/zhYAO/Image-web/blob/2eed4f1bf89e8d51988514a5ab1874d43048a282/docs/superpowers/plans/2026-11-25-1506-fix-aliyun-merge-release-plan.md)和[复核记录](../docs/superpowers/reviews/2026-11-25-aliyun-merge-release-review.md)。下一步是开关关闭时提交实施 PR：修复硬链接影响切换/回退的问题，迁移有效检查后从四个工作流减到两个，再安排首次维护窗口。本轮未删工作流、未更改生产配置、未重启或发布。
 
 ## 2026-11-06 13:46UTC M7与A+发布准备已验证，正式价格仍关闭
 
@@ -170,7 +177,7 @@ Mac锁屏问题已解除，不再要求重复解锁。按用户指示使用当�
 - 新root工具及具体策略/批准文件尚未安装。真正DB before/after合约、Worker/配置与全组织Free余量需取证；正式F1批准、真实账号/旧标签验收和聊天可用性需解决。M6默认关闭新聊天费率，当前工具只能接受明确批准的关闭状态，未获这种产品影响批准时不可开放；不默默启用价格、模型映射或付费调用。
 - 05:12:51UTC只读生产DB：141847699字节、41迁移，M6表仍不存在；SSH确认service active、backend fb4fb09/f0 release-fb4fb09f909c、paired策略不存在、无维护标记；ready/meta均200。数据库大小不代表所有Free月度余量，也不保证未来不超额。无生产配置/权限/密钥/服务变更，无新备份或旧数据处理。
 
-[实际协调器与固定root边界](./separation/20261106-actual-paired-coordinator.md) · [不复制Cookie的浏览器交接](./separation/20261106-browser-readonly-verifier.md) · [实施计划及决策记录](../docs/superpowers/plans/2026-11-06-actual-paired-coordinator.md)。主会话先协调源码隔离传输的具体审批；用户目前不需要登录或提供任何凭据。任务证据：verification/paired-coordinator-final.json、paired-coordinator-{final-paired,final-backend,final-browser}.log、paired-coordinator-project-regression-approved.log及source-transfer-review.json。
+[实际协调器与固定root边界](./separation/20261106-actual-paired-coordinator.md) · [不复制Cookie的浏览器交接](./separation/20261106-browser-readonly-verifier.md) · [实施计划及决策记录](https://github.com/zhYAO/Image-web/blob/2eed4f1bf89e8d51988514a5ab1874d43048a282/docs/superpowers/plans/2026-11-06-actual-paired-coordinator.md)。主会话先协调源码隔离传输的具体审批；用户目前不需要登录或提供任何凭据。任务证据：verification/paired-coordinator-final.json、paired-coordinator-{final-paired,final-backend,final-browser}.log、paired-coordinator-project-regression-approved.log及source-transfer-review.json。
 
 ## 2026-11-06 配对策略、本机只读验证及M6原子载荷准备
 
@@ -271,7 +278,7 @@ Mac锁屏问题已解除，不再要求重复解锁。按用户指示使用当�
 - 既有服务器配置归档20,480字节、root0600/父目录0700存在；未打开或复制其中秘密。没有验证数据库/Storage恢复备份。Mac旧libpq客户端14.5不能dump生产PG17，服务器无客户端；未安装或重置数据库密码。准备清单提出受保护加密目录和Mac加密副本，目的地/接收者及兼容工具仍需具体协调后才能导出。
 - 历史发布operation仍opened/writesMayHaveOpened=true，禁止旧自动recover或只改current指针。正常root发布策略文件缺失，且本次schema/Worker/catalog变化不能伪装成相同版本；需审核迁移维护、前后端配对回退和数据库前向修复。未更改安全设置或绕过门禁。
 
-最终代码指纹`f51257bd642006317e49777c4b9aefff89b9d3b5baf072954468f5391f837b45`，完整回归及构建前后源码不变。既有Pages目录和Sentry全局错误处理提示未升级为失败，未为消除提示修改生产。详证为任务目录verification/free-runtime-final-acceptance.json、free-runtime-*.log、free-runtime-backup-readonly.json及production-recovery-preparation.md；实施计划见[Free Worker恢复计划](../docs/superpowers/plans/2026-11-05-free-worker-recovery.md)。当前仍未提交，保留原分支与用户next-env和剩余23项.env配置；下节为Free修复前完整候选的验收基线。
+最终代码指纹`f51257bd642006317e49777c4b9aefff89b9d3b5baf072954468f5391f837b45`，完整回归及构建前后源码不变。既有Pages目录和Sentry全局错误处理提示未升级为失败，未为消除提示修改生产。详证为任务目录verification/free-runtime-final-acceptance.json、free-runtime-*.log、free-runtime-backup-readonly.json及production-recovery-preparation.md；实施计划见[Free Worker恢复计划](https://github.com/zhYAO/Image-web/blob/2eed4f1bf89e8d51988514a5ab1874d43048a282/docs/superpowers/plans/2026-11-05-free-worker-recovery.md)。当前仍未提交，保留原分支与用户next-env和剩余23项.env配置；下节为Free修复前完整候选的验收基线。
 
 ## 2026-11-05 A+、集中供应商密钥及新计费本地验收
 
@@ -1135,7 +1142,7 @@ Mac锁屏问题已解除，不再要求重复解锁。按用户指示使用当�
 - 产品与技术边界：[`requirements.md`](./requirements.md)、[`tech-selection.md`](./tech-selection.md)、[`architecture.md`](./architecture.md)
 - Phase 1 运维入口：[`delivery/phase1/operations-runbook.md`](./delivery/phase1/operations-runbook.md)
 - Phase 1 历史快照：[`project-survey.md`](./delivery/phase1/project-survey.md)、[`technical-design.md`](./delivery/phase1/technical-design.md)、[`review.md`](./delivery/phase1/review.md)、[`verification-report.md`](./delivery/phase1/verification-report.md)、[`change-log.md`](./delivery/phase1/change-log.md)
-- 已批准实施计划：[`2026-08-24-phase1-web.md`](../docs/superpowers/plans/2026-08-24-phase1-web.md)
+- 已批准实施计划：[`2026-08-24-phase1-web.md`](https://github.com/zhYAO/Image-web/blob/e78b2a42a4a0591462ba12c5fe574233fbca1fb6/docs/superpowers/plans/2026-08-24-phase1-web.md)
 
 ## 维护要求
 
@@ -1426,3 +1433,10 @@ The workflow requires a supplied measured target, a compatible trusted runner, r
 
 - 删除 7 个无运行时引用的源码文件和 3 个专用测试。涉及独立分析占位模块、服装源图复用实验、旧电商目录组件和旧脱敏工具。移除环境模板中的源图复用开关，保留现行服装加载配置用例。公开目录、历史批次读写和隐私回归分别覆盖实际 Next 页面、Vite 预渲染、Web 日志及 Worker Sentry 入口。
 - Node 24.19.0 下通过仓库 lint 与三个包的类型检查。Web 1,233 项、领域契约 286 项、Worker 189 项、验收预算 5 项通过。Vite 238 项通过，另有两项因本机符号链接权限跳过。Vite 构建和公开目录产物检查通过。Next Mock 构建完成编译、类型检查和静态生成，独立产物的 7 项本地 HTTP 检查通过。重复构建的临时文件清理被批量删除保护拦截。
+
+### 2026-12-01 仓库收敛（本地）
+
+- Vite 和 Next 共用账号操作表单及媒体查询 Hook，各入口保留原有的账号刷新与首页导航。商品 ZIP 的缓冲和流式导出共用文件头与目录编码，PNG 和 ZIP 共用 Node.js 的 CRC32。与 `main@2eed4f1` 对比，4 组 ZIP 样例的完整字节及流式分块一致。
+- 删除退役服装渲染性能实验的 4 个辅助脚本和 2 个测试文件。旧模型草稿迁移与登录回跳的独有断言并入对应测试。移除 14 份已由现行文档或验收记录接替的实施计划。原文、实施决策和当时的验证记录可从[清理前的计划目录](https://github.com/zhYAO/Image-web/tree/2eed4f1bf89e8d51988514a5ab1874d43048a282/docs/superpowers/plans)查阅。
+- Node 24.19.0、pnpm 11.19.0 下，lint、三个包的类型检查、领域 286 项、Web 1,234 项、Worker 189 项和验收预算 5 项通过。Vite 构建产出 5 个公开页面。Next Mock 构建及独立产物的 7 项本地 HTTP 检查通过。
+- Windows 前端套件 238/240 项通过。`dev-server.test.ts` 和 `static-resources.test.ts` 各有 1 项在创建符号链接夹具时收到 `EPERM`。数据库、Linux 发布流水线和生产环境未在本轮验证。

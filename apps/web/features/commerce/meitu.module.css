@@ -549,13 +549,14 @@
 .editor .primary {
   flex: 1;
   width: 100%;
-  min-height: 43px;
+  min-height: 44px;
+  padding-inline: 16px;
   background: var(--z-primary);
   color: var(--z-on-primary);
   border: 0;
-  font-weight: 600;
-  font-size: 13px;
-  border-radius: 8px;
+  font-weight: 500;
+  font-size: var(--z-font-body);
+  border-radius: var(--z-radius-control);
 }
 .editor .primary:disabled {
   opacity: 1;
@@ -1475,8 +1476,9 @@ background: var(--z-primary);
 background: var(--z-primary-hover);
   box-shadow: 0 4px 14px #7050b51c;
 }
-.primary:active {
-transform: scale(0.985);
+.editor .primary:not(:disabled):active {
+  background: var(--z-primary-active);
+  transform: scale(0.985);
 }
 .actionBar {
 padding: 16px 22px 13px;

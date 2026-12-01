@@ -436,7 +436,7 @@ export function ApparelWorkspace({
       </div>
       <aside className={`${styles.preview} ${!task?.runs.length ? styles.previewWithExamples : ""}`}>
         <header>
-          <div><span className={styles.overline}>APPAREL STUDIO</span><h2>整套效果</h2></div>
+          <div><span className={styles.overline}>APPAREL STUDIO</span><h2>{task?.runs.length ? "历史整套效果" : "整套效果示例"}</h2></div>
           {task && (
             <span>
               方案 v{task.revision} · 版式 {APPAREL_LAYOUT_VERSION}
@@ -523,10 +523,11 @@ export function ApparelWorkspace({
               </div>
             </ImageGallery>
             <details className={styles.exampleNotes}>
-              <summary>示例说明与成品保留规则</summary>
-            <p>原创 AI 示例 · 虚构商品，仅展示排版。成分、尺码和文案不作为商品事实，也不会填入你的方案。</p>
-            <p>5 张 750 × 1000 主图 + 790px 详情模块 · 点击查看原始 JPEG</p>
-            <p>完整成品保存 90 天，修改后整套排版新版本。</p>
+              <summary>示例与历史成品说明</summary>
+              <p>原创 AI 示例 · 虚构商品，仅展示历史固定排版。示例资料不会填入你的方案。</p>
+              <p>历史版式包含 5 张 750 × 1000 主图及 790 px 宽的详情模块。点击示例可查看原始 JPEG。</p>
+              <p>当前流程根据商品资料准备中文提示词，前往生图工作台后可编辑，发送后按所选模型生图和计费。</p>
+              <p>历史固定排版成品原定保留 90 天，实际有效期以任务记录为准。未过期的成品仍可下载。</p>
             </details>
           </section>
         )}

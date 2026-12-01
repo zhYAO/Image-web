@@ -28,6 +28,7 @@ describe('chat provider SSE adapter', () => {
 
   it('rejects retired MiniMax even when credentials remain configured', () => {
     vi.stubEnv('MINIMAX_API_KEY','retained-test-key');
+    vi.stubEnv('ZIMAGE_MINIMAX_CHAT_MODEL','MiniMax-M3');
     expect(()=>resolveChatProvider('minimax')).toThrow(ChatProviderFailure);
   });
 

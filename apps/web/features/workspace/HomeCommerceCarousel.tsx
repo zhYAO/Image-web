@@ -15,7 +15,7 @@ import {
   type CSSProperties,
   type PointerEvent,
 } from "react";
-import { useMediaQuery } from "@/app/use-media-query";
+import { useMediaQuery } from "@/features/platform/use-media-query";
 import { commerceExampleForScene } from "@/features/commerce/commerce-examples";
 import { commerceHref } from "./workspace-route";
 import styles from "./home-commerce-carousel.module.css";

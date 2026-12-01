@@ -2,7 +2,7 @@
 
 import type { PropsWithChildren } from "react";
 import { useLayoutEffect } from "react";
-import { useMediaQuery } from "./use-media-query";
+import { useMediaQuery } from "@/features/platform/use-media-query";
 
 export function AppProviders({ children }: PropsWithChildren) {
   const dark = useMediaQuery("(prefers-color-scheme: dark)");

@@ -1,5 +1,7 @@
 # Static frontend implementation handoff — 2026-10-29
 
+This record describes the October migration. For the current shared components, platform adapters and build commands, see the [frontend README](README.md).
+
 Only new `apps/frontend/**` implementation files were written. The coordinator
 created `apps/frontend/package.json` and owns its updates/install/lockfile.
 No existing application source, shared config, production service, DB, Worker,

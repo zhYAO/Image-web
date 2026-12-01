@@ -1,10 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Suspense } from 'react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TRIAL_CREDIT_CATALOG, type CreditItem } from '@zimage/domain';
 const mocks = vi.hoisted(() => ({ wallet: vi.fn(), confirm: vi.fn(),catalog:vi.fn() }));
 vi.mock('@/features/auth/AuthStatusProvider', () => ({ useAuthStatus: () => ({status:'authorized'}) }));
 vi.mock('@/gateways', () => ({ getWorkspaceGateway: () => ({getCreditCatalog: async () => mocks.catalog()??TRIAL_CREDIT_CATALOG, getCreditWallet:mocks.wallet}) }));
-import { CreditFee, ModelCreditPrice, CreditsProvider, useCredits } from '@/features/credits/CreditsProvider';
+import { CreditAccount, CreditBalance, CreditFee, ModelCreditPrice, CreditsProvider, useCredits } from '@/features/credits/CreditsProvider';
 const items: CreditItem[] = [{operation:'chat',provider:'doubao',model:'doubao',resolution:'',count:1}];
 function Probe() {
   const state = useCredits();
@@ -26,6 +29,40 @@ describe('credit confirmation UI', () => {
     expect(await screen.findByText(/积分服务暂不可用/)).toBeVisible();
     expect(screen.queryByText(/0.00/)).not.toBeInTheDocument();
   });
+});
+
+it('hydrates delayed credit displays after the parent provider has already loaded the wallet', async () => {
+  mocks.catalog.mockReturnValue(TRIAL_CREDIT_CATALOG);
+  mocks.wallet.mockResolvedValue({ availableMinor: 1000, frozenMinor: 0, spentMinor: 0 });
+  let allowHydration!: () => void;
+  const hydrationGate = new Promise<void>(resolve => { allowHydration = resolve; });
+  let waiting = false;
+  function CreditDisplays() {
+    if (waiting) throw hydrationGate;
+    return <><CreditBalance /><CreditAccount /></>;
+  }
+  function App() {
+    return <CreditsProvider><Probe /><Suspense><CreditDisplays /></Suspense></CreditsProvider>;
+  }
+  const container = document.createElement('div');
+  container.innerHTML = renderToString(<App />);
+  document.body.append(container);
+  expect(container.textContent).toContain('积分详情');
+  const onRecoverableError = vi.fn();
+  waiting = true;
+  const root = hydrateRoot(container, <App />, { onRecoverableError });
+  try {
+    await screen.findByText('本次 0.02 积分');
+    await act(async () => {
+      waiting = false;
+      allowHydration();
+    });
+    expect(await screen.findByRole('button', { name: '查看积分与模型价格' })).toHaveTextContent('10.00 积分');
+    expect(onRecoverableError).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
 });
 
 it('labels token spending as a versioned cap and shows actual input/output/cache tariffs',async()=>{mocks.wallet.mockResolvedValue({availableMinor:1000,frozenMinor:0,spentMinor:0});mocks.catalog.mockReturnValue({...TRIAL_CREDIT_CATALOG,prices:[{operation:'chat',provider:'doubao',model:'doubao',resolution:'',unitMinor:150,label:'豆包',billingMode:'usage_capped',rateVersion:'synthetic-rate',tokenTariff:{inputPerMillionNano:'28800000000',cachedInputPerMillionNano:'1440000000',outputPerMillionNano:'144000000000',maxInputTokens:32000,maxOutputTokens:4000}}]});render(<CreditsProvider><Probe/><ModelCreditPrice operation="chat" provider="doubao" model="doubao"/></CreditsProvider>);await screen.findByText(/每百万 token：输入 28.8/);expect(screen.queryByText(/1.50 积分\/次/)).toBeNull();fireEvent.click(screen.getByRole('button',{name:'恢复原请求'}));expect(mocks.confirm).toHaveBeenCalledWith({version:TRIAL_CREDIT_CATALOG.version,totalMinor:150,rateVersion:'synthetic-rate'});});

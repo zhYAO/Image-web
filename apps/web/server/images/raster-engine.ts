@@ -1,5 +1,5 @@
-import { deflateSync } from 'node:zlib';
-import { crc32, inspectRaster, InvalidRaster, type RasterLimits } from './raster-header.ts';
+import { crc32, deflateSync } from 'node:zlib';
+import { inspectRaster, InvalidRaster, type RasterLimits } from './raster-header.ts';
 import { decodeRasterPixels, encodeRasterPixels, type RasterPixels } from './raster-codecs.mjs';
 
 export const MAX_RASTER_BYTES = 20 * 1024 * 1024;

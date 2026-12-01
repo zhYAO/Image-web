@@ -1,8 +1,7 @@
 .zi-identity {
   color: var(--text);
-
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: var(--z-font-body);
+  line-height: 1.6;
 }
 
 /* WorkspaceShell navigation adapted to the real account without mock sessions. */
@@ -80,23 +79,34 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 10px 16px;
+  min-height: 40px;
+  padding: 8px 16px;
   border: 1px solid transparent;
-  border-radius: 12px;
-  font-size: 12px;
+  border-radius: var(--z-radius-control);
+  font-size: var(--z-font-body);
+  font-weight: 500;
   transition:
     background 0.18s,
     transform 0.22s;
 }
 .zi-identity .zi-primary {
+  min-height: 44px;
   background: var(--primary);
   border-color: var(--primary);
-  color: #fff;
+  color: var(--z-on-primary);
 }
 .zi-identity .zi-primary:hover:not(:disabled) {
   background: var(--primary-hover);
   transform: translateY(-1px);
+}
+.zi-identity .zi-primary:active:not(:disabled) {
+  background: var(--z-primary-active);
+}
+.zi-identity .zi-primary:disabled {
+  background: var(--z-disabled-bg);
+  border-color: var(--z-disabled-bg);
+  color: var(--z-disabled);
+  opacity: 1;
 }
 .zi-identity .zi-secondary {
   border-color: var(--border);
@@ -111,7 +121,7 @@
   flex-direction: column;
   gap: 8px;
   font-size: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 .zi-field input {
   width: 100%;
@@ -119,16 +129,15 @@
   height: 44px;
   padding: 10px 13px;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 11px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--z-radius-control);
   color: var(--text);
-  font-size: 13px;
+  font-size: 14px;
   transition: background 0.18s;
 }
 .zi-identity .zi-field input:is(:focus, :focus-visible) {
-  outline: none !important;
   box-shadow: none !important;
-  border-color: var(--border);
+  border-color: var(--z-focus);
   background: color-mix(in srgb, var(--primary) 8%, var(--panel));
   caret-color: var(--primary);
 }
@@ -360,7 +369,7 @@ body:has(.zi-auth-screen) {
   min-height: 0;
   margin: 0;
   padding: 0;
-  border-radius: 25px;
+  border-radius: var(--z-radius-shell);
   overflow: hidden;
 }
 .zi-auth-scroll {
@@ -383,17 +392,17 @@ body:has(.zi-auth-screen) {
 .zi-auth-heading {
   margin-bottom: 20px;
 }
-.zi-auth-heading h1 {
-  font-size: 32px;
+.zi-auth-heading h1,
+.zi-auth-phone h1 {
+  font-size: var(--z-font-page-title);
   line-height: 1.3;
-  font-weight: 550;
-  letter-spacing: -1px;
+  font-weight: 600;
   margin: 10px 0 8px;
 }
 .zi-auth-heading p {
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.8;
+  line-height: 1.6;
 }
 .zi-auth-form {
   animation: zi-auth-form-enter 160ms var(--ease);
@@ -439,9 +448,7 @@ body:has(.zi-auth-screen) {
 }
 .zi-auth-submit {
   width: 100%;
-  min-height: 46px !important;
   margin: 4px 0 16px;
-  font-size: 13px !important;
 }
 .zi-auth-tabs {
   display: flex;
@@ -547,10 +554,9 @@ body:has(.zi-auth-screen) {
   height: 28px;
 }
 .zi-account-identity h1 {
-  font-size: 30px;
+  font-size: var(--z-font-page-title);
   line-height: 1.3;
-  font-weight: 570;
-  letter-spacing: -0.8px;
+  font-weight: 600;
   max-width: 450px;
   overflow-wrap: anywhere;
   margin: 4px 0 5px;
@@ -579,7 +585,7 @@ body:has(.zi-auth-screen) {
 }
 .zi-account-card {
   padding: 26px;
-  border-radius: 23px;
+  border-radius: var(--z-radius-content);
 }
 .zi-card-heading {
   display: flex;
@@ -588,8 +594,9 @@ body:has(.zi-auth-screen) {
   gap: 12px;
 }
 .zi-card-heading h2 {
-  font-size: 15px;
-  font-weight: 560;
+  font-size: var(--z-font-card-title);
+  font-weight: 600;
+  line-height: 1.4;
 }
 .zi-card-heading > span {
   font-size: 10px;
@@ -864,9 +871,6 @@ body:has(.zi-auth-screen) {
   .zi-auth-card {
     border-radius: 22px;
   }
-  .zi-auth-heading h1 {
-    font-size: 30px;
-  }
   .zi-footer {
     column-gap: 10px;
   }
@@ -885,9 +889,6 @@ body:has(.zi-auth-screen) {
   }
   .zi-account-main {
     gap: 17px;
-  }
-  .zi-account-identity h1 {
-    font-size: 27px;
   }
   .zi-profile-avatar {
     width: 56px;
@@ -946,7 +947,6 @@ body:has(.zi-auth-screen) {
     margin-bottom: 16px;
   }
   .zi-auth-heading h1 {
-    font-size: 28px;
     margin: 6px 0;
   }
   .zi-auth-card .zi-field {
@@ -1085,8 +1085,6 @@ body:has(.zi-auth-screen) {
   margin-bottom: 20px;
 }
 .zi-auth-phone h1 {
-  font-size: 30px;
-  font-weight: 550;
   margin-bottom: 14px;
 }
 .zi-auth-phone .zi-credential-fields > button {
@@ -1107,8 +1105,8 @@ body:has(.zi-auth-screen) {
 .zi-legal-consent a {
   color: var(--primary);
 }
-.zi-identity :is(a, button):focus-visible {
-  outline: 2px solid var(--primary);
+.zi-identity :is(a, button, .zi-field input):focus-visible {
+  outline: 3px solid var(--z-focus);
   outline-offset: 3px;
 }
 .zi-account-settings .zi-account-card form {

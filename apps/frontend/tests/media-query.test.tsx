@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
-import { useMediaQuery } from '../src/platform/use-media-query';
+import { useMediaQuery } from '@/features/platform/use-media-query';
 function Probe() { return <span>{useMediaQuery('(min-width: 900px)') ? 'wide' : 'narrow'}</span>; }
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it('uses a safe narrow server snapshot without a browser', () => { expect(renderToString(<Probe />)).toBe('<span>narrow</span>'); });

@@ -11,6 +11,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import Link from "next/link";
@@ -223,8 +224,19 @@ export function ModelCreditPrice({
     </small>
   );
 }
-function Prices() {
-  const { catalog } = useCredits();
+// A streamed credit display can hydrate after its parent has already fetched.
+// Read the same empty snapshot the server rendered until this display hydrates.
+const subscribeToHydration = () => () => {};
+const clientSnapshot = () => true;
+const serverSnapshot = () => false;
+
+function useCreditDisplay(): Pick<CreditState, 'present' | 'catalog' | 'wallet' | 'error'> {
+  const state = useCredits();
+  const hydrated = useSyncExternalStore(subscribeToHydration, clientSnapshot, serverSnapshot);
+  return hydrated ? state : { present: state.present };
+}
+
+function Prices({ catalog }: { catalog?: CreditCatalog }) {
   return (
     <>
       <p>项目试行价。预览与保存方案免费；成功的文字优化即使撤销也会计费。</p>
@@ -256,7 +268,7 @@ function Prices() {
   );
 }
 export function CreditBalance() {
-  const state = useCredits();
+  const state = useCreditDisplay();
   const [open, setOpen] = useState(false);
   if (!state.present) return null;
   return (
@@ -284,14 +296,14 @@ export function CreditBalance() {
           积分
         </p>
         {state.error && <p role="alert">{state.error}</p>}
-        <Prices />
+        <Prices catalog={state.catalog} />
         <Link href="/account">查看积分流水</Link>
       </ContentDialog>
     </>
   );
 }
 export function CreditAccount() {
-  const state = useCredits();
+  const state = useCreditDisplay();
   const [ledger, setLedger] = useState<CreditLedger>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -340,7 +352,7 @@ export function CreditAccount() {
           <div><span>冻结积分</span><strong>{state.wallet ? formatCredits(state.wallet.frozenMinor) : "—"}</strong></div>
           <div><span>累计消费</span><strong>{state.wallet ? formatCredits(state.wallet.spentMinor) : "—"}</strong></div>
         </div>
-        <details className="zi-details"><summary>模型价格与计费说明</summary><Prices /></details>
+        <details className="zi-details"><summary>模型价格与计费说明</summary><Prices catalog={state.catalog} /></details>
         <p className="zi-local-note">验证账号一次性获赠 10.00 积分，非每日重置。</p>
         {state.error && <p className="zi-feedback" role="alert">{state.error}</p>}
       </Glass>

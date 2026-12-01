@@ -314,7 +314,22 @@
 .file { border-radius: 13px; background: color-mix(in srgb, var(--z-primary-soft) 48%, var(--z-panel)); }
 .actionBar { flex: none; padding: 14px 22px 12px; border-top: 1px solid var(--z-border); background: var(--z-panel); }
 .actions { position: static; display: grid; padding: 0; gap: 8px; }
-.actions button { width: 100%; background: var(--z-primary); color: #fff; border-color: transparent; border-radius: 10px; font-size: 11px; min-height: 38px; }
+.actions .primary {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-color: transparent;
+  border-radius: var(--z-radius-control);
+  font-size: var(--z-font-body);
+  font-weight: 500;
+}
+.actions .primary:not(:disabled):hover { background: var(--z-primary-hover); }
+.actions .primary:not(:disabled):active { background: var(--z-primary-active); }
+.actions .primary:disabled {
+  opacity: 1;
+  background: var(--z-disabled-bg);
+  color: var(--z-disabled);
+}
 .preview { padding: clamp(18px, 2vw, 30px); border-radius: 23px; border-color: var(--rim); }
 .preview h2 { font-size: 19px; font-weight: 550; letter-spacing: -.3px; }
 .preview header { margin-bottom: 18px; }

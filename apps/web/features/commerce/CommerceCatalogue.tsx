@@ -44,7 +44,7 @@ export function CommerceCatalogue() {
                 <ArrowUpRight size={17} aria-hidden />
               </div>
               <div className={styles.description}>
-                <p>{scene.id === "apparel-catalog" ? "填写商品资料，在生图工作台用提示词生成包含中文的服装图。" : scene.description}</p>
+                <p>{scene.description}</p>
                 <small>
                   {scene.id === "apparel-catalog"
                     ? "提示词生图 · 参考图可选"

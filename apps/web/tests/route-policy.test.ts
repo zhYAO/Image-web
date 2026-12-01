@@ -77,6 +77,7 @@ describe('frozen route policy and existing local behavior (not installed ingress
   it('keeps one workspace, business assets and canonical catalogue entry', () => {
     expect(workspaceRoute('/workspace')).toEqual({ kind: 'home' });
     expect(workspaceRoute('/')).toEqual({ kind: 'outside' });
+    expect(workspaceRoute('/', 'scene=product-set')).toMatchObject({ kind: 'commerce', scene: 'product-set' });
     expect(workspaceRoute('/create')).toEqual({ kind: 'catalogue' });
     expect(workspaceRoute('/assets')).toEqual({ kind: 'assets' });
     expect(policy.routes.find(route => route.pattern === '/')?.alias).toBe('/home');
