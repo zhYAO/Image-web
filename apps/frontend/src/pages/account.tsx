@@ -1,12 +1,22 @@
 import { useEffect } from 'react';
+import { AccountPanelContent } from '@/features/account/AccountPanelContent';
 import { useAuthStatus } from '../platform/auth-status';
+import Link from '../platform/link';
 import { useNavigation } from '../platform/navigation';
 import { AccountData, useAccountData } from './account-data';
-import { AccountPanel } from './account-panel';
 
 function AccountContent() {
   const data = useAccountData();
-  return data.status === 'ready' ? <AccountPanel key={data.account.id} account={data.account} /> : <main className="glass-page"><section className="glass-card glass-form">
+  if (data.status === 'ready') {
+    return <AccountPanelContent
+      key={data.account.id}
+      account={data.account}
+      formalAuth
+      refreshAccount={data.refresh}
+      homeLink={<Link href="/home">返回首页</Link>}
+    />;
+  }
+  return <main className="glass-page"><section className="glass-card glass-form">
     {data.status === 'error' ? <><p role="alert">账号服务暂时不可用，请稍后重试。</p><button type="button" onClick={data.refresh}>重新读取账号</button></> : <p role="status">正在读取账号…</p>}
   </section></main>;
 }

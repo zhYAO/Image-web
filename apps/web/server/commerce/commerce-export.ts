@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle';
 import { compositeOnWhite, decodeRaster, fitCoverRaster, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
 import { ApiRouteError } from '@/server/api-error';
@@ -39,62 +40,73 @@ export async function stitchCommerceImages(images: ExportImage[], format: Export
   });
 }
 
-// ZIP STORE keeps generated JPG/PNG bytes intact and avoids a second quality loss.
-const crcTable = Array.from({ length: 256 }, (_, value) => {
-  let crc = value;
-  for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
-  return crc >>> 0;
-});
-function crc32(bytes: Uint8Array) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
+type ZipFile = { name: string; bytes: Uint8Array };
+
+function zipEntryHeaders(file: ZipFile, offset: number) {
+  const name = new TextEncoder().encode(file.name);
+  const checksum = crc32(file.bytes);
+  const size = file.bytes.length;
+  const local = Buffer.alloc(30 + name.length);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0x0800, 6);
+  local.writeUInt32LE(checksum, 14);
+  local.writeUInt32LE(size, 18);
+  local.writeUInt32LE(size, 22);
+  local.writeUInt16LE(name.length, 26);
+  local.set(name, 30);
+
+  const central = Buffer.alloc(46 + name.length);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(0x0800, 8);
+  central.writeUInt32LE(checksum, 16);
+  central.writeUInt32LE(size, 20);
+  central.writeUInt32LE(size, 24);
+  central.writeUInt16LE(name.length, 28);
+  central.writeUInt32LE(offset, 42);
+  central.set(name, 46);
+  return { local, central };
 }
-export function zipCommerceImages(files: Array<{ name: string; bytes: Uint8Array }>): Uint8Array {
+
+function* zipDirectory(directory: Uint8Array[], offset: number) {
+  const size = directory.reduce((sum, entry) => sum + entry.length, 0);
+  yield* directory;
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(directory.length, 8);
+  end.writeUInt16LE(directory.length, 10);
+  end.writeUInt32LE(size, 12);
+  end.writeUInt32LE(offset, 16);
+  yield end;
+}
+
+export function zipCommerceImages(files: ZipFile[]): Uint8Array {
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
   for (const file of files) {
-    const name = new TextEncoder().encode(file.name);
-    const checksum = crc32(file.bytes);
-    const local = Buffer.alloc(30 + name.length);
-    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
-    local.writeUInt32LE(checksum, 14); local.writeUInt32LE(file.bytes.length, 18); local.writeUInt32LE(file.bytes.length, 22); local.writeUInt16LE(name.length, 26);
-    local.set(name, 30);
-    const directory = Buffer.alloc(46 + name.length);
-    directory.writeUInt32LE(0x02014b50, 0); directory.writeUInt16LE(20, 4); directory.writeUInt16LE(20, 6); directory.writeUInt16LE(0x0800, 8);
-    directory.writeUInt32LE(checksum, 16); directory.writeUInt32LE(file.bytes.length, 20); directory.writeUInt32LE(file.bytes.length, 24); directory.writeUInt16LE(name.length, 28); directory.writeUInt32LE(offset, 42);
-    directory.set(name, 46);
-    chunks.push(local, file.bytes); central.push(directory);
-    offset += local.length + file.bytes.length;
+    const headers = zipEntryHeaders(file, offset);
+    chunks.push(headers.local, file.bytes);
+    central.push(headers.central);
+    offset += headers.local.length + file.bytes.length;
   }
-  const directoryBytes = central.reduce((sum, chunk) => sum + chunk.length, 0);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(directoryBytes, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...chunks, ...central, end]);
+  return Buffer.concat([...chunks, ...zipDirectory(central, offset)]);
 }
 
-export function zipCommerceStream(files: AsyncIterable<{ name: string; bytes: Uint8Array }>): ReadableStream<Uint8Array> {
+export function zipCommerceStream(files: AsyncIterable<ZipFile>): ReadableStream<Uint8Array> {
   async function* chunks() {
     const directory: Uint8Array[] = [];
-    let offset = 0, count = 0;
+    let offset = 0;
     for await (const file of files) {
-      const name = new TextEncoder().encode(file.name);
-      const checksum = crc32(file.bytes);
-      const local = Buffer.alloc(30 + name.length);
-      local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
-      local.writeUInt32LE(checksum, 14); local.writeUInt32LE(file.bytes.length, 18); local.writeUInt32LE(file.bytes.length, 22); local.writeUInt16LE(name.length, 26); local.set(name, 30);
-      const central = Buffer.alloc(46 + name.length);
-      central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8);
-      central.writeUInt32LE(checksum, 16); central.writeUInt32LE(file.bytes.length, 20); central.writeUInt32LE(file.bytes.length, 24); central.writeUInt16LE(name.length, 28); central.writeUInt32LE(offset, 42); central.set(name, 46);
-      yield local; yield file.bytes; directory.push(central);
-      offset += local.length + file.bytes.length; count++;
+      const headers = zipEntryHeaders(file, offset);
+      yield headers.local;
+      yield file.bytes;
+      directory.push(headers.central);
+      offset += headers.local.length + file.bytes.length;
     }
-    const directoryBytes = directory.reduce((sum, chunk) => sum + chunk.length, 0);
-    for (const chunk of directory) yield chunk;
-    const end = Buffer.alloc(22);
-    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10); end.writeUInt32LE(directoryBytes, 12); end.writeUInt32LE(offset, 16);
-    yield end;
+    yield* zipDirectory(directory, offset);
   }
   const iterator = chunks();
   const endExport = beginWork('activeExports');

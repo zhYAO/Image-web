@@ -2,6 +2,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { lastComposerSession, loadComposer } from '@/store/composer-storage';
 
+const legacyDraft = {
+  draft: '保留资料',
+  explicitImageToolEnabled: false,
+  aspectRatio: '1:1',
+  resolution: '2K',
+  count: 1,
+  selectedChatModel: 'minimax',
+};
+
 describe('session composer ownership', () => {
   beforeEach(() => useWorkspaceStore.getState().reset());
   it('binds the first submission to a session without resetting image settings', () => {
@@ -67,9 +76,14 @@ describe('session composer ownership', () => {
     store().reset();
     expect(loadComposer('logout')).toBeUndefined();
   });
+  it('restores unsent text from a draft saved with the retired MiniMax model', () => {
+    sessionStorage.setItem('zimage:composer:v1:old', JSON.stringify({ savedAt: Date.now(), draft: legacyDraft }));
+    useWorkspaceStore.getState().activateComposer('old');
+    expect(useWorkspaceStore.getState()).toMatchObject({ draft: '保留资料', selectedChatModel: 'doubao' });
+  });
   it('ignores corrupt and expired saved state', () => {
     sessionStorage.setItem('zimage:composer:v1:corrupt', '{');
-    sessionStorage.setItem('zimage:composer:v1:expired', JSON.stringify({ savedAt: 0, draft: { draft: 'old' } }));
+    sessionStorage.setItem('zimage:composer:v1:expired', JSON.stringify({ savedAt: 0, draft: legacyDraft }));
     expect(loadComposer('corrupt')).toBeUndefined();
     expect(loadComposer('expired')).toBeUndefined();
   });

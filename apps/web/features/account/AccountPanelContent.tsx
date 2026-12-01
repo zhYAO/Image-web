@@ -1,24 +1,22 @@
-// Migrated from the existing AccountPanel; UI/actions preserved, HTTP refresh replaces SSR refresh.
-"use client";
-
 import { AccountPresentation } from "@/features/account/AccountPresentation";
-import { AccountFrame } from "../../../web/features/account/AccountFrame";
+import { AccountFrame } from "./AccountFrame";
 import { ActionButton, ContentDialog } from "@/features/controls/NativeControls";
 
 import '@/features/brand/identity.css';
 
-import type { Account } from "@zimage/domain";
-import { useAccountData } from "./account-data";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { Account } from "../../../../packages/domain/src/auth-contracts";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { notifyAuthChange, useAuthStatus } from "@/features/auth/AuthStatusProvider";
-import Link from '../platform/link';
 
-export function AccountPanel({ account }: { account: Account }) {
+export function AccountPanelContent({ account, formalAuth, refreshAccount, homeLink }: {
+  account: Account;
+  formalAuth: boolean;
+  refreshAccount: () => void;
+  homeLink: ReactNode;
+}) {
   const router = useRouter();
   const { status: identityStatus, ownerId, refresh: refreshIdentity } = useAuthStatus();
-  const formalAuth = true;
-  const { refresh: refreshAccount } = useAccountData();
   const guest = formalAuth && identityStatus === 'guest';
   const mismatchedOwner = formalAuth && identityStatus === 'authorized' && ownerId !== account.id;
   useEffect(() => {
@@ -141,13 +139,12 @@ export function AccountPanel({ account }: { account: Account }) {
     });
   }
 
-  // Browser back/forward can reuse a previous account view. They are not proof
-  // of the current owner after logout, an account switch or a failed check.
+  // Navigation can restore account data for a previous identity.
   if (formalAuth && (identityStatus !== 'authorized' || mismatchedOwner)) {
     return <main className="glass-page"><section className="glass-card glass-form">
       <p role="status">{guest ? '尚未登录，正在返回首页…' : identityStatus === 'error' ? '暂时无法检查登录状态，请重试。' : '正在确认账号…'}</p>
       {identityStatus === 'error' && <button type="button" onClick={refreshIdentity}>重新检查</button>}
-      <Link href="/home">返回首页</Link>
+      {homeLink}
     </section></main>;
   }
 

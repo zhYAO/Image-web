@@ -4,12 +4,13 @@ import { AccountPanel } from '@/features/account/AccountPanel';
 
 const state = vi.hoisted(() => ({ status: 'authorized', ownerId: '10000000-0000-4000-8000-000000000001' }));
 const navigation = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ current: navigation }));
 const identity = vi.hoisted(() => ({ refresh: vi.fn(), notify: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('next/navigation', () => ({ useRouter: () => router.current }));
 vi.mock('@/features/auth/AuthStatusProvider', () => ({ useAuthStatus: () => ({ ...state, refresh: identity.refresh }), notifyAuthChange: identity.notify }));
 vi.mock('@/features/credits/CreditsProvider', () => ({ CreditAccount: () => <p>private credit account</p>, CreditBalance: () => null }));
 const oldAccount = { id: '10000000-0000-4000-8000-000000000001', email: 'old@example.test', displayName: 'old name', status: 'active' as const };
-beforeEach(() => { vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true'); state.status = 'authorized'; state.ownerId = oldAccount.id; });
+beforeEach(() => { vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true'); state.status = 'authorized'; state.ownerId = oldAccount.id; router.current = navigation; });
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
 describe('cached account display identity', () => {
   it('immediately hides cached private fields and controls after confirmed logout', async () => {
@@ -33,6 +34,21 @@ describe('cached account display identity', () => {
     view.rerender(<AccountPanel account={{ ...oldAccount, id: state.ownerId, email: 'new@example.test' }} />);
     expect(screen.getByText('邮箱：new@example.test')).toBeVisible();
     expect(screen.queryByText(`邮箱：${oldAccount.email}`)).toBeNull();
+  });
+  it('refreshes again when the owner or router changes during a mismatch', () => {
+    state.ownerId = '20000000-0000-4000-8000-000000000002';
+    const view = render(<AccountPanel account={oldAccount} />);
+    expect(navigation.refresh).toHaveBeenCalledOnce();
+    view.rerender(<AccountPanel account={oldAccount} />);
+    expect(navigation.refresh).toHaveBeenCalledOnce();
+
+    state.ownerId = '30000000-0000-4000-8000-000000000003';
+    view.rerender(<AccountPanel account={oldAccount} />);
+    expect(navigation.refresh).toHaveBeenCalledTimes(2);
+
+    router.current = { replace: vi.fn(), refresh: vi.fn() };
+    view.rerender(<AccountPanel account={oldAccount} />);
+    expect(router.current.refresh).toHaveBeenCalledOnce();
   });
   it('hides stale account content during identity errors and retries without claiming logout', async () => {
     const view = render(<AccountPanel account={oldAccount} />);

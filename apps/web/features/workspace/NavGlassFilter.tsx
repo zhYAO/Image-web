@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
-import { useMediaQuery } from "@/app/use-media-query";
+import { useMediaQuery } from "@/features/platform/use-media-query";
 
 // Adapted from clone-web/open-design-home-clone/zh/index.html enhanceHeader,
 // which credits Inspira UI LiquidGlass.vue. This is not Apple-provided code.

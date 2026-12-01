@@ -4,12 +4,12 @@ import { normalizeReturnTo } from '../server/auth/redirects';
 import { AuthService } from '../server/auth/auth-service';
 
 describe('normalizeReturnTo', () => {
-  it.each(['https://evil.example/x', '//evil.example/x', '/api/account', '/auth/confirm'])('rejects unsafe target %s', (target) => {
+  it.each([undefined, 'https://evil.example/x', '//evil.example/x', '/api', '/api/account', '/auth', '/auth/confirm'])('uses the workspace for missing or unsafe target %s', (target) => {
     expect(normalizeReturnTo(target)).toBe('/workspace');
   });
 
-  it('preserves an internal skill intent', () => {
-    expect(normalizeReturnTo('/?skill=white-background')).toBe('/?skill=white-background');
+  it.each(['/?skill=white-background', '/sessions/s1?task=t1'])('preserves internal intent %s', (target) => {
+    expect(normalizeReturnTo(target)).toBe(target);
   });
 });
 

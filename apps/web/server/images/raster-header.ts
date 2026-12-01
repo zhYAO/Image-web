@@ -1,3 +1,5 @@
+import { crc32 } from 'node:zlib';
+
 // Validate dimensions and the complete container before WebAssembly may allocate pixels.
 export type RasterFormat = 'png' | 'jpeg' | 'webp';
 export type RasterLimits = { maxBytes: number; maxEdge: number; maxPixels: number; expectedFormat?: RasterFormat };
@@ -9,16 +11,6 @@ export class InvalidRaster extends Error {
 const invalid = (): never => { throw new InvalidRaster('invalid'); };
 const animated = (): never => { throw new InvalidRaster('animated'); };
 const ascii = (b: Buffer, i: number, n: number) => b.toString('ascii', i, i + n);
-
-const crcTable = Array.from({ length: 256 }, (_, n) => {
-  for (let i=0; i<8; i++) n=(n & 1) ? (n>>>1)^0xedb88320 : n>>>1;
-  return n>>>0;
-});
-export function crc32(bytes: Uint8Array) {
-  let crc=0xffffffff;
-  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte)&255]!;
-  return (crc ^ 0xffffffff) >>> 0;
-}
 
 function exif(b: Buffer): number {
   if (ascii(b,0,6)==='Exif\0\0') b=b.subarray(6);

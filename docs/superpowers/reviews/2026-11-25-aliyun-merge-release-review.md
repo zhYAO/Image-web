@@ -1,6 +1,6 @@
 # 上海 ECS 自动发布计划复核
 
-复核对象：[小项目 PR 合并发布计划](../plans/2026-11-25-1506-fix-aliyun-merge-release-plan.md)。审计基线：`origin/main@a0de637f8aa3d59ac873c8db6c9e3d7b1f7f08db`，2026-11-25。
+复核对象：[小项目 PR 合并发布计划](https://github.com/zhYAO/Image-web/blob/2eed4f1bf89e8d51988514a5ab1874d43048a282/docs/superpowers/plans/2026-11-25-1506-fix-aliyun-merge-release-plan.md)。审计基线：`origin/main@a0de637f8aa3d59ac873c8db6c9e3d7b1f7f08db`，2026-11-25。
 
 **结论：建议按两个工作流实施；现在不要启用生产发布。** GitHub 已经能处理受保护分支的合并并构建前后端，缺口在 ECS 的接收和首次切换。简化的收益是去掉另外两个入口，日常不需要挑候选包或手动发送。下面区分哪些结论经过在线核对，哪些仍是待实施、待验证的设计。
 
