@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageRequest } from '@zimage/domain';
-import { MOCK_STORAGE_KEY, MockWorkspaceGateway, type StorageLike } from '@/gateways/mock-workspace-gateway';
+import { MOCK_STORAGE_KEY, MockWorkspaceGateway, type StorageLike } from './fixtures/mock-workspace-gateway';
 
 class MemoryStorage implements StorageLike {
   private readonly values = new Map<string, string>();

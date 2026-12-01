@@ -11,7 +11,6 @@ function AccountContent() {
     return <AccountPanelContent
       key={data.account.id}
       account={data.account}
-      formalAuth
       refreshAccount={data.refresh}
       homeLink={<Link href="/home">返回首页</Link>}
     />;

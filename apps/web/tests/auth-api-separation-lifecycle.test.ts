@@ -99,14 +99,13 @@ describe('Proxy authentication participates in backend drain', () => {
     expect(mocks.environment).not.toHaveBeenCalled();
   });
 
-  it('checks admission before legacy GET bootstrap creates an anonymous identity', async () => {
+  it('does not create a guest identity on a workspace page read during maintenance', async () => {
     mocks.maintenance = true;
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'false');
     const bootstrap = vi.fn();
     mocks.client.mockReturnValue({ auth: { getClaims: async () => ({ data: null }), signInAnonymously: bootstrap } });
     const response = await updateSupabaseSession(new NextRequest('https://fixture.test/workspace', { headers: { accept: 'text/html' } }));
-    expect(response.status).toBe(503);
-    expect(response.headers.get('retry-after')).toBe('30');
+    expect(response.headers.get('x-middleware-next')).toBe('1');
     expect(bootstrap).not.toHaveBeenCalled();
   });
 });

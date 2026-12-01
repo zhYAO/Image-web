@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { sessionSchema, type Session } from '@zimage/domain';
 import { SessionSidebar } from '@/features/workspace/SessionSidebar';
-import { MockWorkspaceGateway, MOCK_STORAGE_KEY } from '@/gateways/mock-workspace-gateway';
+import { MockWorkspaceGateway, MOCK_STORAGE_KEY } from './fixtures/mock-workspace-gateway';
 import { SupabaseSessionStore } from '@/server/sessions/supabase-session-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 const base = { id: '00000000-0000-4000-8000-000000000001', title: '旧聊天', status: 'active', createdAt: '2026-09-13T00:00:00Z', updatedAt: '2026-09-13T00:00:00Z' } as const;

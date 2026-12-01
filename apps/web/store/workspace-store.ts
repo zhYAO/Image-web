@@ -1,5 +1,5 @@
 import { isActiveChatModel } from '@zimage/domain';
-import type { AspectRatio, ImageResolution, MockScenario, UploadReference } from '@zimage/domain';
+import type { AspectRatio, ImageResolution, UploadReference } from '@zimage/domain';
 import { create } from 'zustand';
 import { clearComposer, loadComposer, saveComposer } from './composer-storage';
 import { clearAttachments, loadAttachments, saveAttachments } from './composer-attachments';
@@ -54,12 +54,7 @@ interface ComposerSlice extends ComposerState {
   setSkillValue: (key: string, value: string) => void;
 }
 
-interface CapabilitySlice {
-  scenario: MockScenario;
-  setScenario: (scenario: MockScenario) => void;
-}
-
-type WorkspaceUiState = WorkspaceSlice & ComposerSlice & CapabilitySlice & {
+type WorkspaceUiState = WorkspaceSlice & ComposerSlice & {
   reset: () => void;
 };
 
@@ -77,7 +72,6 @@ const initialState = {
   configDrawerOpen: false,
   draft: '',
   explicitImageToolEnabled: false,
-  scenario: 'happy' as const,
   selectedSkillId: undefined,
   sessionDrawerOpen: false,
   sidebarCollapsed: false,
@@ -137,7 +131,6 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
   setActivePopover: (activePopover) => set({ activePopover }),
   setDraft: (draft) => set({ draft }),
   setExplicitImageToolEnabled: (explicitImageToolEnabled) => set({ explicitImageToolEnabled }),
-  setScenario: (scenario) => set({ scenario }),
   setSessionDrawerOpen: (sessionDrawerOpen) => set({ sessionDrawerOpen }),
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
   setSkillValue: (key, value) =>

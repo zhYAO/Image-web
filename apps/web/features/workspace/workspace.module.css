@@ -37,11 +37,6 @@
   display: none !important;
 }
 
-.devScenario {
-  width: 130px;
-  opacity: 1;
-}
-
 .skillGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1471,19 +1466,6 @@
   background: var(--z-primary-active) !important;
 }
 
-.previewNotice {
-  flex: 0 0 auto;
-  margin: 0 24px 6px;
-  padding: 8px 14px;
-  border: 1px solid var(--z-border);
-  border-radius: 12px;
-  background: var(--z-panel);
-  color: var(--z-muted);
-  font-size: 12px;
-  line-height: 1.5;
-  text-align: center;
-}
-
 .sessionList {
   display: flex;
   flex-direction: column;
@@ -1811,10 +1793,6 @@
     display: inline-flex !important;
   }
 
-  .devScenario {
-    display: none;
-  }
-
   .header {
     flex-basis: 54px;
     padding: 0 10px;
@@ -1907,9 +1885,6 @@
   }
   .header a {
     padding-inline: 8px;
-  }
-  .devScenario {
-    width: 114px;
   }
   .inspirationBubbles {
     gap: 8px;
@@ -2061,12 +2036,6 @@
   }
   .messageUser .bubble {
     background: var(--z-primary-soft);
-  }
-}
-@media (max-width: 767px) {
-  .previewNotice {
-    margin-inline: 12px;
-    font-size: 12px;
   }
 }
 @supports not (

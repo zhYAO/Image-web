@@ -23,17 +23,14 @@ const AuthStatusContext = createContext<{
 
 /** Shared across client navigations; this is presentation state, APIs still verify every request. */
 export function AuthStatusProvider({ children }: { children: ReactNode }) {
-  const enabled = process.env.NEXT_PUBLIC_PHASE2_AUTH === "true";
-  const [status, setStatus] = useState<AuthStatus>(
-    enabled ? "checking" : "authorized",
-  );
-  const [ownerId, setOwnerId] = useState<string | undefined>(enabled ? undefined : 'local');
+  const [status, setStatus] = useState<AuthStatus>("checking");
+  const [ownerId, setOwnerId] = useState<string>();
   const verifiedOwner = useRef<string | undefined>(undefined);
   const epoch = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
   const lastChecked = useRef(0);
   const refresh = useCallback(() => {
-    if (!enabled || inFlight.current || document.visibilityState === 'hidden') return;
+    if (inFlight.current || document.visibilityState === 'hidden') return;
     const controller = new AbortController();
     inFlight.current = controller;
     const version = ++epoch.current;
@@ -43,12 +40,14 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
         if (epoch.current === version) {
           const identity = z.uuid().safeParse(account.id);
           const nextOwner = identity.success ? identity.data : undefined;
-          if (verifiedOwner.current && verifiedOwner.current !== nextOwner && (response.ok || response.status === 401)) {
-            clearWorkspaceAssetCaches();
-            useWorkspaceStore.getState().reset();
-            clearCommerceDraft();
+          if (nextOwner || response.status === 401) {
+            if (verifiedOwner.current && verifiedOwner.current !== nextOwner) {
+              clearWorkspaceAssetCaches();
+              useWorkspaceStore.getState().reset();
+              clearCommerceDraft();
+            }
+            verifiedOwner.current = nextOwner;
           }
-          verifiedOwner.current = nextOwner;
           setOwnerId(nextOwner);
           setStatus(
             response.ok && nextOwner
@@ -60,7 +59,10 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        if (epoch.current === version) setStatus("error");
+        if (epoch.current === version) {
+          setOwnerId(undefined);
+          setStatus("error");
+        }
       })
       .finally(() => {
         if (inFlight.current === controller) {
@@ -68,7 +70,7 @@ export function AuthStatusProvider({ children }: { children: ReactNode }) {
           lastChecked.current = Date.now();
         }
       });
-  }, [enabled]);
+  }, []);
   useEffect(() => {
     refresh();
     const expired = () => {

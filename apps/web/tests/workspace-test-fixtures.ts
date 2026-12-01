@@ -1,13 +1,11 @@
 import type {
-  ChatRequest,
-  ImageRequest,
   ProviderCapability,
   RecreateRequest,
   Session,
 } from '@zimage/domain';
 import { afterEach, beforeEach, vi } from 'vitest';
 
-import { MockWorkspaceGateway, type StorageLike } from '@/gateways/mock-workspace-gateway';
+import { MockWorkspaceGateway, type ChatRequest, type ImageRequest, type StorageLike } from './fixtures/mock-workspace-gateway';
 import { useWorkspaceStore } from '@/store/workspace-store';
 
 class TestStorage implements StorageLike {

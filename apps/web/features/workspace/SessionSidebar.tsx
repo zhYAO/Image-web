@@ -146,7 +146,7 @@ export function SessionSidebar({
         <>
           <CategoryFilters value={category} onChange={(value) => { setCategory(value); setEditingId(undefined); }} />
           <div className={styles.sectionLabel}>
-            最近会话<span>{visibleSessions.length}</span>
+            最近会话{!loading && !error && <span>{visibleSessions.length}</span>}
           </div>
         </>
       )}

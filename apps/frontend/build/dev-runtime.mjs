@@ -36,7 +36,7 @@ function requireFormalConfig(config) {
     || typeof config.registrationEnabled !== 'boolean'
     || (config.captchaSiteKey !== null && typeof config.captchaSiteKey !== 'string')
     || (config.approvedLegalVersion !== null && typeof config.approvedLegalVersion !== 'string')) {
-    throw new Error('dev:split 需要真实 HTTP 后端和正式认证配置；检查 apps/web/.env.local，不能使用匿名或 Mock 模式。');
+    throw new Error('dev:split 需要真实 HTTP 后端和正式认证配置，请检查 apps/web/.env.local。');
   }
 }
 
@@ -67,7 +67,7 @@ export async function readDevRuntime(origin, expectedSHA, { request = fetch, sig
     await Promise.all(responses?.map(response => response.body?.cancel()) ?? []);
     if (Date.now() < deadline) await delay(Math.min(pollMs, deadline - Date.now()), undefined, { signal });
   }
-  throw new Error('开发后端未就绪：检查 apps/web/.env.local 中真实 Supabase URL/公钥及后端日志；不会回退到 Mock。');
+  throw new Error('开发后端未就绪，请检查 apps/web/.env.local 中的 Supabase URL、公钥及后端日志。');
 }
 
 export function devProxyOptions(origin) {

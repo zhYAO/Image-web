@@ -20,6 +20,18 @@ import { ProviderIcon } from './ProviderIcon';
 
 export type ModelCapability = ProviderCapability['models'][number];
 
+const healthPresentation = {
+  healthy: { label: '服务正常', tone: 'success' },
+  degraded: { label: '服务降级', tone: 'warning' },
+  unavailable: { label: '服务不可用', tone: 'error' },
+  unknown: { label: '状态暂不可用', tone: undefined },
+};
+
+function providerHealthPresentation(health: ProviderHealth[], provider?: string) {
+  const status = health.find(item => item.provider === provider)?.status;
+  return healthPresentation[status ?? 'unknown'];
+}
+
 export interface GenerationSelection {
   aspectRatio: AspectRatio;
   count: number;
@@ -225,10 +237,10 @@ export function ModelPopover({ capabilities, health, onOpenChange, onSelect, ope
     className={styles.modelSelector} open={open} onOpenChange={onOpenChange}
     value={selectedProvider && selectedModel ? `${selectedProvider}::${selectedModel.id}` : undefined}
     options={capabilities.flatMap(capability => capability.models.map(model => {
-      const status = health.find(item => item.provider === capability.provider)?.status;
+      const { label } = providerHealthPresentation(health, capability.provider);
       return { value: `${capability.provider}::${model.id}`, textValue: model.label,
         label: <span className="model-selector-label"><ProviderIcon provider={capability.provider}/><span className="model-selector-name">{model.label}</span></span>,
-        detail: <>{status === 'healthy' ? '服务正常' : status === 'unavailable' ? '服务不可用' : '服务降级'}<ModelCreditPrice operation="image" provider={capability.provider} model={model.id}/></> };
+        detail: <>{label}<ModelCreditPrice operation="image" provider={capability.provider} model={model.id}/></> };
     }))}
     onChange={next => {
       const match = capabilities.flatMap(capability => capability.models.map(model => ({ provider:capability.provider, model:model.id })))
@@ -269,7 +281,7 @@ export function ImageSettingsPopover({
   selectedProvider,
 }: ImageSettingsPopoverProps) {
   const maxImages = Math.min(selectedModel?.maxImages ?? 1, 4);
-  const selectedHealth = health.find((item) => item.provider === selectedProvider);
+  const selectedHealth = providerHealthPresentation(health, selectedProvider);
   return (
     <PopoverShell
       ariaLabel="图片生成设置"
@@ -301,8 +313,8 @@ export function ImageSettingsPopover({
           <div className={styles.popoverTitle}>图片生成设置</div>
           <div className={styles.popoverHint}>模型与高级参数仅在需要时调整</div>
         </div>
-        <StatusBadge tone={selectedHealth?.status === 'healthy' ? 'success' : 'warning'}>
-          {selectedHealth?.status === 'healthy' ? '服务正常' : '服务降级'}
+        <StatusBadge tone={selectedHealth.tone}>
+          {selectedHealth.label}
         </StatusBadge>
       </div>
       <div className={styles.imageSettingsLayout}>
@@ -398,10 +410,10 @@ export function ChatModelPopover({ health, onOpenChange, onSelect, open, selecte
   return <GlideSelect ariaLabel={zhCN.composer.chatModel} includeValueInLabel placement="top"
     className={styles.modelSelector} open={open} onOpenChange={onOpenChange} value={selectedModel}
     options={CHAT_PROVIDER_MODELS.map(model => {
-      const status = health.find(item => item.provider === model.provider)?.status;
+      const { label } = providerHealthPresentation(health, model.provider);
       return { value:model.id, textValue:model.label,
         label:<span className="model-selector-label"><ProviderIcon provider={model.provider}/><span className="model-selector-name">{model.label}</span></span>,
-        detail:<>{status === 'healthy' ? '服务正常' : status === 'unavailable' ? '服务不可用' : '服务降级'}<ModelCreditPrice operation="chat" provider={model.id} model={model.id}/></> };
+        detail:<>{label}<ModelCreditPrice operation="chat" provider={model.id} model={model.id}/></> };
     })}
     onChange={next => { if (CHAT_PROVIDER_MODELS.some(model => model.id === next)) onSelect(next); }}/>;
 }

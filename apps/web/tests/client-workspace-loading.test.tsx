@@ -8,8 +8,8 @@ vi.mock('@/features/workspace/load-workspace', () => ({
   loadWorkspace: () => { state.load(); return Promise.resolve({ WorkspaceApplication: () => <p>editor ready</p> }); },
   prefetchWorkspace: () => { state.load(); },
 }));
-vi.mock('@/app/anonymous-auth-gate', () => ({
-  AnonymousAuthGate: ({ children }: { children: ReactNode }) => state.status === 'authorized' ? children : <p>{state.status}</p>,
+vi.mock('@/app/workspace-auth-gate', () => ({
+  WorkspaceAuthGate: ({ children }: { children: ReactNode }) => state.status === 'authorized' ? children : <p>{state.status}</p>,
 }));
 
 it('does not download the editor while identity is checking, failed or guest', async () => {

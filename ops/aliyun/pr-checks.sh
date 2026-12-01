@@ -39,7 +39,10 @@ node --test apps/web/scripts/ui-dependency-boundary.test.mjs apps/web/scripts/me
 for dir in ops/aliyun ops/aliyun/frontend ops/aliyun/backend; do
   python3 -B -m unittest discover -s "$dir" -p 'test_*.py'
 done
-NEXT_PUBLIC_DATA_MODE=mock pnpm build
+public_config="$RUNNER_TEMP/zimage-pair/public.json"
+NEXT_PUBLIC_SUPABASE_URL="$(jq -er '.NEXT_PUBLIC_SUPABASE_URL' "$public_config")" \
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$(jq -er '.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY' "$public_config")" \
+pnpm build
 node apps/web/scripts/verify-built-retired-route.mjs
 
 pnpm exec supabase start --exclude studio,imgproxy,edge-runtime,logflare,vector,realtime,mailpit

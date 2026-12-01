@@ -117,7 +117,3 @@ export function settleMockCredits(
   op.status = success ? "succeeded" : "refunded";
   entry(s, key, success ? "capture" : "release");
 }
-export function notifyCreditsChanged() {
-  if (typeof window !== "undefined")
-    window.dispatchEvent(new Event("zimage:credits-changed"));
-}

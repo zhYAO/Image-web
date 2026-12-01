@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { AuthStatusProvider, useAuthStatus } from './platform/auth-status';
 import { WorkspaceHost } from './platform/workspace-host';
 import { useNavigation } from './platform/navigation';
-import { clearWorkspaceAssetCaches } from './platform/gateways';
+import { clearWorkspaceAssetCaches } from '@/gateways';
 import { resetAuthRequiredNotification } from '../../web/gateways/http-workspace-gateway';
 import { loadWorkspace } from './platform/load-workspace';
 import { useWorkspaceStore } from '../../web/store/workspace-store';

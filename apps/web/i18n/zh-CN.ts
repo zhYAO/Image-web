@@ -45,7 +45,6 @@ export const zhCN = {
     defaultSessionTitle: '新的创作',
     deleteCompleted: '会话已隐藏，后台清理已完成。',
     generationConfig: '生成配置',
-    mockScenario: 'Mock 场景',
     sessions: '会话',
   },
 } as const;

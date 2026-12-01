@@ -52,6 +52,7 @@ describe("session asset library", () => {
       />,
     );
     expect(screen.queryByText("作品从一次创作开始")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "会话作品" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "重试会话列表" }));
     expect(retry).toHaveBeenCalledOnce();
   });
@@ -68,6 +69,7 @@ describe("session asset library", () => {
       />,
     );
     await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "会话作品" })).toBeVisible();
     expect(getTimeline).toHaveBeenCalledTimes(1);
     expect(getTimeline).toHaveBeenCalledWith("one");
     fireEvent.click(screen.getByRole("button", { name: "重试" }));

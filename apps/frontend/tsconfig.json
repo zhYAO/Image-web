@@ -15,7 +15,6 @@
     "types": ["node"],
     "typeRoots": ["./node_modules/@types"],
     "paths": {
-      "@/features/platform/client-runtime": ["./src/platform/client-runtime.ts"],
       "@/lib/public-assets": ["./src/platform/public-assets.ts"],
       "@/*": ["../web/*"],
       "@zimage/domain": ["../../packages/domain/src/index.ts"],
@@ -40,6 +39,6 @@
       "shiki/themes/*": ["./node_modules/shiki/dist/themes/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx", "build/**/*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx", "build/**/*.ts", "../web/features/auth/turnstile.d.ts"],
   "exclude": ["dist", ".prerender", "node_modules"]
 }

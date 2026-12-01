@@ -1,18 +1,20 @@
-import type { WorkspaceGateway } from '@zimage/domain';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clientRuntime } from '@/features/platform/client-runtime';
+import { afterEach, expect, it, vi } from 'vitest';
+import { clearWorkspaceAssetCaches, getWorkspaceGateway } from '@/gateways';
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  clearWorkspaceAssetCaches();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
-describe('static frontend platform boundary', () => {
-  it.each(['mock', 'http', undefined])('keeps HTTP mode independent of the old Next flag %s', mode => {
-    vi.stubEnv('NEXT_PUBLIC_DATA_MODE', mode);
-    expect(clientRuntime.isMockDataMode()).toBe(false);
-  });
-  it('never exposes preview controls even when a supplied gateway has matching methods', () => {
-    const gateway = { getRecoveryNotice: vi.fn(), setScenario: vi.fn() };
-    expect(clientRuntime.workspacePreview(gateway as unknown as WorkspaceGateway)).toBeUndefined();
-    expect(gateway.getRecoveryNotice).not.toHaveBeenCalled();
-    expect(gateway.setScenario).not.toHaveBeenCalled();
-  });
+it.each(['mock', 'http', undefined])('always reads the current wallet from the API with the legacy flag set to %s', async mode => {
+  vi.stubEnv('NEXT_PUBLIC_DATA_MODE', mode);
+  const wallet = { availableMinor: 321, frozenMinor: 56, spentMinor: 78 };
+  const fetcher = vi.fn().mockResolvedValue(Response.json(wallet));
+  vi.stubGlobal('fetch', fetcher);
+
+  const gateway = getWorkspaceGateway();
+  expect(getWorkspaceGateway()).toBe(gateway);
+  expect(await gateway.getCreditWallet()).toEqual(wallet);
+  expect(fetcher.mock.calls[0]?.[0]).toBe('/api/credits');
 });

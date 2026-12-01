@@ -4,27 +4,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { commerceHref, workspaceRoute } from '@/features/workspace/workspace-route';
 import { assertMutationAdmission, beginWork } from '@/server/lifecycle/request-lifecycle';
 import type { Database } from './database.generated';
-import { readSupabasePublicEnv, type DataMode, type SupabasePublicEnvironment } from './env';
-
-interface AnonymousBootstrapRequest {
-  accept: string | null;
-  method: string;
-  pathname: string;
-}
-
-export function shouldBootstrapAnonymousUser(
-  request: AnonymousBootstrapRequest,
-  options: { captchaRequired?: boolean } = {},
-) {
-  return options.captchaRequired !== true
-    && request.method === 'GET'
-    && request.accept?.includes('text/html') === true
-    && !request.pathname.startsWith('/api/');
-}
-
-function hasAuthCookie(request: NextRequest) {
-  return request.cookies.getAll().some(({ name }) => name.startsWith('sb-') && name.includes('auth-token'));
-}
+import { readSupabasePublicEnv, type SupabasePublicEnvironment } from './env';
 
 function sessionUnavailable(message = '身份验证服务暂时不可用，请稍后重试。', code = 'network') {
   const correlationId = crypto.randomUUID();
@@ -58,8 +38,7 @@ export async function updateSupabaseSession(request: NextRequest) {
   // The public brand document has no private data or anonymous bootstrap.
   // Keep it available when identity refresh/configuration is unavailable;
   // every application route and protected API keeps the normal auth path.
-  if (process.env.NEXT_PUBLIC_PHASE2_AUTH === 'true'
-    && (request.nextUrl.pathname === '/' || request.nextUrl.pathname === '/home')
+  if ((request.nextUrl.pathname === '/' || request.nextUrl.pathname === '/home')
     && (request.method === 'GET' || request.method === 'HEAD')) {
     return NextResponse.next({ request });
   }
@@ -67,12 +46,10 @@ export async function updateSupabaseSession(request: NextRequest) {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     try { assertMutationAdmission(); } catch { return maintenanceUnavailable(); }
   }
-  const dataMode = (process.env.NEXT_PUBLIC_DATA_MODE ?? 'mock') as DataMode;
   let environment;
-  try { environment = readSupabasePublicEnv(dataMode); } catch {
+  try { environment = readSupabasePublicEnv(); } catch {
     return sessionUnavailable();
   }
-  if (!environment) return NextResponse.next({ request });
 
   // Proxy executes before executeRoute. Its refresh can hang independently of
   // the route and must remain visible to the process-wide drain collector.
@@ -108,36 +85,13 @@ async function refreshSupabaseSession(request: NextRequest, environment: Supabas
     });
   } catch { return applySessionHeaders(sessionUnavailable()); }
 
-  let data;
   try {
     const result = await supabase.auth.getClaims();
-    data = result.data;
     // Missing/invalid sessions still go through each route's live-session RPC.
     // A refresh transport/dependency failure is not evidence of signing out.
     if (result.error && (result.error.name === 'AuthRetryableFetchError' || result.error.status === 0 || (result.error.status ?? 0) >= 500)) throw result.error;
   } catch {
     return applySessionHeaders(sessionUnavailable());
   }
-  if (data?.claims) return response;
-  if (process.env.NEXT_PUBLIC_PHASE2_AUTH === 'true') return response;
-
-  const bootstrapRequest = {
-    accept: request.headers.get('accept'),
-    method: request.method,
-    pathname: request.nextUrl.pathname,
-  };
-  const captchaRequired = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
-  if (hasAuthCookie(request) || !shouldBootstrapAnonymousUser(bootstrapRequest, { captchaRequired })) {
-    return response;
-  }
-
-  try { assertMutationAdmission(); } catch { return applySessionHeaders(maintenanceUnavailable()); }
-  try {
-    const { error: anonymousError } = await supabase.auth.signInAnonymously();
-    if (anonymousError) return applySessionHeaders(sessionUnavailable('匿名身份暂时不可用，请稍后重试。', 'unauthorized'));
-  } catch {
-    return applySessionHeaders(sessionUnavailable('匿名身份暂时不可用，请稍后重试。', 'unauthorized'));
-  }
-
   return response;
 }

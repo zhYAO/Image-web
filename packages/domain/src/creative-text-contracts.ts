@@ -96,5 +96,5 @@ export function creativeTextChange(before: string, after: string): 'rewritten' |
   const words = (text: string) => text.replace(/[\s\p{P}]/gu, '');
   return words(before) === words(after) ? 'formatted' : 'rewritten';
 }
-export const creativeTextOptimizeResponseSchema = z.object({ text: z.string().trim().min(1).max(6000), mock: z.boolean(), changeType: z.enum(['rewritten', 'formatted', 'unchanged']).optional() }).strict();
+export const creativeTextOptimizeResponseSchema = z.object({ text: z.string().trim().min(1).max(6000), mock: z.literal(false), changeType: z.enum(['rewritten', 'formatted', 'unchanged']).optional() }).strict();
 export type CreativeTextOptimizeResponse = z.infer<typeof creativeTextOptimizeResponseSchema>;

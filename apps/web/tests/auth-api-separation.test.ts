@@ -189,13 +189,8 @@ describe('API-only session response lifecycle', () => {
     expect(response.headers.get('x-correlation-id')).toBe(body.correlationId);
   });
 
-  it.each(['client-construction', 'legacy-bootstrap'])('fails closed with private 503 for a thrown %s dependency', async failure => {
-    vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'false');
-    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '');
-    mocks.client.mockImplementation(() => {
-      if (failure === 'client-construction') throw Error('SDK unavailable');
-      return { auth: { getClaims: async () => ({ data: null }), signInAnonymously: async () => { throw Error('bootstrap transport failed'); } } };
-    });
+  it('fails closed with private 503 when the session client cannot start', async () => {
+    mocks.client.mockImplementation(() => { throw Error('SDK unavailable'); });
     const response = await updateSupabaseSession(new NextRequest('https://fixture.test/workspace', { headers: { accept: 'text/html' } }));
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('private, no-store');

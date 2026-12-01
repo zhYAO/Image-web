@@ -43,7 +43,7 @@ import type { CommerceWizardProps } from "./CommerceWizard";
 const CommerceWizard = lazy(() => import("./CommerceWizard").then(module => ({ default: module.CommerceWizard })));
 import { planOf, isExplicitImageRequest, unsettledCommerceItem } from "./commerce-ui";
 import { useCommerceTasks } from "./use-commerce-tasks";
-import { notifyCreditsChanged } from '@/gateways/mock-credit-ledger';
+import { notifyCreditsChanged } from '@/gateways/credit-events';
 import { isLocalCommerceDraft, type CommerceView } from "@/features/workspace/workspace-route";
 import { loadCommerceDraft, clearCommerceDraft } from "./commerce-draft-storage";
 import styles from "./commerce.module.css";

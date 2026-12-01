@@ -4,8 +4,7 @@ import { CommerceSelect } from "./CommerceSelect";
 import { readPending, persistPending, type PendingSubmission } from "./commerce-submission";
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
 import { imageCreditItem } from "@zimage/domain";
-import { notifyCreditsChanged } from "@/gateways/mock-credit-ledger";
-import { clientRuntime } from '@/features/platform/client-runtime';
+import { notifyCreditsChanged } from "@/gateways/credit-events";
 import {
   COMMERCE_PLATFORMS,
   COMMERCE_SCENES,
@@ -228,7 +227,7 @@ export function CommerceTaskCard({
       ? slot.referenceIds.filter(id => task.brief.styleReferenceIds.includes(id)) : [];
   }).join(',');
   const renewReference = (id: string, afterFailure = false) => {
-    if (!id || clientRuntime.isMockDataMode() ||
+    if (!id ||
       previewReferences?.some(reference => reference.id === id && reference.previewUrl)) return;
     if (afterFailure) {
       if (referenceRetried.current.has(id)) return;
@@ -246,7 +245,6 @@ export function CommerceTaskCard({
       const local = previewReferences?.find(reference => reference.id === id)?.previewUrl;
       if (local) return [id, local] as const;
       if (referenceUrls[id]) return [id, referenceUrls[id]] as const;
-      if (clientRuntime.isMockDataMode()) return undefined;
       try { const url = await getReferenceUrl(id); return url ? [id, url] as const : undefined; } catch { return undefined; }
     })).then(entries => { if (!cancelled) setReferenceUrls(current => {
       const next = Object.fromEntries(entries.filter((item): item is readonly [string, string] => Boolean(item)));

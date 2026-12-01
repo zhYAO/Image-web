@@ -33,11 +33,12 @@ describe("integrated brand interactions", () => {
     vi.unstubAllGlobals();
     Observer.instances = [];
   });
-  it("links the full brand page to the single workspace and closes the keyboard navigation", () => {
+  it("preserves the workspace destination for guests and closes the keyboard navigation", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 401 })));
     render(<LandingPage />);
     const starts = screen.getAllByRole("link", { name: /开始创作/ });
     expect(starts.length).toBeGreaterThan(0);
-    for (const link of starts) expect(link).toHaveAttribute("href", "/workspace");
+    for (const link of starts) expect(link).toHaveAttribute("href", "/login?returnTo=%2Fworkspace");
     expect(screen.getAllByRole("link", { name: /资产库/ })[0]).toHaveAttribute(
       "href",
       "/assets",
@@ -47,7 +48,7 @@ describe("integrated brand interactions", () => {
     expect(close).toHaveAttribute("aria-expanded", "true");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.getByRole("button", { name: "打开导航" })).toHaveFocus();
-    expect(screen.getByText("这里会真的生成图片吗？")).toBeInTheDocument();
+    expect(screen.getByText("生成图片如何计费？")).toBeInTheDocument();
   });
   it("pauses a visible gallery on user request and disposes its observer", () => {
     vi.useFakeTimers();

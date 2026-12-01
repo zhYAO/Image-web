@@ -142,7 +142,7 @@ function CreativeTextFieldEditor({
       if (active.current !== controller || controller.signal.aborted) return;
       const change = creativeTextChange(submitted, result.text);
       if (change === 'unchanged') {
-        setStatus(`${result.mock ? 'Mock 演示 · ' : ''}${formatOnly ? '格式已清晰，无需调整；商品事实已保留。' : '本次未发现合适的改写，原文已保留。可补充商品特点或设计要求后再试。'}`);
+        setStatus(formatOnly ? '格式已清晰，无需调整；商品事实已保留。' : '本次未发现合适的改写，原文已保留。可补充商品特点或设计要求后再试。');
         return;
       }
       if (
@@ -150,12 +150,10 @@ function CreativeTextFieldEditor({
         revision.current !== startedRevision
       ) {
         setSuggestion(result.text);
-        setStatus(
-          `${result.mock ? "Mock 演示 · " : ""}你已编辑内容，请确认后应用建议。`,
-        );
+        setStatus('你已编辑内容，请确认后应用建议。');
       } else {
         apply(result.text);
-        setStatus(`${result.mock ? 'Mock 演示 · ' : ''}${change === 'formatted' ? '仅调整格式。' : '已润色，请核对商品事实。'}`);
+        setStatus(change === 'formatted' ? '仅调整格式。' : '已润色，请核对商品事实。');
       }
     } catch (error) {
       if(error instanceof Error && "newRequest" in error && error.newRequest)lastRequest.current=undefined;

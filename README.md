@@ -25,7 +25,7 @@ pnpm dev
 
 开发服务默认使用 7788 端口（可用 `PORT=3100 pnpm run dev` 更改）；端口被占用时明确失败，不会悄悄切到另一个端口。此命令是前台服务，需保持终端运行；停止命令或关闭终端后，本地页面会不可用。启动日志会打印实际 Node 路径。Next 16.3 的开发磁盘缓存恢复曾触发 TaskGuard panic，因此开发缓存暂时关闭；首次页面编译会比热更新慢。
 
-默认仍使用版本化 localStorage mock（`zimage:mock:v1`），便于无密钥开发。将 `NEXT_PUBLIC_DATA_MODE` 设置为 `http` 后，Web 会切换到 Supabase 匿名身份、真实 SSE、持久队列和 private Storage；所需变量见 `apps/web/.env.example`，本地统一写入 `apps/web/.env.local`，不再维护 `.env`。生产服务端凭据独立保存在服务器环境文件；构建与发布不复制本地环境文件。
+Next 和 Vite 均使用同源 API。按 [环境变量模板](apps/web/.env.example) 配置 `apps/web/.env.local`，连接已应用项目迁移的 Supabase 服务。登录后读取本人会话、资产和积分。发送聊天、生图及文案优化请求会按模型规则计费。生产服务端凭据单独保存在服务器的环境文件中。
 
 验收独立前端使用 `pnpm dev:split`，打开日志中的 `http://127.0.0.1:5173`。此入口启动 Vite 前端与 7788 端口的 Next API，通过同源代理保留认证 Cookie 和 SSE，并在启动前检查真实后端版本、公开配置及锁定依赖。需要在 `apps/web/.env.local` 配置真实 Supabase；该模式使用正式邮箱认证，提交生成、聊天或文案优化会消费现有额度。后端凭据不会传给 Vite 子进程。
 

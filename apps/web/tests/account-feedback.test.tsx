@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountPanel } from '../features/account/AccountPanel';
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => navigation }));
+vi.mock('@/features/auth/AuthStatusProvider', async (load) => ({
+  ...await load<typeof import('@/features/auth/AuthStatusProvider')>(),
+  useAuthStatus: () => ({ status: 'authorized', ownerId: account.id, refresh: vi.fn() }),
+}));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); vi.restoreAllMocks(); });
 const account = { id: 'd9428888-122b-11e1-b85c-61cd3cbb3210', email: 'audit@example.com', displayName: null, status: 'active' as const };
 describe('account feedback', () => {

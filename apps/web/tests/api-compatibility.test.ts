@@ -2,11 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { apiErrorSchema, chatEventSchema, creditConfirmationSchema } from '@zimage/domain';
 
 import { buildOpenApiDocument } from '@/server/openapi';
-import { assertLocalApparelMock } from '@/server/apparel/local-mock';
 import { executeRoute, requireVerifiedUserId } from '@/server/route-context';
 import { POST as retiredWorker } from '@/app/api/internal/creative-batch-worker/route';
 
@@ -23,9 +22,11 @@ const baseline = JSON.parse(readFileSync(`${root}/doc/separation/api-baseline.js
 const amendments = JSON.parse(readFileSync(`${root}/doc/separation/api-source-amendments.json`, 'utf8')) as {
   schemaVersion: number;
   baselineSourceSha: string;
+  retiredRoutes: string[];
   routes: { path: string; source: string; beforeSha256: string; afterSha256: string; reason: string }[];
 };
 const additions = ['/api/public-config', '/api/meta'];
+const retainedRoutes = baseline.routes.filter(route => !amendments.retiredRoutes.includes(route.path));
 const normalize = (path: string) => path.replace(/\[([^\]]+)\]/g, '{$1}');
 const document = buildOpenApiDocument();
 // JSON round trip models the actual /api/openapi.json payload, without coupling
@@ -54,8 +55,6 @@ function routeFiles(directory: string): string[] {
   });
 }
 
-afterEach(() => vi.unstubAllEnvs());
-
 describe('explicit API inventory (source evidence, not HTTP acceptance)', () => {
   it('preserves the frozen routes and methods with explicitly reviewed source amendments', () => {
     expect(baseline.counts).toEqual({ routeFiles: 49, explicitMethods: 58 });
@@ -63,10 +62,13 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     expect(baseline.routes.flatMap(route => route.methods)).toHaveLength(58);
     expect(amendments.schemaVersion).toBe(1);
     expect(amendments.baselineSourceSha).toBe(baseline.sourceSha);
+    expect(amendments.retiredRoutes).toEqual([
+      '/api/creative-tasks/mock-apparel-render', '/api/creative-tasks/mock-apparel-render/download',
+    ]);
     expect(amendments.routes.map(route => route.path).sort()).toEqual([
       '/api/chat', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/uploads',
     ]);
-    for (const route of baseline.routes) {
+    for (const route of retainedRoutes) {
       // The reviewed hashes use Git's LF source, including on CRLF checkouts.
       const source = readFileSync(`${root}/${route.source}`, 'utf8').replace(/\r\n/g, '\n');
       const amendment = amendments.routes.find(entry => entry.path === route.path);
@@ -81,23 +83,23 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     }
   });
 
-  it('documents precisely the frozen methods plus runtime GETs and the closed analysis endpoint, excluding implicit HEAD/OPTIONS', () => {
-    const expected = baseline.routes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
+  it('documents precisely the retained methods plus runtime GETs and the closed analysis endpoint, excluding implicit HEAD/OPTIONS', () => {
+    const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
       .concat(additions.map(path => `GET ${path}`), ['POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']).sort();
     const actual = Object.entries(wire.paths).flatMap(([path, methods]) =>
       Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)).sort();
     expect(actual).toEqual(expected);
-    expect(Object.keys(wire.paths)).toHaveLength(53);
-    expect(actual).toHaveLength(63);
+    expect(Object.keys(wire.paths)).toHaveLength(51);
+    expect(actual).toHaveLength(61);
   });
 
   it('detects source additions and method drift independently of the OpenAPI inventory', () => {
     const files = routeFiles(`${root}/apps/web/app/api`);
     const actual = files.flatMap(file => explicitMethods(readFileSync(file, 'utf8')).map(method =>
       `${method} ${normalize(file.slice(`${root}/apps/web/app`.length).replace(/\/route\.ts$/, ''))}`));
-    const expected = baseline.routes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
+    const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
       .concat(additions.map(path => `GET ${path}`), ['POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']);
-    expect(files).toHaveLength(53);
+    expect(files).toHaveLength(51);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
@@ -192,24 +194,6 @@ describe('method contracts and selected real local behavior', () => {
     expect(apiErrorSchema.parse(await response.json()).code).toBe(fixture.code);
     expect(wire.paths['/api/auth/session'].get.responses[String(fixture.expected)].description)
       .toMatch(fixture.expected === 401 ? /identity|session/i : /unavailable/i);
-  });
-
-  it('retains local mock guards as local-only 404 boundaries', () => {
-    vi.stubEnv('ZIMAGE_LOCAL_MOCK_RENDER_ENABLED', 'true');
-    vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
-    vi.stubEnv('VERCEL', ''); vi.stubEnv('VERCEL_ENV', ''); vi.stubEnv('ZIMAGE_DEPLOYMENT_ENV', '');
-    expect(() => assertLocalApparelMock(new Request('http://localhost/'))).not.toThrow();
-    for (const [key, value] of [['NEXT_PUBLIC_DATA_MODE', 'http'], ['VERCEL_ENV', 'preview'], ['ZIMAGE_DEPLOYMENT_ENV', 'production']] as const) {
-      const prior = process.env[key]; vi.stubEnv(key, value);
-      try { assertLocalApparelMock(new Request('http://localhost/')); expect.unreachable('must reject'); }
-      catch (error) { expect(error).toMatchObject({ status: 404 }); }
-      vi.stubEnv(key, prior);
-    }
-    expect(() => assertLocalApparelMock(new Request('https://example.test/'))).toThrow();
-    for (const path of ['/api/creative-tasks/mock-apparel-render', '/api/creative-tasks/mock-apparel-render/download']) {
-      expect(wire.paths[path].post['x-auth-policy']).toBe('local-mock-only');
-      expect(wire.paths[path].post.responses['404']).toBeDefined();
-    }
   });
 
   it('documents SSE framing and the complete existing event vocabulary from the domain contract', () => {

@@ -25,8 +25,8 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-- `pnpm dev` 启动 Next Web，默认 `127.0.0.1:7788` 和 Mock 数据。`pnpm dev:split` 启动 Vite（默认 `127.0.0.1:5173`）和本地 Next 后端，使用 HTTP 与正式认证。从模板配置 `apps/web/.env.local`，确认 Supabase 指向预期测试环境。真实聊天、生图和文案优化可能扣费。[环境变量模板](apps/web/.env.example) · [启动参数](README.md#本地开发)
-- `pnpm build` 构建 Next Web。有运行中的开发服务时，在 Bash 中用 `NEXT_DIST_DIR=.next-build-qa NEXT_PUBLIC_DATA_MODE=mock pnpm build` 隔离产物。`pnpm build:frontend` 需要显式 `ZIMAGE_ASSET_NAMESPACE` 和 `ZIMAGE_FRONTEND_COMPATIBILITY`，示例见[成对构建脚本](ops/aliyun/production/build.sh)。
+- `pnpm dev` 启动 Next Web，默认 `127.0.0.1:7788`，使用同源 API 与 Supabase 账号。`pnpm dev:split` 启动 Vite（默认 `127.0.0.1:5173`）和本地 Next 后端，使用 HTTP 与正式认证。从模板配置 `apps/web/.env.local`，确认 Supabase 指向预期测试环境。真实聊天、生图和文案优化可能扣费。[环境变量模板](apps/web/.env.example) · [启动参数](README.md#本地开发)
+- `pnpm build` 构建 Next Web。有运行中的开发服务时，在 Bash 中用 `NEXT_DIST_DIR=.next-build-qa pnpm build` 隔离产物。`pnpm build:frontend` 需要显式 `ZIMAGE_ASSET_NAMESPACE` 和 `ZIMAGE_FRONTEND_COMPATIBILITY`，示例见[成对构建脚本](ops/aliyun/production/build.sh)。
 
 | 影响范围 | 检查命令 |
 | --- | --- |
