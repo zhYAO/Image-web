@@ -46,7 +46,7 @@ import { TemplatePreview } from "./TemplatePreview";
 import { loadCommerceDraft, saveCommerceDraft, clearCommerceDraft, type CommerceDraftState } from "./commerce-draft-storage";
 import { submitCommerceOnce } from "./commerce-submission";
 import { isLocalCommerceDraft } from "@/features/workspace/workspace-route";
-import { notifyCreditsChanged } from "@/gateways/mock-credit-ledger";
+import { notifyCreditsChanged } from "@/gateways/credit-events";
 import { requestCreativeTextOptimization } from '@/gateways/creative-text-gateway';
 import { CreativeTextField } from "./CreativeTextField";
 import { useWorkspaceStore } from "@/store/workspace-store";

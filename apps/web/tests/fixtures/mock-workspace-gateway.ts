@@ -1,4 +1,5 @@
 import type { CreditItem } from "@zimage/domain";
+import { notifyCreditsChanged } from "@/gateways/credit-events";
 import {
   quoteCredits,
   TRIAL_CREDIT_CATALOG,
@@ -11,7 +12,6 @@ import {
   checkMockQuote,
   reserveMockCredits,
   settleMockCredits,
-  notifyCreditsChanged,
   type MockCreditState,
 } from "./mock-credit-ledger";
 import { MockCommerceGateway } from "./mock-commerce-gateway";
@@ -27,11 +27,10 @@ import {
   sanitizeError,
   validateImageRequest,
   type ChatEvent,
-  type ChatRequest,
+  type ChatRequest as WorkspaceChatRequest,
   type GenerationAsset,
   type GenerationBatch,
-  type ImageRequest,
-  type MockScenario,
+  type ImageRequest as WorkspaceImageRequest,
   type ProviderCapability,
   type ProviderHealth,
   type Quota,
@@ -43,6 +42,10 @@ import {
   type TimelineItem,
   type WorkspaceGateway,
 } from '@zimage/domain';
+
+type MockScenario = 'happy' | 'partial' | 'provider-unavailable' | 'expired' | 'delete-retry';
+export type ChatRequest = WorkspaceChatRequest & { scenario?: MockScenario };
+export type ImageRequest = WorkspaceImageRequest & { scenario?: MockScenario };
 
 export const MOCK_STORAGE_KEY = "zimage:mock:v1";
 const STORAGE_VERSION = 2;
@@ -114,7 +117,6 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
   private readonly now: () => Date;
   private readonly delay: (milliseconds: number) => Promise<void>;
   private state: MockState;
-  private recoveryNotice?: string;
   private idCounter = 0;
   private scenario: MockScenario = "happy";
 
@@ -150,10 +152,6 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
       cancelCommerceImages: (ids) => this.cancelCommerceImagesNow(ids),
     },
     );
-  }
-
-  getRecoveryNotice() {
-    return this.recoveryNotice;
   }
 
   setScenario(scenario: MockScenario) {
@@ -351,7 +349,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     }),
     );
 
-    if (request.scenario === "provider-unavailable") {
+    if ((request.scenario ?? this.scenario) === "provider-unavailable") {
       if (request.billing) {
         await this.serializeMutation(()=>{settleMockCredits(this.state.credits!, creditKey, false);this.persist();notifyCreditsChanged();});
       }
@@ -668,9 +666,9 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     if (this.suppressPersistence)
       this.stagedTransitions.push({
         batchId,
-        scenario: request.scenario ?? "happy",
+        scenario: request.scenario ?? this.scenario,
       });
-    else void this.transitionBatch(batchId, request.scenario ?? "happy");
+    else void this.transitionBatch(batchId, request.scenario ?? this.scenario);
     return clone(batch);
   }
 
@@ -743,7 +741,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     return this.serializeMutation(() => {
       let text = input.text.replace(/[ \t]+/g, " ").trim();
       if(!/[。！？.!?]$/.test(text)&&text.length<(input.maxLength??6000))text+="。";
-      const result = { text, mock: true };
+      const result: CreativeTextOptimizeResponse = { text, mock: false };
       if (input.billing) {
         const model = input.chatModel ?? "doubao";
         const item = {
@@ -883,8 +881,6 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     } catch (error: unknown) {
       const backupKey = `${MOCK_STORAGE_KEY}:backup:${this.timestamp()}`;
       this.storage.setItem(backupKey, raw);
-      this.recoveryNotice =
-        "本地演示数据无法读取，已备份旧值并已恢复初始数据。你可以继续创作。";
       const fixture = this.createFixture();
       this.storage.setItem(
         MOCK_STORAGE_KEY,

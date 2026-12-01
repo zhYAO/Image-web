@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TRIAL_CREDIT_CATALOG } from "@zimage/domain";
 
 const mocks = vi.hoisted(() => ({
   server: vi.fn(),
@@ -150,12 +149,12 @@ describe("strict read-only catalog probes", () => {
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("credit_dispatch", { p_user_id: userId, p_action: "catalog", p_input: {} });
   });
 
-  it.each([undefined, "catalog-v2"])("preserves the default UI fallback without attesting it (probe=%s)", async probe => {
+  it.each([undefined, "catalog-v2"])("reports an unavailable catalog to all clients (probe=%s)", async probe => {
     mocks.maintenance = true;
     mocks.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
     const response = await catalog(new Request("https://app.test/api/credits/pricing", { headers: probe ? { [probeHeader]: probe } : {} }));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ ...TRIAL_CREDIT_CATALOG, enabled: false });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "service_not_ready" });
     expect(response.headers.get(probeHeader)).toBeNull();
   });
 
@@ -166,10 +165,10 @@ describe("strict read-only catalog probes", () => {
     expect(response.headers.get(probeHeader)).toBeNull();
   });
 
-  it("preserves ordinary catalog schema validation failures", async () => {
+  it("reports a malformed catalog as a service error for ordinary reads", async () => {
     mocks.rpc.mockResolvedValue({ data: { version: "malformed", enabled: true, prices: [{ operation: "invalid" }] }, error: null });
     const response = await catalog(new Request("https://app.test/api/credits/pricing"));
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(503);
     expect(response.headers.get(probeHeader)).toBeNull();
   });
 
@@ -182,10 +181,9 @@ describe("strict read-only catalog probes", () => {
     expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it.each(["PGRST202", "42883"])("allows service callers to opt out of compatibility fallback (%s)", async code => {
+  it.each(["PGRST202", "42883"])("rejects a missing catalog RPC (%s)", async code => {
     mocks.rpc.mockResolvedValue({ data: null, error: { code } });
-    await expect(readPrices({ rpc: mocks.rpc }, userId)).resolves.toEqual({ ...TRIAL_CREDIT_CATALOG, enabled: false });
-    await expect(readPrices({ rpc: mocks.rpc }, userId, { allowUnavailableFallback: false })).rejects.toMatchObject({ status: 503, code: "service_not_ready" });
+    await expect(readPrices({ rpc: mocks.rpc }, userId)).rejects.toMatchObject({ status: 503, code: "service_not_ready" });
   });
 });
 

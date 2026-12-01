@@ -30,14 +30,6 @@ describe('public landing proxy isolation', () => {
     await updateSupabaseSession(new NextRequest(`https://www.zimage.store${pathname}`));
     expect(mocks.claims).toHaveBeenCalledTimes(1);
   });
-  it('retains the legacy bootstrap path outside formal authentication mode', async () => {
-    vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'false');
-    mocks.environment.mockReturnValue({ url: 'https://fixture.supabase.co', publishableKey: 'fixture' });
-    mocks.claims.mockResolvedValue({ data: { claims: { sub: 'legacy' } } });
-    mocks.client.mockReturnValue({ auth: { getClaims: mocks.claims } });
-    await updateSupabaseSession(new NextRequest('https://www.zimage.store/home'));
-    expect(mocks.claims).toHaveBeenCalledTimes(1);
-  });
   it('does not extend the public document exception to POST', async () => {
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true');
     mocks.environment.mockReturnValue({ url: 'https://fixture.supabase.co', publishableKey: 'fixture' });

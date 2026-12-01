@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { creativeListingCopySchema, creativeStrategySchema, creativeTextOptimizeRequestSchema, parseCreativeStrategy } from '../src/creative-text-contracts';
+import { creativeListingCopySchema, creativeStrategySchema, creativeTextOptimizeRequestSchema, creativeTextOptimizeResponseSchema, parseCreativeStrategy } from '../src/creative-text-contracts';
 
 const strategy = { strategy: '主体清晰，背景留白。', modules: [{ name: '品牌首屏', copy: '陶瓷杯' }, { name: '核心卖点', copy: '便于携带' }] };
 
 describe('structured commerce copy contracts', () => {
+  it('accepts real optimization responses and rejects simulated results', () => {
+    const response = { text: '商品标题', mock: false };
+    expect(creativeTextOptimizeResponseSchema.parse(response)).toEqual(response);
+    expect(creativeTextOptimizeResponseSchema.safeParse({ ...response, mock: true }).success).toBe(false);
+  });
+
   it('keeps legacy requests valid and accepts explicit selected modules', () => {
     const legacy = { field: 'strategy', text: '模块：品牌首屏、核心卖点' };
     expect(creativeTextOptimizeRequestSchema.parse(legacy)).toEqual(legacy);

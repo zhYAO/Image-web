@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MockWorkspaceGateway } from "@/gateways/mock-workspace-gateway";
+import { MockWorkspaceGateway } from "./fixtures/mock-workspace-gateway";
 import { apparelFixture } from "./apparel-fixtures";
 async function fixture() {
   const map = new Map<string, string>(),

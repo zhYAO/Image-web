@@ -1,8 +1,7 @@
 import type { ChatEvent } from '@zimage/domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getWorkspaceGateway } from '@/gateways';
-import { MockWorkspaceGateway, type StorageLike } from '@/gateways/mock-workspace-gateway';
+import { MockWorkspaceGateway, type StorageLike } from './fixtures/mock-workspace-gateway';
 
 class MemoryStorage implements StorageLike {
   readonly values = new Map<string, string>();
@@ -51,11 +50,6 @@ describe('MockWorkspaceGateway', () => {
     }
   });
 
-  it('injects one shared mock gateway for the mock data mode', () => {
-    expect(getWorkspaceGateway()).toBeInstanceOf(MockWorkspaceGateway);
-    expect(getWorkspaceGateway()).toBe(getWorkspaceGateway());
-  });
-
   it('moves a partial image batch through pending and processing to partial', async () => {
     const gateway = new MockWorkspaceGateway({ storage: new MemoryStorage() });
     const session = await gateway.createSession();
@@ -95,12 +89,11 @@ describe('MockWorkspaceGateway', () => {
     expect(await restored.getTimeline(session.id)).toHaveLength(1);
   });
 
-  it('backs up corrupt storage, resets fixtures and exposes an actionable notice', async () => {
+  it('backs up corrupt storage and resets fixtures', async () => {
     const storage = new MemoryStorage();
     storage.setItem('zimage:mock:v1', '{broken');
     const gateway = new MockWorkspaceGateway({ storage, now: () => new Date('2026-08-21T00:00:00Z') });
 
-    expect(gateway.getRecoveryNotice()).toContain('已恢复初始数据');
     expect([...storage.values.keys()]).toContain('zimage:mock:v1:backup:2026-08-21T00:00:00.000Z');
     expect(await gateway.listSessions()).toHaveLength(1);
   });
@@ -121,7 +114,6 @@ describe('MockWorkspaceGateway', () => {
       storage,
     });
 
-    expect(gateway.getRecoveryNotice()).toContain('已恢复初始数据');
     expect([...storage.values.keys()]).toContain('zimage:mock:v1:backup:2026-08-21T00:00:00.000Z');
     expect(await gateway.listSessions()).toHaveLength(1);
   });

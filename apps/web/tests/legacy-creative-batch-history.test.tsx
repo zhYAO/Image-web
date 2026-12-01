@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { buildCommerceSlots, commerceTaskSchema, IMAGE_PROVIDER_CAPABILITIES, type CreativeBatch } from '@zimage/domain';
+import { buildCommerceSlots, IMAGE_PROVIDER_CAPABILITIES, type CreativeBatch } from '@zimage/domain';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LegacyCreativeBatchHistory } from '@/features/commerce/LegacyCreativeBatchHistory';
 import { CommerceWorkspace } from '@/features/commerce/CommerceWorkspace';
@@ -16,7 +16,7 @@ function fixture(sessionId = crypto.randomUUID()): CreativeBatch {
 const progress = (batch: CreativeBatch) => ({ id: batch.id, createdAt: batch.createdAt, updatedAt: batch.updatedAt, terminal: true,
   items: batch.items.map(item => ({ id: item.id, taskId: item.taskId, status: item.status, total: 1, succeeded: item.status === 'submitted' ? 1 : 0, failed: 0, processing: 0, review: 0 })) });
 const props = (batch: CreativeBatch) => ({ ownerKey: 'owner-A', sessionId: batch.sessionId, batchId: batch.id, gateway: createTestGateway().commerce, settings, capabilities: IMAGE_PROVIDER_CAPABILITIES });
-beforeEach(() => { sessionStorage.clear(); vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'http'); });
+beforeEach(() => sessionStorage.clear());
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it('renders only legacy progress and existing child task addresses, with explicit retired submission status', async () => {
@@ -37,6 +37,16 @@ it('renders only legacy progress and existing child task addresses, with explici
   expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
   expect(create).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: /确认提交|核对.*费用/ })).toBeNull();
+});
+
+it('shows an error when the server omits progress for a batch item', async () => {
+  const batch = fixture();
+  const incomplete = progress(batch);
+  incomplete.items.pop();
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.endsWith('/progress') ? incomplete : batch)));
+  render(<LegacyCreativeBatchHistory {...props(batch)} />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('批量进度暂时无法读取。');
+  expect(screen.queryByText(/已提交 \d/)).not.toBeInTheDocument();
 });
 
 it('refuses an existing batch from a different session before reading child progress', async () => {
@@ -88,74 +98,31 @@ it.each(['fetch', 'blob'])('shows a retryable Chinese message for a historical Z
   expect(screen.queryByText(/low-level socket|body stream/)).toBeNull();
 });
 
-it('reads owner-scoped mock history without creating, submitting or rewriting pending items', async () => {
-  vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
-  vi.resetModules();
-  const { LegacyCreativeBatchHistory: MockHistory } = await import('@/features/commerce/LegacyCreativeBatchHistory');
-  const batch = fixture(), input = props(batch);
-  const key = 'zimage:commerce-batches:mock:v2:owner-A', raw = JSON.stringify([batch]);
-  sessionStorage.setItem(key, raw);
-  const create = vi.spyOn(input.gateway, 'create'), submit = vi.spyOn(input.gateway, 'submit');
-  const fetcher = vi.fn(() => { throw new Error('mock history must not use HTTP'); }); vi.stubGlobal('fetch', fetcher);
-  const view = render(<MockHistory {...input} />);
-  expect(await screen.findByRole('heading', { name: '历史批量任务' })).toBeVisible();
-  expect(create).not.toHaveBeenCalled(); expect(submit).not.toHaveBeenCalled();
-  expect(sessionStorage.getItem(key)).toBe(raw); expect(fetcher).not.toHaveBeenCalled();
-  view.rerender(<MockHistory {...input} ownerKey="owner-B" />);
+it('does not surface cached browser history when the server denies access', async () => {
+  const batch = fixture();
+  sessionStorage.setItem('zimage:commerce-batches:mock:v2:owner-A', JSON.stringify([batch]));
+  const fetcher = vi.fn(async () => new Response(null, { status: 403 }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<LegacyCreativeBatchHistory {...props(batch)} />);
   expect(await screen.findByRole('alert')).toHaveTextContent('批量任务不存在或无权访问。');
   expect(screen.queryByText(/历史陶瓷杯/)).toBeNull();
+  expect(fetcher).toHaveBeenCalledWith(`/api/creative-batches/${batch.id}`, { cache: 'no-store' });
 });
 
-function mockDownloadFixture() {
-  const batch = fixture(); batch.items = [batch.items[2]!];
-  const item = batch.items[0]!, slot = item.plan.slots[0]!, generationId = crypto.randomUUID();
-  const task = commerceTaskSchema.parse({ ...item.plan, id: item.taskId, sessionId: batch.sessionId, revision: 1,
-    createdAt: batch.createdAt, updatedAt: batch.updatedAt, runs: [{ id: crypto.randomUUID(), requestId: item.submitRequestId, revision: 1, createdAt: batch.createdAt,
-      items: [{ slotId: slot.id, generationId, batchId: crypto.randomUUID(), status: 'succeeded', url: 'data:image/png;base64,eA==', compatibilityHash: 'hash', selectionVersion: 1 }] }],
-    selections: [{ slotId: slot.id, generationId, compatibilityHash: 'hash', version: 1 }] });
-  const input = props(batch); vi.spyOn(input.gateway, 'get').mockResolvedValue(task);
-  sessionStorage.setItem('zimage:commerce-batches:mock:v2:owner-A', JSON.stringify([batch]));
-  const exported = { id: crypto.randomUUID(), revision: 1, createdAt: batch.createdAt, items: [{ slotId: slot.id, generationId, url: 'data:image/png;base64,eA==' }] };
-  return { batch, input, exported };
-}
-
-it('cancels mock history downloading when the owner changes before export returns', async () => {
-  vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
-  const { input, exported } = mockDownloadFixture();
-  let finish!: (value: typeof exported) => void;
-  vi.spyOn(input.gateway, 'export').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  const fetcher = vi.fn(async () => new Response('image')); vi.stubGlobal('fetch', fetcher);
+it('cancels a historical ZIP download when the owner changes while the blob is loading', async () => {
+  const batch = fixture(), input = props(batch);
+  const response = new Response('zip');
+  let finish!: (blob: Blob) => void;
+  vi.spyOn(response, 'blob').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    url.endsWith('/download') ? response : Response.json(url.endsWith('/progress') ? progress(batch) : batch)));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
   const view = render(<LegacyCreativeBatchHistory {...input} />);
-  fireEvent.click(await screen.findByRole('button', { name: '下载已完成商品图片' }));
+  fireEvent.click(await screen.findByRole('button', { name: '下载已完成商品 ZIP' }));
   await waitFor(() => expect(finish).toBeDefined());
   view.rerender(<LegacyCreativeBatchHistory {...input} ownerKey="owner-B" />);
-  await act(async () => finish(exported));
-  expect(fetcher).not.toHaveBeenCalled();
-});
-
-it('reports a mock history image transport failure instead of silently claiming a download', async () => {
-  vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
-  const { input, exported } = mockDownloadFixture();
-  vi.spyOn(input.gateway, 'export').mockResolvedValue(exported);
-  vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('socket lost'); }));
-  render(<LegacyCreativeBatchHistory {...input} />);
-  fireEvent.click(await screen.findByRole('button', { name: '下载已完成商品图片' }));
-  expect(await screen.findByRole('alert', {}, { timeout: 2000 })).toHaveTextContent('历史批量下载失败，请稍后重试。');
-});
-
-it('downloads a mock historical image only after reading the complete exported blob', async () => {
-  vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
-  const { input, exported } = mockDownloadFixture();
-  vi.spyOn(input.gateway, 'export').mockResolvedValue(exported);
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('image', { headers: { 'content-type': 'image/png' } })));
-  const createObjectURL = vi.fn(() => 'blob:history');
-  vi.stubGlobal('URL', { createObjectURL, revokeObjectURL: vi.fn() });
-  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-  render(<LegacyCreativeBatchHistory {...input} />);
-  fireEvent.click(await screen.findByRole('button', { name: '下载已完成商品图片' }));
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-  expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
-  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => finish(new Blob(['zip'])));
+  expect(click).not.toHaveBeenCalled();
 });
 
 it('uses the read-only progress projection when a created checkpoint already has a submitted run', async () => {

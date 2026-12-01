@@ -6,7 +6,7 @@ import { NavigationProvider } from '../src/platform/navigation';
 import { RuntimeProvider } from '../src/platform/runtime-provider';
 import { notifyAuthChange } from '../src/platform/auth-status';
 import { useWorkspaceStore } from '../../web/store/workspace-store';
-import { clearWorkspaceAssetCaches } from '../src/platform/gateways';
+import { clearWorkspaceAssetCaches } from '@/gateways';
 import { TRIAL_CREDIT_CATALOG } from '@zimage/domain';
 const ownerA='11111111-1111-4111-8111-111111111111';
 const ownerB='22222222-2222-4222-8222-222222222222';

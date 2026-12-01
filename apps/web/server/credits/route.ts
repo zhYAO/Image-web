@@ -54,7 +54,7 @@ export function creditRoute(
         : action === "ledger"
           ? await readLedger(admin, user, cursor)
           : action === "catalog"
-            ? await readPrices(admin, user, { allowUnavailableFallback: !catalogProbe })
+            ? await readPrices(admin, user)
             : await readQuote(
                 admin,
                 user,

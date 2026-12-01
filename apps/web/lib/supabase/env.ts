@@ -7,8 +7,6 @@ const publicEnvironmentSchema = z.object({
   }),
 });
 
-export type DataMode = 'http' | 'mock';
-
 export interface SupabasePublicEnvironment {
   publishableKey: string;
   url: string;
@@ -28,10 +26,7 @@ function jwtRole(key: string): string | undefined {
 
 export function resolveSupabasePublicEnv(
   input: Record<string, string | undefined>,
-  dataMode: DataMode,
-): SupabasePublicEnvironment | null {
-  if (dataMode === 'mock') return null;
-
+): SupabasePublicEnvironment {
   const parsed = publicEnvironmentSchema.safeParse(input);
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path.join('.')).join(', ');
@@ -48,9 +43,9 @@ export function resolveSupabasePublicEnv(
   };
 }
 
-export function readSupabasePublicEnv(dataMode: DataMode): SupabasePublicEnvironment | null {
+export function readSupabasePublicEnv(): SupabasePublicEnvironment {
   return resolveSupabasePublicEnv({
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
-  }, dataMode);
+  });
 }

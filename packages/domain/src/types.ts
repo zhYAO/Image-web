@@ -7,12 +7,6 @@ export type GenerationBatchStatus = GenerationStatus | 'partial';
 export type GenerationSource = 'direct' | 'chat_tool';
 export type RecreateScope = 'single' | 'failed' | 'all';
 export type UploadStatus = 'idle' | 'validating' | 'ready' | 'uploading' | 'failed';
-export type MockScenario =
-  | 'happy'
-  | 'partial'
-  | 'provider-unavailable'
-  | 'expired'
-  | 'delete-retry';
 
 export type AspectRatio = '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
 export type ImageResolution = '1K' | '2K';
@@ -188,7 +182,6 @@ export interface ChatRequest {
   imageToolEnabled: boolean;
   skillId?: string;
   skillValues?: Record<string, string>;
-  scenario?: MockScenario;
 }
 
 export type ChatEvent =
@@ -212,7 +205,6 @@ export interface ImageRequest {
   references?: UploadReference[];
   skillId?: string;
   skillValues?: Record<string, string>;
-  scenario?: MockScenario;
 }
 
 export interface RecreateRequest {

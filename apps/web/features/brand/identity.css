@@ -4,7 +4,7 @@
   line-height: 1.6;
 }
 
-/* WorkspaceShell navigation adapted to the real account without mock sessions. */
+/* Account navigation within the workspace shell. */
 .account-sidebar-nav {
   display: flex;
   flex-direction: column;

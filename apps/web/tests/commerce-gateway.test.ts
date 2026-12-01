@@ -4,7 +4,7 @@ import {
   MOCK_STORAGE_KEY,
   MockWorkspaceGateway,
   type StorageLike,
-} from "@/gateways/mock-workspace-gateway";
+} from "./fixtures/mock-workspace-gateway";
 import { CapturingGateway } from "./workspace-test-fixtures";
 const settings = {
   provider: "seedream",

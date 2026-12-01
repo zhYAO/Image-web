@@ -8,7 +8,7 @@ import { readSupabasePublicEnv } from './env';
 
 export async function createSupabaseServerClient() {
   let environment;
-  try { environment = readSupabasePublicEnv('http'); } catch { /* Fail closed as unavailable, never signed out. */ }
+  try { environment = readSupabasePublicEnv(); } catch { /* Fail closed as unavailable, never signed out. */ }
   if (!environment) throw new ApiRouteError({ code: 'network', message: '身份验证服务暂时不可用，请稍后重试。', retryable: true, status: 503 });
   const cookieStore = await cookies();
 

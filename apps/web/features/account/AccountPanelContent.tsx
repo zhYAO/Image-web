@@ -9,16 +9,15 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { useRouter } from "next/navigation";
 import { notifyAuthChange, useAuthStatus } from "@/features/auth/AuthStatusProvider";
 
-export function AccountPanelContent({ account, formalAuth, refreshAccount, homeLink }: {
+export function AccountPanelContent({ account, refreshAccount, homeLink }: {
   account: Account;
-  formalAuth: boolean;
   refreshAccount: () => void;
   homeLink: ReactNode;
 }) {
   const router = useRouter();
   const { status: identityStatus, ownerId, refresh: refreshIdentity } = useAuthStatus();
-  const guest = formalAuth && identityStatus === 'guest';
-  const mismatchedOwner = formalAuth && identityStatus === 'authorized' && ownerId !== account.id;
+  const guest = identityStatus === 'guest';
+  const mismatchedOwner = identityStatus === 'authorized' && ownerId !== account.id;
   useEffect(() => {
     if (guest) router.replace('/home');
     else if (mismatchedOwner) refreshAccount();
@@ -140,7 +139,7 @@ export function AccountPanelContent({ account, formalAuth, refreshAccount, homeL
   }
 
   // Navigation can restore account data for a previous identity.
-  if (formalAuth && (identityStatus !== 'authorized' || mismatchedOwner)) {
+  if (identityStatus !== 'authorized' || mismatchedOwner) {
     return <main className="glass-page"><section className="glass-card glass-form">
       <p role="status">{guest ? '尚未登录，正在返回首页…' : identityStatus === 'error' ? '暂时无法检查登录状态，请重试。' : '正在确认账号…'}</p>
       {identityStatus === 'error' && <button type="button" onClick={refreshIdentity}>重新检查</button>}

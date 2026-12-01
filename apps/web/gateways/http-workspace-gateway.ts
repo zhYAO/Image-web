@@ -10,7 +10,7 @@ import {
   creditWalletSchema,
   creditLedgerSchema,
 } from "@zimage/domain";
-import { notifyCreditsChanged } from "./mock-credit-ledger";
+import { notifyCreditsChanged } from "./credit-events";
 import { HttpCommerceGateway } from "./http-commerce-gateway";
 import { normalizeReferenceUploadFile } from './reference-upload-file';
 import {

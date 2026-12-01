@@ -1,4 +1,4 @@
-import type { GenerationBatch, TimelineItem, WorkspaceGateway } from '@zimage/domain';
+import type { GenerationBatch, TimelineItem } from '@zimage/domain';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { UnifiedWorkspace } from '@/features/workspace/UnifiedWorkspace';
@@ -20,7 +20,7 @@ describe('UnifiedWorkspace', () => {
           provider: 'seedream',
           model: 'seedream-5.0-flash',
           config: { aspectRatio: '1:1' as const, count: 2, resolution: '2K' as const },
-          createdAt: '2026-09-16T09:00:00.000Z',
+          createdAt: new Date().toISOString(),
         };
         this.batches = [
           {
@@ -64,6 +64,7 @@ describe('UnifiedWorkspace', () => {
     render(<UnifiedWorkspace gateway={gateway} />);
 
     await screen.findAllByText('待核对');
+    fireEvent.focus(window);
     await waitFor(() => expect(gateway.polledBatchIds).toContain('30000000-0000-4000-8000-0000000000a2'));
     expect(gateway.polledBatchIds).not.toContain('30000000-0000-4000-8000-0000000000a1');
   });
@@ -200,25 +201,6 @@ describe('UnifiedWorkspace', () => {
       generationId,
       scope: 'single',
     });
-  });
-
-  it('only renders the mock scenario selector for a real mock gateway', async () => {
-    const mockGateway = createTestGateway();
-    const delegatedGateway = new Proxy({} as WorkspaceGateway, {
-      get(_target, property) {
-        const value = Reflect.get(mockGateway, property, mockGateway) as unknown;
-        return typeof value === 'function' ? value.bind(mockGateway) : value;
-      },
-    });
-
-    const { unmount } = render(<UnifiedWorkspace gateway={delegatedGateway} />);
-    await screen.findByText('你好，想创作什么？');
-    expect(screen.queryByRole('combobox', { name: 'Mock 场景' })).not.toBeInTheDocument();
-    unmount();
-
-    render(<UnifiedWorkspace gateway={mockGateway} />);
-    await screen.findByText('你好，想创作什么？');
-    expect(screen.getByRole('combobox', { name: 'Mock 场景' })).toBeInTheDocument();
   });
 
   it('uses the selected provider, model and generation parameters in the image request', async () => {

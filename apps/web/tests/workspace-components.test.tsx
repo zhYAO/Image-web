@@ -1,4 +1,4 @@
-import type { GenerationBatch, ProviderCapability, Skill, TimelineItem } from '@zimage/domain';
+import { IMAGE_PROVIDER_CAPABILITIES, type GenerationBatch, type ProviderCapability, type Skill, type TimelineItem } from '@zimage/domain';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -6,6 +6,7 @@ import {
   ChatModelPopover,
   GenerationParameterPopover,
   ImageSettingsPopover,
+  ModelPopover,
   normalizeGenerationSelection,
   SkillPopover,
 } from '@/features/workspace/GenerationConfig';
@@ -169,7 +170,7 @@ describe('workspace presentation components', () => {
       <ChatModelPopover
         health={[
           { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'doubao', status: 'healthy' },
-          { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'minimax', status: 'degraded' },
+          { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'gpt-6-astra', status: 'degraded' },
         ]}
         onOpenChange={onOpenChange}
         onSelect={onSelect}
@@ -178,6 +179,8 @@ describe('workspace presentation components', () => {
       />,
     );
     expect(screen.getByRole('listbox', { name: '聊天模型' })).toHaveTextContent('服务正常');
+    expect(screen.getByRole('option', { name: /GPT-6 Astra/ })).toHaveTextContent('服务降级');
+    expect(screen.getByRole('option', { name: /GPT-6.1 Sol/ })).toHaveTextContent('状态暂不可用');
     fireEvent.click(screen.getByRole('option', { name: /豆包/ }));
     expect(screen.queryByRole('option', {name:/MiniMax/})).not.toBeInTheDocument();
     expect(onSelect).not.toHaveBeenCalled();
@@ -284,6 +287,19 @@ describe('workspace presentation components', () => {
     expect(panel).toContainElement(screen.getByRole('button', { name: '分辨率 2K' }));
     expect(screen.queryByRole('button', { name: '分辨率 1K' })).not.toBeInTheDocument();
     expect(panel).toContainElement(screen.getByRole('button', { name: '生成数量 2' }));
+    rerender(<ImageSettingsPopover {...props} open health={[]} />);
+    expect(panel).toHaveTextContent('状态暂不可用');
+    rerender(<ImageSettingsPopover {...props} open health={[{ checkedAt: '2026', provider: 'seedream', status: 'unavailable' }]} />);
+    expect(panel).toHaveTextContent('服务不可用');
+  });
+
+  it('shows missing and unavailable provider health in the image model list', () => {
+    const props = { capabilities: IMAGE_PROVIDER_CAPABILITIES, open: true, onOpenChange: vi.fn(), onSelect: vi.fn() };
+    const { rerender } = render(<ModelPopover {...props} health={[]} />);
+    const seedream = () => screen.getByRole('option', { name: /Seedream 5\.0 Pro/ });
+    expect(seedream()).toHaveTextContent('状态暂不可用');
+    rerender(<ModelPopover {...props} health={[{ checkedAt: '2026', provider: 'seedream', status: 'unavailable' }]} />);
+    expect(seedream()).toHaveTextContent('服务不可用');
   });
 
   it('supports create, select, rename, cancel and delete session actions', () => {
@@ -424,14 +440,12 @@ describe('workspace presentation components', () => {
     store.setExplicitImageToolEnabled(true);
     store.selectSkill('white');
     store.setSkillValue('product', 'coat');
-    store.setScenario('partial');
     store.setSessionDrawerOpen(true);
     store.setConfigDrawerOpen(true);
     expect(useWorkspaceStore.getState()).toMatchObject({
       configDrawerOpen: true,
       draft: 'draft',
       explicitImageToolEnabled: true,
-      scenario: 'partial',
       sessionDrawerOpen: true,
     });
   });

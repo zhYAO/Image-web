@@ -5,16 +5,10 @@ import { resolvePublicImageBase } from './build/public-image-base.mjs';
 import { verifyBuildPublicImages, publicImageContract } from './build/public-image-build.mjs';
 
 export default async function createNextConfig(): Promise<NextConfig> {
-  const dataMode = process.env.NEXT_PUBLIC_DATA_MODE ?? 'mock';
-  const deploymentEnvironment = process.env.VERCEL_ENV ?? process.env.ZIMAGE_DEPLOYMENT_ENV;
   const slimBuild = process.env.ZIMAGE_BUILD_SLIM === '1';
   const sharedImageBase = process.env.ZIMAGE_PUBLIC_IMAGE_BASE_URL;
   const legacyAssetBase = process.env.NEXT_PUBLIC_STATIC_ASSET_BASE_URL;
   const imageBase = resolvePublicImageBase(sharedImageBase, legacyAssetBase);
-
-  if (deploymentEnvironment === 'production' && dataMode === 'mock') {
-    throw new Error('NEXT_PUBLIC_DATA_MODE=mock is forbidden in production. Use http.');
-  }
 
   if (sharedImageBase) await verifyBuildPublicImages(imageBase!);
 

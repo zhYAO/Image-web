@@ -1,7 +1,6 @@
 "use client";
 
 import { CommercePackageRecoveryList } from '@/features/commerce/CommercePackageRecoveryList';
-import { clientRuntime } from '@/features/platform/client-runtime';
 import { Glass } from "@/features/brand/Glass";
 import { ContentDialog } from '@/features/controls/NativeControls';
 import {
@@ -48,8 +47,8 @@ const Context = createContext<CreditState>({
 });
 export const useCredits = () => useContext(Context);
 export function CreditsProvider({ children }: { children: ReactNode }) {
-  const { status, ownerId } = useAuthStatus();
-  return <OwnerCreditsProvider key={status === 'authorized' ? ownerId ?? 'local' : 'guest'}>{children}</OwnerCreditsProvider>;
+  const { ownerId } = useAuthStatus();
+  return <OwnerCreditsProvider key={ownerId}>{children}</OwnerCreditsProvider>;
 }
 function OwnerCreditsProvider({ children }: { children: ReactNode }) {
   const { status } = useAuthStatus();
@@ -341,7 +340,7 @@ export function CreditAccount() {
   };
   return (
     <section aria-label="积分账户" className="zi-credit-account">
-      {!clientRuntime.isMockDataMode()&&<CommercePackageRecoveryList/>}
+      <CommercePackageRecoveryList/>
       <Glass as="section" className="zi-account-card" aria-labelledby="zi-credit-title">
         <div className="zi-card-heading"><h2 id="zi-credit-title">我的积分</h2><span>创作消耗，一目了然</span></div>
         <div className="zi-credit-overview">

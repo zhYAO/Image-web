@@ -2,20 +2,6 @@ declare const __ZIMAGE_ASSET_NAMESPACE__: string;
 declare const __ZIMAGE_PUBLIC_IMAGE_BASE__: string;
 declare const __ZIMAGE_COMPATIBILITY__: unknown;
 declare module '*.css';
-interface Window {
-  turnstile?: {
-    remove(widgetId: string): void;
-    render(container: HTMLElement, options: {
-      callback(token: string): void;
-      'error-callback'(): void;
-      'expired-callback'(): void;
-      sitekey: string;
-      theme: 'auto' | 'light' | 'dark';
-      size?: 'normal' | 'flexible' | 'compact';
-    }): string;
-  };
-}
-
 // Type-only facade for the retained relative legacy captcha source seen by tsc.
 // Vite aliases that source to auth-captcha.tsx; next/script stays forbidden in
 // the browser graph and no runtime Script shim is provided.

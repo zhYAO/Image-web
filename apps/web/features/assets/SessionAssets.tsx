@@ -103,7 +103,7 @@ export function SessionAssets({
       <section className={styles.librarySection} aria-label="会话素材">
       <div className={styles.libraryTop}>
         <div className={styles.scopeTabs} role="group" aria-label="素材范围">
-          <button type="button" aria-pressed="true"><Grid2X2 />会话作品<span>{assets.length}</span></button>
+          <button type="button" aria-pressed="true"><Grid2X2 />会话作品{!loading && !error && (!sessionId || current?.items) && <span>{assets.length}</span>}</button>
           <button type="button" disabled title="暂不支持收藏保存"><Heart />已收藏</button>
         </div>
         <span className={styles.libraryLabel}>灵感，从这里延续</span>
@@ -117,7 +117,7 @@ export function SessionAssets({
             disabled={!sessionId}
           >
             <option value="" disabled>
-              暂无会话
+              {loading || error || sessionId ? "请选择会话" : "暂无会话"}
             </option>
             {sessions
               .filter((item) => item.status === "active")

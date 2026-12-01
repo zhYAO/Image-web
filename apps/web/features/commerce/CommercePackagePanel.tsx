@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState}from'react';
 import {formatCredits,packageOrderViewSchema,packageQuoteResponseSchema,packageRequestSchema,type PackageOrderView,type PackageQuoteView}from'@zimage/domain';
 import {defaultPackageClient,packageRecoverySchema,type PackageRecovery,type PackageClient}from'@/gateways/commerce-package-gateway';
-import {notifyCreditsChanged}from'@/gateways/mock-credit-ledger';
+import {notifyCreditsChanged}from'@/gateways/credit-events';
 import {CommerceAnalysisPanel}from'./CommerceAnalysisPanel';
 interface Props{
  fingerprint:string;reviewMatches?:boolean;recovery?:unknown;order?:unknown;initialName?:string;client?:PackageClient;

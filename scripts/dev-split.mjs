@@ -128,9 +128,9 @@ export async function main(args = process.argv.slice(2)) {
     const { loadEnvConfig } = createRequire(next)('@next/env');
     const { combinedEnv } = loadEnvConfig(web, true, { info() {}, error() {} }, true);
     const missing = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY'].filter(key => !combinedEnv[key]?.trim());
-    if (missing.length) throw new Error(`apps/web/.env.local 缺少真实配置：${missing.join(', ')}；不会使用假值或 Mock。`);
+    if (missing.length) throw new Error(`apps/web/.env.local 缺少配置：${missing.join(', ')}。`);
     backendEnvironment = { ...combinedEnv, PATH: frontendEnvironment.PATH, NODE_ENV: 'development', ZIMAGE_DEPLOYMENT_ENV: 'development',
-      NEXT_PUBLIC_DATA_MODE: 'http', NEXT_PUBLIC_PHASE2_AUTH: 'true', ZIMAGE_BUILD_SHA: expectedSHA, ZIMAGE_ALLOWED_ORIGINS: options.frontendOrigin };
+      ZIMAGE_BUILD_SHA: expectedSHA, ZIMAGE_ALLOWED_ORIGINS: options.frontendOrigin };
   }
   await assertPortAvailable(options.frontendPort);
   if (!options.external) await assertPortAvailable(options.backendPort);

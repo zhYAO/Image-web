@@ -39,9 +39,8 @@ describe('image settlement wallet refresh', () => {
     const f = await fixture();
     try {
       f.settle(status);
-      // Let React commit the first terminal response before advancing again;
-      // the supplied mock gateway uses the existing 300 ms preview interval.
-      await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      // The first generation status read is scheduled three seconds after submission.
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
       expect(f.read).toHaveBeenCalledTimes(1);
       expect(f.changed).toHaveBeenCalledTimes(1);
       expect(screen.queryAllByLabelText('普通图片结算 正在处理')).toHaveLength(0);

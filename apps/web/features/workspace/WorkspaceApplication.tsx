@@ -5,6 +5,7 @@ import { usePathname, useSearchParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo } from 'react';
 import { commerceHref, workspaceRoute } from './workspace-route';
 import { useAuthStatus } from '@/features/auth/AuthStatusProvider';
+import { WorkspaceLoading } from './WorkspaceLoading';
 
 export function WorkspaceApplication() {
   const pathname = usePathname();
@@ -19,5 +20,6 @@ export function WorkspaceApplication() {
   useEffect(() => {
     if ((pathname === '/' || pathname === '/workspace') && route.kind === 'commerce') navigate(commerceHref(route.scene, route.platform, route.template), true);
   }, [pathname, route, navigate]);
-  return <UnifiedWorkspace route={route} onNavigate={navigate} ownerKey={ownerId ?? 'local'} />;
+  if (!ownerId) return <WorkspaceLoading />;
+  return <UnifiedWorkspace key={ownerId} route={route} onNavigate={navigate} ownerKey={ownerId} />;
 }

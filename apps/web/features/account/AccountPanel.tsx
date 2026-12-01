@@ -10,7 +10,6 @@ export function AccountPanel({ account }: { account: Account }) {
   const refreshAccount = useCallback(() => router.refresh(), [router]);
   return <AccountPanelContent
     account={account}
-    formalAuth={process.env.NEXT_PUBLIC_PHASE2_AUTH === 'true'}
     refreshAccount={refreshAccount}
     homeLink={<a href="/home">返回首页</a>}
   />;

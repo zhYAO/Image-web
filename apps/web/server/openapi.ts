@@ -26,7 +26,7 @@ const errorDescriptions: Record<ErrorStatus, string> = {
   '401': 'Missing, invalid or revoked identity/session; not a dependency outage.',
   '402': 'Insufficient credits; admission rejected.',
   '403': 'Missing or untrusted Origin for a state-changing request.',
-  '404': 'Resource absent, inactive or not owned; local mocks are hidden outside their local boundary.',
+  '404': 'Resource absent, inactive or not owned.',
   '408': 'Upload ingestion deadline exceeded; retain the original file before retrying.',
   '409': 'Request/revision conflict, price_changed or billing_pending; unknown results require reconciliation.',
   '410': 'Asset expired or unavailable.', '413': 'Multipart payload too large.',
@@ -126,11 +126,11 @@ export function buildOpenApiDocument() {
     },
     '/api/auth/session': { get: operation('getVerifiedSession', 'Verified owner ID only; no profile or email. A 503 is not evidence of logout.', { cache: 'private, no-store', content: json(ref('VerifiedSession')), errors: [401, 500, 503] }) },
     '/api/health/ready': { get: operation('getReleaseHealth', 'Public liveness/build version only, not database, authentication, queue or provider readiness.', { auth: 'public', cache: 'no-store', errors: [], content: json({ type: 'object', required: ['status', 'version'], properties: { status: { const: 'ok' }, version: { type: 'string' } } }) }) },
-    '/api/public-config': { get: operation('getPublicConfig', 'Runtime HTTP allowlist. Registration requires formalAuth, approved legal version and CAPTCHA site key; backend registration remains authoritative. Mock/invalid configuration returns 503.', { auth: 'public', cache: 'no-store', content: json(ref('PublicConfig')), errors: [503] }) },
+    '/api/public-config': { get: operation('getPublicConfig', 'Public configuration for verified accounts over HTTP. Registration requires an approved legal version and CAPTCHA site key. Invalid configuration returns 503.', { auth: 'public', cache: 'no-store', content: json(ref('PublicConfig')), errors: [503] }) },
     '/api/meta': { get: operation('getApiMeta', 'Backend release, API major/minor and implemented capabilities, not dependency health or permission to charge. Missing/invalid release identity returns 503. Deployment checks must also verify the exact backend combination.', { auth: 'public', cache: 'no-store', content: json(ref('ApiMeta')), errors: [503] }) },
     '/api/credits': { get: operation('getCreditWallet', 'Owner availableMinor, frozenMinor and spentMinor; 100 minor units = 1 credit.', { cache: 'no-store', content: json(ref('CreditWallet')) }) },
     '/api/credits/ledger': { get: operation('getCreditLedger', 'Append-only owner ledger newest first; items and nextCursor.', { cache: 'no-store', content: json(ref('CreditLedger')), parameters: [query('cursor', { type: 'string', pattern: '^\\d{1,18}$' })] }) },
-    '/api/credits/pricing': { get: operation('getCreditPrices', 'Versioned trial prices and enabled flag; does not enable provider models.', { cache: 'no-store', content: json(ref('CreditCatalog')) }) },
+    '/api/credits/pricing': { get: operation('getCreditPrices', 'Current prices and enabled flag from the account pricing service. An unavailable catalog returns 503.', { cache: 'no-store', content: json(ref('CreditCatalog')) }) },
     '/api/credits/quote': { post: operation('quoteCredits', `POST priced items or action image/recreate/commerce and input; returns version, totalMinor and priced items. ${billing}`, { cache: 'no-store', body: ref('CreditQuoteRequest'), content: json(ref('CreditQuote')), errors: paidErrors }) },
     '/api/chat': { post: operation('streamChat', `SSE data frames contain chatEventSchema JSON. Before headers failures use HTTP errors; afterward stream.failed. Disconnect aborts upstream but cannot prove zero cost. Credit mode requires a stable requestId for replay/recovery. ${billing}`, { cache: 'no-cache, no-transform', body: ref('ChatRequest'), content: { 'text/event-stream': { schema: { type: 'string', description: 'data: <chatEventSchema JSON> followed by two newlines' } } }, errors: paidErrors }) },
     '/api/creative-text/optimize': { post: operation('optimizeCreativeText', `Optimize a field with field-specific limits. Credit mode requires a stable requestId. ${billing}`, { cache: 'no-store', body: ref('OptimizeRequest'), content: json(ref('OptimizeResult')), errors: paidErrors }) },
@@ -193,18 +193,12 @@ export function buildOpenApiDocument() {
   const submit = operation('submitCreativeTask', `Submit saved task with stable body requestId and revision. Commerce admission returns 202; apparel rendering returns 200. Existing submission gates remain authoritative. ${billing}`, { cache: 'no-store', success: '202', body: union('CommerceSubmit', 'ApparelSubmit'), content: json(ref('CommerceTask')), errors: paidErrors });
   submit.responses['200'] = { description: 'Apparel rendering result', content: json(ref('ApparelTask')), headers: { 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } } };
   paths['/api/creative-tasks/{id}/submit'] = { post: submit };
-  for (const [path, id, download] of [
-    ['/api/creative-tasks/mock-apparel-render', 'renderLocalMockApparel', false],
-    ['/api/creative-tasks/mock-apparel-render/download', 'downloadLocalMockApparel', true],
-  ] as const) paths[path] = { post: operation(id, 'Explicit local demo only: mock data mode, opt-in ZIMAGE_LOCAL_MOCK_RENDER_ENABLED=true, loopback hostname, no Vercel/deployed environment, trusted Origin. Otherwise 404; never a production fallback. Multipart plan/source assets or finished JPEG images; renderer/filename/size validation remains authoritative. Multipart/result shape is not fully modeled.', {
-    auth: 'local-mock-only', cache: download ? 'private, no-store' : 'no-store', bodyContent: { 'multipart/form-data': {} }, content: download ? binary('application/zip') : json(), errors: download ? [400, 403, 404, 500] : [400, 403, 404, 413, 500],
-  }) };
   for (const [path, methods] of Object.entries(paths)) for (const method of Object.values(methods)) {
     for (const match of path.matchAll(/\{([^}]+)\}/g)) {
       const name = match[1];
       if (name) method.parameters.push({ in: 'path', name, required: true, schema: method.deprecated ? { type: 'string' } : { type: 'string', format: 'uuid' }, description: 'Validated by the route/domain helper; API ownership checks remain mandatory.' });
     }
-    if (path.startsWith('/api/creative-tasks') && !path.includes('mock-apparel') && !path.includes('/assets/') && !path.endsWith('/promote')) method.parameters.push(query('engine', { type: 'string', enum: ['apparel-catalog'] }));
+    if (path.startsWith('/api/creative-tasks') && !path.includes('/assets/') && !path.endsWith('/promote')) method.parameters.push(query('engine', { type: 'string', enum: ['apparel-catalog'] }));
   }
   for (const [path, id, body, content, errors] of [
     ['login', 'loginAccount', 'Credentials', json({ type: 'object', required: ['authenticated'], properties: { authenticated: { const: true } } }), [400, 401, 403, 429, 500, 503]],

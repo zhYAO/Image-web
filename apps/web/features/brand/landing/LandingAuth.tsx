@@ -8,10 +8,8 @@ export const useLandingAuthorized = () => useContext(LandingAuthContext);
 export const WORKSPACE_LOGIN_HREF = "/login?returnTo=%2Fworkspace";
 
 export function LandingAuthProvider({ children }: { children: ReactNode }) {
-  const formal = process.env.NEXT_PUBLIC_PHASE2_AUTH === "true";
-  const [authorized, setAuthorized] = useState(!formal && process.env.NEXT_PUBLIC_DATA_MODE !== "http");
+  const [authorized, setAuthorized] = useState(false);
   useEffect(() => {
-    if (!formal) return;
     let version = 0;
     let controller: AbortController | undefined;
     let lastChecked = 0;
@@ -58,6 +56,6 @@ export function LandingAuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", visible);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [formal]);
+  }, []);
   return <LandingAuthContext.Provider value={authorized}>{children}</LandingAuthContext.Provider>;
 }

@@ -159,20 +159,8 @@ export class MockApparelGateway implements ApparelGateway {
       });
     return { runId: run.id, items: run.assets };
   }
-  async download(id: string, input: Parameters<ApparelGateway["export"]>[1]) {
-    const manifest = await this.export(id, input);
-    const form = new FormData();
-    for (const item of manifest.items) {
-      const blob = await getApparelBlob(item.id);
-      if (!blob) throw conflict("成品不可用。");
-      form.append("images", blob, item.name);
-    }
-    const response = await fetch(
-      "/api/creative-tasks/mock-apparel-render/download",
-      { method: "POST", body: form },
-    );
-    if (!response.ok) throw conflict("下载失败。");
-    return response.blob();
+  async download(): Promise<Blob> {
+    throw new Error("This fixture has no downloadable archive.");
   }
   async upload(sid: string, ref: UploadReference) {
     const id = await this.uploader(sid, ref);

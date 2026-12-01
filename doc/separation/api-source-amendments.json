@@ -2,6 +2,10 @@
   "schemaVersion": 1,
   "baselineSourceSha": "48e35686e0e4d6b302a1940cb12f5ea1be84860e",
   "evidence": "source-diff-review-and-targeted-tests-not-real-service-acceptance",
+  "retiredRoutes": [
+    "/api/creative-tasks/mock-apparel-render",
+    "/api/creative-tasks/mock-apparel-render/download"
+  ],
   "routes": [
     {
       "path": "/api/chat",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { packageOrderViewSchema, type PackageOrderView } from '@zimage/domain';
 import { defaultPackageClient, type PackageClient } from '@/gateways/commerce-package-gateway';
-import { notifyCreditsChanged } from '@/gateways/mock-credit-ledger';
+import { notifyCreditsChanged } from '@/gateways/credit-events';
 /** Reading an owned order reconciles receipts, never re-submits a provider request. */
 export function CommercePackageStatus({orderId,client=defaultPackageClient}:{orderId:string;client?:PackageClient}) {
  const [order,setOrder]=useState<PackageOrderView>();const [message,setMessage]=useState('');const [busy,setBusy]=useState(false);

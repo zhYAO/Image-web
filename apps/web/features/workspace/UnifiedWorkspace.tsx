@@ -40,9 +40,8 @@ import { isCommerceDiscussion, resolveCommerceLaunch } from '@/features/commerce
 import { useCredits, CreditBalance } from '@/features/credits/CreditsProvider';
 import { getWorkspaceGateway } from '@/gateways';
 import { HttpWorkspaceGateway } from '@/gateways/http-workspace-gateway';
-import { notifyCreditsChanged } from '@/gateways/mock-credit-ledger';
+import { notifyCreditsChanged } from '@/gateways/credit-events';
 import { normalizeReferenceUploadFile } from '@/gateways/reference-upload-file';
-import { clientRuntime } from '@/features/platform/client-runtime';
 import { zhCN } from '@/i18n';
 import { NavGlassFilter } from './NavGlassFilter';
 import { useWorkspaceStore, snapshotComposer, type ComposerState } from '@/store/workspace-store';
@@ -145,7 +144,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     return () => isOwnerCurrent() && ownerScope.current.epoch === epoch;
   }, [isOwnerCurrent]);
   const gateway = scopedGateway?.gateway ?? baseGateway;
-  const previewControls = useMemo(() => clientRuntime.workspacePreview(gateway), [gateway]);
   useLayoutEffect(() => {
     ownerScope.current = { active: true, epoch: ownerScope.current.epoch + 1, baseGateway, ownerKey };
     return () => {
@@ -170,14 +168,12 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     configDrawerOpen,
     draft,
     explicitImageToolEnabled,
-    scenario,
     sidebarCollapsed,
     sessionDrawerOpen,
     setActivePopover,
     setConfigDrawerOpen,
     setDraft,
     setExplicitImageToolEnabled,
-    setScenario,
     setSessionDrawerOpen,
     setSidebarCollapsed,
   } = useWorkspaceStore();
@@ -354,10 +350,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
         window.history.replaceState(window.history.state, '', `${launchUrl.pathname}${launchUrl.search}${launchUrl.hash}`);
       }
       if (initialId) await refreshTimeline(initialId, true);
-      if (current() && !cancelled && previewControls) {
-        const recoveryNotice = previewControls.getRecoveryNotice();
-        if (recoveryNotice) setFeedback({ message: recoveryNotice });
-      }
     };
     void initialize().catch((error: unknown) => {
       if (current() && !cancelled) {
@@ -372,7 +364,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     return () => {
       cancelled = true;
     };
-  }, [captureOwner, gateway, previewControls, initializationAttempt, refreshTimeline, updateSessions, setActiveSessionId, setAspectRatio, setCount, setResolution, setSelectedProvider, setSelectedModelId]);
+  }, [captureOwner, gateway, initializationAttempt, refreshTimeline, updateSessions, setActiveSessionId, setAspectRatio, setCount, setResolution, setSelectedProvider, setSelectedModelId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -518,7 +510,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     const poll = async () => {
       if (!current() || stopped || document.visibilityState === 'hidden') return;
       await Promise.all(pendingBatchEntries.map(async ({ batchId, sessionId, createdAt }) => {
-        const delay = previewControls ? 300 : nextPollingDelay(createdAt, 'generation');
+        const delay = nextPollingDelay(createdAt, 'generation');
         if (delay === null || batchPollInFlight.current.has(batchId) || Date.now() - (batchLastPolled.current.get(batchId) ?? 0) < delay) return;
         batchPollInFlight.current.add(batchId);
         batchLastPolled.current.set(batchId, Date.now());
@@ -539,7 +531,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       }));
     };
     const schedule = () => {
-      const delays = pendingBatchEntries.map(entry => previewControls ? 300 : nextPollingDelay(entry.createdAt, 'generation'))
+      const delays = pendingBatchEntries.map(entry => nextPollingDelay(entry.createdAt, 'generation'))
         .filter((value): value is number => value !== null);
       if (!delays.length || stopped) return;
       timer = window.setTimeout(async () => { await poll(); schedule(); }, Math.min(...delays));
@@ -549,7 +541,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     document.addEventListener('visibilitychange', poll);
     return () => { stopped = true; if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener('focus', poll); document.removeEventListener('visibilitychange', poll); };
-  }, [captureOwner, gateway, previewControls, pendingBatchKey, pendingBatchEntries, refreshQuota, updateRuntime]);
+  }, [captureOwner, gateway, pendingBatchKey, pendingBatchEntries, refreshQuota, updateRuntime]);
 
   const imageCreationEnabled = explicitImageToolEnabled;
   const selectedModel = findModelCapability(capabilities, selectedProvider, selectedModelId)?.model;
@@ -589,11 +581,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     scrollToBottom,
     showScrollToBottom,
   } = useSmartAutoScroll({ contentVersion: timelineContentVersion, sessionId: activeSessionId, enabled: !commerceActive && !catalogueActive && !assetsActive && route?.kind !== 'outside' && Boolean(activeSessionId), documentScroll: !commerceShell, resetOnEmpty: !activeSessionId && !commerceShell && !catalogueActive && !assetsActive && route?.kind !== 'outside' });
-
-  const changeScenario = (value: typeof scenario) => {
-    setScenario(value);
-    previewControls?.setScenario(value);
-  };
 
   const createSession = async () => {
     const currentOwner = captureOwner();
@@ -736,7 +723,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
         status: reference.status,
       })),
       resolution,
-      scenario,
       sessionId,
     };
     const turn: OptimisticImageTurn = {
@@ -767,7 +753,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       ...(state.composers[sessionId] ? { [sessionId]: { ...state.composers[sessionId], references: [] } } : {}) } }));
     void renameIfDefaultTitle(sessionId, prompt);
     void admitImageTurn(sessionId, turnId, turn);
-  }, [isOwnerCurrent, admitImageTurn, aspectRatio, references, renameIfDefaultTitle, resolution, scenario, selectedModelId, selectedProvider, updateRuntime, setReferences]);
+  }, [isOwnerCurrent, admitImageTurn, aspectRatio, references, renameIfDefaultTitle, resolution, selectedModelId, selectedProvider, updateRuntime, setReferences]);
 
   const runChat = useCallback(async (sessionId: string, request: ChatRequest, user: MessageTimelineItem, knownItemIds: string[]) => {
     const currentOwner = captureOwner();
@@ -846,9 +832,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       id: `optimistic-user-${crypto.randomUUID()}`, role: 'user',
       sequence: nextSequence(runtimesRef.current[sessionId]?.timeline ?? []), sessionId, type: 'message',
     };
-    const request: ChatRequest = originalRequest
-      ? { ...originalRequest, scenario }
-      : { requestId: crypto.randomUUID(), billing, chatModel: selectedChatModel, imageProvider: selectedProvider, imageToolEnabled: false, message: prompt, scenario, sessionId };
+    const request: ChatRequest = originalRequest ?? { requestId: crypto.randomUUID(), billing, chatModel: selectedChatModel, imageProvider: selectedProvider, imageToolEnabled: false, message: prompt, sessionId };
     updateRuntime(sessionId, (runtime) => ({
       ...runtime, awaitingFirstDelta: true, chatBusy: true, isChatStreaming: true,
       loadStatus: runtime.loadStatus === 'idle' ? 'ready' : runtime.loadStatus,
@@ -856,7 +840,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     }));
     void renameIfDefaultTitle(sessionId, prompt);
     void runChat(sessionId, request, user, knownItemIds);
-  }, [isOwnerCurrent, renameIfDefaultTitle, runChat, scenario, selectedChatModel, selectedProvider, updateRuntime]);
+  }, [isOwnerCurrent, renameIfDefaultTitle, runChat, selectedChatModel, selectedProvider, updateRuntime]);
 
   const recoveryActions = chatRecoveryActions(activeRuntime?.timeline ?? [], activeRuntime?.chatFailures ?? []);
   const recoverChat = (errorId: string) => {
@@ -1221,18 +1205,12 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
           <ControlCluster className={styles.headerStart}><ActionButton aria-label="打开会话" className={styles.mobileControl} icon={<Menu size={18} />} onClick={() => setSessionDrawerOpen(true)} variant="text" /><span className={styles.headerTitle}>{assetsActive ? '资产库' : catalogueActive ? '电商生图' : commerceShell ? COMMERCE_SCENES.find(item => item.id === (route?.kind === 'commerce' ? route.scene : commerceMode?.scene))?.name ?? '电商生图' : activeSession?.title ?? zhCN.workspace.creationTitle}</span></ControlCluster>
           <ControlCluster className={styles.headerNav}>
             <CreditBalance /><Link className={styles.commerceHeaderLink} href="/create">{commerceShell && !catalogueActive ? '返回工具目录' : '电商生图'}</Link><Link href="/account">账号</Link>
-            {previewControls && (
-              <GlideSelect ariaLabel={zhCN.workspace.mockScenario} className={styles.devScenario} onChange={(value) => changeScenario(value as typeof scenario)} options={[
-                { label: 'Mock · 正常', value: 'happy' }, { label: 'Mock · 部分成功', value: 'partial' }, { label: 'Mock · 服务不可用', value: 'provider-unavailable' }, { label: 'Mock · 资源过期', value: 'expired' }, { label: 'Mock · 删除重试', value: 'delete-retry' },
-              ].map(option => ({ ...option, textValue: option.label }))} value={scenario} />
-            )}
             <Link aria-label={zhCN.workspace.assetLibrary} className={styles.assetLibraryButton} href="/assets"><Archive aria-hidden size={15} /><span>{zhCN.workspace.assetLibrary}</span></Link>
           </ControlCluster>
         </header>
       }>
         {catalogueActive && <CommerceCatalogue />}
         {assetsActive && <SessionAssets key={ownerKey} gateway={gateway} sessions={sessions} ownerKey={ownerKey} loading={initializing} error={initializationError} onRetry={() => { setInitializationError(undefined); setInitializing(true); setInitializationAttempt(value => value + 1); }} />}
-        {previewControls && <div className={styles.previewNotice} role="note">模拟预览 · 不调用真实模型，不消耗真实额度</div>}
         {feedback && <div className={styles.statusFeedback}><InlineNotice action={feedback.retrySessionId ? <ActionButton onClick={() => void deleteSession(feedback.retrySessionId!)} size="small">重试清理</ActionButton> : undefined} dismissible onDismiss={() => setFeedback(undefined)} role="alert"  title={feedback.message} tone={feedback.error ? 'error' : 'info'} /></div>}
         {(quotaError || modelsError || !quota || modelsLoading) && <div className={styles.bootstrapStatus} role="status">
           {quotaError ? <span>额度暂不可用 <button type="button" onClick={() => setQuotaAttempt(value => value + 1)}>重试额度</button></span> : !quota ? <span>正在加载额度…</span> : null}
@@ -1358,7 +1336,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
           <ActionButton disabled={recreateAction?.pending} onClick={clearRecreate}>取消</ActionButton>
           <ActionButton variant="primary" disabled={recreateAction?.pending} onClick={confirmRecreate}>确认生成</ActionButton>
         </>}>
-        <p>重建 {recreateAction?.quantity} 张图片，消耗 {formatCredits(recreateAction?.billing?.totalMinor ?? 0)} 积分。确认生成？</p>
+        {recreateAction?.billing && <p>重建 {recreateAction.quantity} 张图片，消耗 {formatCredits(recreateAction.billing.totalMinor)} 积分。确认生成？</p>}
         {recreateAction?.pending && <p role="status">正在提交生成请求…</p>}
       </ContentDialog>
       <SideDrawer className="workspaceDrawer" onClose={() => setSessionDrawerOpen(false)} open={sessionDrawerOpen} placement="left" width={320} title={zhCN.workspace.sessions}>{sidebar()}</SideDrawer>

@@ -16,8 +16,6 @@ import * as runtimePublicConfig from '../server/runtime/public-config';
 import { readRuntimePublicConfig } from '../server/runtime/public-config';
 
 const httpEnvironment = {
-  NEXT_PUBLIC_DATA_MODE: 'http',
-  NEXT_PUBLIC_PHASE2_AUTH: 'true',
   NEXT_PUBLIC_SUPABASE_URL: 'https://auth.example.test',
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_fixture_only',
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'configured-public-site-key',
@@ -110,8 +108,6 @@ describe('runtime public configuration', () => {
   });
 
   it.each([
-    { NEXT_PUBLIC_PHASE2_AUTH: 'false' },
-    { NEXT_PUBLIC_PHASE2_AUTH: undefined },
     { APPROVED_LEGAL_VERSION: undefined },
     { APPROVED_LEGAL_VERSION: '' },
     { APPROVED_LEGAL_VERSION: '   ' },
@@ -121,6 +117,14 @@ describe('runtime public configuration', () => {
     const config = readRuntimePublicConfig({ ...httpEnvironment, ...change });
     expect(config?.registrationEnabled).toBe(false);
     expect(publicConfigSchema.safeParse(config).success).toBe(true);
+  });
+
+  it('uses verified accounts and HTTP even with legacy environment flags', () => {
+    expect(readRuntimePublicConfig({
+      ...httpEnvironment,
+      NEXT_PUBLIC_DATA_MODE: 'mock',
+      NEXT_PUBLIC_PHASE2_AUTH: 'false',
+    })).toMatchObject({ dataMode: 'http', formalAuth: true, registrationEnabled: true });
   });
 
   it('preserves the current CAPTCHA key semantics, including a configured test key', () => {
@@ -136,16 +140,13 @@ describe('runtime public configuration', () => {
   });
 
   it.each([
-    { NEXT_PUBLIC_DATA_MODE: undefined }, { NEXT_PUBLIC_DATA_MODE: 'mock' },
-    { NEXT_PUBLIC_DATA_MODE: 'HTTP' }, { NEXT_PUBLIC_DATA_MODE: '' },
-    { NEXT_PUBLIC_PHASE2_AUTH: 'TRUE' }, { NEXT_PUBLIC_PHASE2_AUTH: 'yes' },
     { NEXT_PUBLIC_SUPABASE_URL: undefined }, { NEXT_PUBLIC_SUPABASE_URL: 'http://remote.example.test' },
     { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined }, { NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'short' },
     { APPROVED_LEGAL_VERSION: ' approved-2026-10-29 ' },
     { APPROVED_LEGAL_VERSION: 'draft\nunsafe' }, { APPROVED_LEGAL_VERSION: 'v'.repeat(81) },
     { NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'unsafe\u0000key' },
     { NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'k'.repeat(2049) },
-  ])('fails closed for invalid or non-HTTP configuration: %j', (change) => {
+  ])('fails closed for invalid service configuration: %j', (change) => {
     expect(readRuntimePublicConfig({ ...httpEnvironment, ...change })).toBeNull();
   });
 
@@ -171,8 +172,7 @@ describe('runtime public configuration', () => {
     expect(await route.GET().json()).toMatchObject({ approvedLegalVersion: null, registrationEnabled: false });
   });
 
-  it.each(['true', 'false'])('matches the compiled backend with formal auth=%s despite missing or stale startup values', async (formalAuthFlag) => {
-    vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', formalAuthFlag);
+  it('matches the compiled backend despite missing or stale startup values', async () => {
     const buildRelease = '48e35686e0e4d6b302a1940cb12f5ea1be84860e';
     const buildValues = { ...getNextPublicEnvironmentVariables(), 'process.env.ZIMAGE_BUILD_SHA': buildRelease };
     const definitions = Object.fromEntries(Object.entries(buildValues).flatMap(([name, value]) => (
@@ -185,8 +185,6 @@ describe('runtime public configuration', () => {
     for (const startup of ['missing', 'stale'] as const) {
       for (const name of Object.keys(httpEnvironment).filter((name) => name.startsWith('NEXT_PUBLIC_'))) {
         vi.stubEnv(name, startup === 'missing' ? undefined : ({
-          NEXT_PUBLIC_DATA_MODE: 'mock',
-          NEXT_PUBLIC_PHASE2_AUTH: formalAuthFlag === 'true' ? 'false' : 'true',
           NEXT_PUBLIC_SUPABASE_URL: 'https://different-auth.example.test',
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_different_fixture',
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: 'different-public-site-key',
@@ -203,10 +201,10 @@ describe('runtime public configuration', () => {
       expect(await configResponse.json()).toEqual({
         schemaVersion: 1,
         dataMode: 'http',
-        formalAuth: formalAuthFlag === 'true',
+        formalAuth: true,
         captchaSiteKey: 'configured-public-site-key',
         approvedLegalVersion: 'runtime-approved-version',
-        registrationEnabled: formalAuthFlag === 'true',
+        registrationEnabled: true,
       });
       const ready = await readyModule.GET().json();
       expect(ready.version).toBe(buildRelease);

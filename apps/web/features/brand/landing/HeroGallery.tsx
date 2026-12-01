@@ -150,7 +150,7 @@ export function HeroGallery() {
             <i />
           </span>
           <span>ZImage / CREATIVE STUDIO</span>
-          <span className="zl-window-example">静态示例</span>
+          <span className="zl-window-example">作品示例</span>
         </div>
         <div className="zl-gallery-stage">
           {gallery.map((item, position) => (

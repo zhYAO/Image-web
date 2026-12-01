@@ -4,7 +4,7 @@ import {
   reserveMockCredits,
   settleMockCredits,
   checkMockQuote,
-} from "@/gateways/mock-credit-ledger";
+} from "./fixtures/mock-credit-ledger";
 import { creditFailure, readCredits } from "@/server/credits/credit-service";
 import { imageCreditItem, TRIAL_CREDIT_CATALOG } from "@zimage/domain";
 import { createCommerceService } from "@/server/commerce/commerce-service";
@@ -126,7 +126,7 @@ describe("credit accounting boundaries", () => {
 describe("mock billing transactions", () => {
   it("serializes a paid chat behind a commerce rollback", async () => {
     const { MockWorkspaceGateway } =
-      await import("@/gateways/mock-workspace-gateway");
+      await import("./fixtures/mock-workspace-gateway");
     const values = new Map<string, string>();
     const gateway = new MockWorkspaceGateway({
       delay: async () => {},
@@ -176,7 +176,7 @@ describe("mock billing transactions", () => {
   });
   it("never charges a chat against a missing session", async () => {
     const { MockWorkspaceGateway } =
-      await import("@/gateways/mock-workspace-gateway");
+      await import("./fixtures/mock-workspace-gateway");
     const gateway = new MockWorkspaceGateway({
       delay: async () => {},
       storage: { getItem: () => null, setItem: () => {} },

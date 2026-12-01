@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import { loadWorkspace } from '@/features/workspace/load-workspace';
 
-import { AnonymousAuthGate } from './anonymous-auth-gate';
+import { WorkspaceAuthGate } from './workspace-auth-gate';
 import { WorkspaceLoading } from '@/features/workspace/WorkspaceLoading';
 
 const WorkspaceApplication = dynamic(
@@ -16,8 +16,8 @@ const WorkspaceApplication = dynamic(
 
 export function ClientWorkspace() {
   return (
-    <AnonymousAuthGate>
+    <WorkspaceAuthGate>
       <WorkspaceApplication />
-    </AnonymousAuthGate>
+    </WorkspaceAuthGate>
   );
 }

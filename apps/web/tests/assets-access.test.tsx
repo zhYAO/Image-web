@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { WorkspaceHost } from "@/app/workspace-host";
 import AssetsPage from "@/app/assets/page";
 const identity = vi.hoisted(() => ({
@@ -18,10 +18,8 @@ vi.mock("@/features/credits/CreditsProvider", () => ({
   CreditBalance: () => null,
 }));
 describe("private asset entry", () => {
-  afterEach(() => vi.unstubAllEnvs());
-  it("does not mount a private runtime for the legacy synthetic HTTP identity", () => {
-    vi.stubEnv("NEXT_PUBLIC_DATA_MODE", "http");
-    vi.stubEnv("NEXT_PUBLIC_PHASE2_AUTH", "false");
+  it("keeps the private runtime closed for a guest", () => {
+    identity.status = "guest";
     render(
       <WorkspaceHost>
         <AssetsPage />
@@ -33,8 +31,7 @@ describe("private asset entry", () => {
     ).toHaveAttribute("href", "/login?returnTo=%2Fassets");
   });
   it("uses the existing runtime for verified formal authentication", () => {
-    vi.stubEnv("NEXT_PUBLIC_DATA_MODE", "http");
-    vi.stubEnv("NEXT_PUBLIC_PHASE2_AUTH", "true");
+    identity.status = "authorized";
     render(
       <WorkspaceHost>
         <AssetsPage />

@@ -53,7 +53,6 @@ describe('runtime API metadata', () => {
   });
 
   it('does not report dependency health or depend on an HTTP/auth environment', async () => {
-    vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
     vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
     const body = await route.GET().json();
     expect(body.backendRelease).toBe(release);
@@ -62,7 +61,7 @@ describe('runtime API metadata', () => {
 
   it('returns the same safe no-store error contract as public-config', async () => {
     vi.stubEnv('ZIMAGE_BUILD_SHA', 'private-invalid-release/token');
-    vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
     const response = route.GET();
     const configResponse = publicConfig();
     expect(response.status).toBe(503);

@@ -8,14 +8,15 @@ import {
 } from "@/features/auth/AuthStatusProvider";
 import { PublicCommerceCatalogue } from "@/features/commerce/PublicCommerceCatalogue";
 import { catalogueRuntimeAllowed } from "@/features/workspace/catalogue-runtime";
-import { AnonymousAuthGate } from "@/app/anonymous-auth-gate";
+import { WorkspaceAuthGate } from "@/app/workspace-auth-gate";
+import { useWorkspaceStore } from '@/store/workspace-store';
 
 const replace = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
 function Identity() {
-  const { status, ownerId } = useAuthStatus();
-  return <span>{status}:{ownerId ?? 'none'}</span>;
+  const { status, ownerId, refresh } = useAuthStatus();
+  return <><span>{status}:{ownerId ?? 'none'}</span><button onClick={refresh}>刷新身份</button></>;
 }
 
 describe("shared authentication presentation", () => {
@@ -45,9 +46,9 @@ describe("shared authentication presentation", () => {
     view.rerender(
       <StrictMode>
         <AuthStatusProvider>
-          <AnonymousAuthGate>
+          <WorkspaceAuthGate>
             <span>创作已准备</span>
-          </AnonymousAuthGate>
+          </WorkspaceAuthGate>
         </AuthStatusProvider>
       </StrictMode>,
     );
@@ -61,6 +62,22 @@ describe("shared authentication presentation", () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}')));
     render(<AuthStatusProvider><Identity /></AuthStatusProvider>);
     await screen.findByText('error:none');
+  });
+  it('clears the previous owner’s draft when the session changes after an outage', async () => {
+    const first = '10000000-0000-4000-8000-000000000001';
+    const second = '20000000-0000-4000-8000-000000000002';
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ id: first }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ id: second })));
+    render(<AuthStatusProvider><Identity /></AuthStatusProvider>);
+    await screen.findByText(`authorized:${first}`);
+    useWorkspaceStore.getState().setDraft('private draft');
+    fireEvent.click(screen.getByRole('button', { name: '刷新身份' }));
+    await screen.findByText('error:none');
+    fireEvent.click(screen.getByRole('button', { name: '刷新身份' }));
+    await screen.findByText(`authorized:${second}`);
+    expect(useWorkspaceStore.getState().draft).toBe('');
   });
   it('coalesces focus and visibility refresh and ignores superseded login requests', async () => {
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true');
@@ -111,11 +128,7 @@ describe("shared authentication presentation", () => {
     expect(fetcher.mock.calls.map(call => call[0])).toEqual(['/api/auth/session']);
     expect(replace).not.toHaveBeenCalled();
   });
-  it('never treats synthetic legacy HTTP authorization as catalogue runtime access', () => {
-    vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'false');
-    vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'http');
-    expect(catalogueRuntimeAllowed('authorized')).toBe(false);
-    vi.stubEnv('NEXT_PUBLIC_DATA_MODE', 'mock');
+  it('only opens the catalogue runtime for a verified identity', () => {
     expect(catalogueRuntimeAllowed('authorized')).toBe(true);
     expect(catalogueRuntimeAllowed('guest')).toBe(false);
   });
@@ -128,9 +141,9 @@ describe("shared authentication presentation", () => {
     window.history.replaceState({}, "", path);
     render(
       <AuthStatusProvider>
-        <AnonymousAuthGate>
+        <WorkspaceAuthGate>
           <span>private workspace</span>
-        </AnonymousAuthGate>
+        </WorkspaceAuthGate>
       </AuthStatusProvider>,
     );
     await waitFor(() =>
@@ -143,7 +156,7 @@ describe("shared authentication presentation", () => {
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true');
     const fetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 503 }));
     vi.stubGlobal('fetch', fetcher);
-    render(<AuthStatusProvider><AnonymousAuthGate><p>protected editor</p></AnonymousAuthGate></AuthStatusProvider>);
+    render(<AuthStatusProvider><WorkspaceAuthGate><p>protected editor</p></WorkspaceAuthGate></AuthStatusProvider>);
     await screen.findByText('暂时无法检查登录状态，请重试。');
     expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByText('protected editor')).toBeNull();
@@ -163,7 +176,7 @@ describe("shared authentication presentation", () => {
     vi.stubGlobal('fetch', vi.fn((_url, options: RequestInit) => new Promise((_resolve, reject) => {
       options.signal?.addEventListener('abort', () => reject(options.signal?.reason), { once: true });
     })));
-    render(<AuthStatusProvider><AnonymousAuthGate><p>protected editor</p></AnonymousAuthGate></AuthStatusProvider>);
+    render(<AuthStatusProvider><WorkspaceAuthGate><p>protected editor</p></WorkspaceAuthGate></AuthStatusProvider>);
     expect(timeout).toHaveBeenCalledWith(15000);
     await act(() => vi.advanceTimersByTimeAsync(14999));
     expect(screen.queryByText('暂时无法检查登录状态，请重试。')).toBeNull();
@@ -178,7 +191,7 @@ describe("shared authentication presentation", () => {
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true');
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ id: '10000000-0000-4000-8000-000000000001' })));
     vi.stubGlobal('fetch', fetcher);
-    render(<AuthStatusProvider><AnonymousAuthGate><p>protected editor</p></AnonymousAuthGate></AuthStatusProvider>);
+    render(<AuthStatusProvider><WorkspaceAuthGate><p>protected editor</p></WorkspaceAuthGate></AuthStatusProvider>);
     await screen.findByText('protected editor');
     act(() => notifyAuthChange(false));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/home'));
@@ -188,7 +201,7 @@ describe("shared authentication presentation", () => {
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true');
     window.history.replaceState({}, '', '/home');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })));
-    render(<AuthStatusProvider><AnonymousAuthGate><p>protected editor</p></AnonymousAuthGate></AuthStatusProvider>);
+    render(<AuthStatusProvider><WorkspaceAuthGate><p>protected editor</p></WorkspaceAuthGate></AuthStatusProvider>);
     await screen.findByText(/正在.*首页/);
     expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByText('protected editor')).toBeNull();
