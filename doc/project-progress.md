@@ -1454,3 +1454,9 @@ The workflow requires a supplied measured target, a compatible trusted runner, r
 - 入队后合并短时间内的 Worker 唤醒，保留 cron 补偿。全局最多保留 4 个有效生成领取，各 Worker 有界并行处理。私有资产支持批量签名，导出批量读取元数据。钱包重复读取、预览配额和服装读取缩小锁范围。
 - Web 1,215 项、领域 287 项、Worker 195 项、分离开发 11 项和两组预算检查各 5 项通过。三个包类型检查、Next 和 Vite 本地构建通过。前端 237/239 项通过，另两项在 Windows 创建符号链接夹具时收到 `EPERM`，涉及 `dev-server.test.ts` 和 `static-resources.test.ts`。
 - 四个迁移在 PGlite 隔离库执行，扩展入口使用本地替身。验证了入队回滚、唤醒合并、领取上限及钱包首次入账幂等；两组十万行样本的查询计划均使用新增账本索引。本机缺少容器运行时，完整 Supabase pgTAP、真实扩展联动和线上负载仍待验证。
+
+### 2026-12-09 Edge 浏览器回归（本地）
+
+- Microsoft Edge 158.0.4370.45 加载优化后的 Vite 构建，认证、会话、签名、聊天 SSE 和导出响应使用本机 HTTP 夹具。普通工作区进入可输入状态时未请求 ApparelWorkspace、CommerceEditor、CommerceTaskCard 的 JS；进入服装工具后请求了 ApparelWorkspace。电商目录及服装示例图预览切换通过。
+- 聊天、图片和商品三个会话可切换。发送聊天后观察到聊天 POST 成功，页面显示发送内容及模拟回复，新浏览器会话重新读取历史后仍能看到回复。双图历史发起一次批量签名，两张图片均成功解码，预览可从第 1 张切至第 2 张。批量下载显示已发起两张下载。
+- 商品结果页触发实际 Edge 下载事件，文件名为 `commerce-images.zip`，保存 15,330 字节。解包 CRC 校验通过，条目 `product.webp` 与本地夹具逐字节一致。另行复跑批量签名、商品安全下载、批次下载、引用校验与套餐服务共 60 项测试，全部通过。本次浏览器验收覆盖前端交互，未连接生产 Storage、队列或付费模型。
