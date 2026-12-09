@@ -5,10 +5,11 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
 import { createCommerceService } from '@/server/commerce/commerce-service';
-import { renderCommerceImage, stitchCommerceImages, zipCommerceImages, zipCommerceStream, type ExportImage } from '@/server/commerce/commerce-export';
+import { renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream, type ExportImage } from '@/server/commerce/commerce-export';
 import { createApparelService } from '@/server/apparel/apparel-service';
 import { ApiRouteError } from '@/server/api-error';
 import { canExportCommerceSafePng } from '@/features/commerce/commerce-safe-export';
+import { downloadExportSource } from '@/server/commerce/export-source';
 import { readCommerceSafeSource } from '@/server/commerce/commerce-safe-export';
 
 export const runtime = 'nodejs';
@@ -52,24 +53,42 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (task.revision !== input.revision || task.selections.find(entry => entry.slotId === selected.slotId)?.generationId !== selected.generationId) throw new ApiRouteError({ code: 'conflict', status: 409, retryable: false, message: '方案或当前选图已变化，请刷新后重新选择安全导出。' });
     }
     const manifest = await service.dispatch(userId, 'export', id, input, correlationId) as { items: Array<{ slotId: string; generationId: string }> };
-    const origin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);
+    const origin = input.safeExport ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!) : undefined;
     const images: Array<ExportImage & { spec?: string }> = [];
-    for (const [index, selection] of input.selections.entries()) {
+    const metadata = await admin.from('generations').select('id,storage_bucket,storage_path,asset_status,asset_expires_at')
+      .in('id',manifest.items.map(item => item.generationId));
+    if (metadata.error) throw new Error('commerce_generation_unavailable');
+    const byId = new Map(metadata.data?.map(row => [row.id,row]));
+    async function loadSelection(selection: typeof input.selections[number]) {
       const item = manifest.items.find(entry => entry.slotId === selection.slotId);
       const slot = task.slots.find(entry => entry.id === selection.slotId);
       if (!item || !slot || (input.safeExport && item.generationId !== selection.generationId)) throw new Error('commerce_generation_unavailable');
-      const generation = await admin.from('generations').select('storage_bucket,storage_path,asset_status,asset_expires_at').eq('id', item.generationId).single();
-      if (generation.error || generation.data?.storage_bucket !== 'generated' || !generation.data.storage_path || generation.data.asset_status !== 'active' || (generation.data.asset_expires_at && Date.parse(generation.data.asset_expires_at) <= Date.now())) throw new Error('commerce_generation_unavailable');
-      const signed = await admin.storage.from('generated').createSignedUrl(generation.data.storage_path, 60);
-      if (signed.error || !signed.data.signedUrl) throw new Error('export_source_unavailable');
-      const asset = new URL(signed.data.signedUrl);
-      if (asset.origin !== origin.origin || !asset.pathname.includes('/storage/v1/object/sign/')) throw new Error('invalid_export_url');
-      const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
-      if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
-      const source = input.safeExport ? await readCommerceSafeSource(response) : new Uint8Array(await response.arrayBuffer());
+      const generation = byId.get(item.generationId);
+      if (generation?.storage_bucket !== 'generated' || !generation.storage_path || generation.asset_status !== 'active' || (generation.asset_expires_at && Date.parse(generation.asset_expires_at) <= Date.now())) throw new Error('commerce_generation_unavailable');
+      let source: Uint8Array;
+      if (input.safeExport && origin) {
+        const signed = await admin.storage.from('generated').createSignedUrl(generation.storage_path, 60);
+        if (signed.error || !signed.data.signedUrl) throw new Error('export_source_unavailable');
+        const asset = new URL(signed.data.signedUrl);
+        if (asset.origin !== origin.origin || !asset.pathname.includes('/storage/v1/object/sign/')) throw new Error('invalid_export_url');
+        const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+        if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
+        source = await readCommerceSafeSource(response);
+      } else {
+        source = await downloadExportSource(admin,generation.storage_path);
+      }
       if (source.length > 20 * 1024 * 1024) throw new Error('export_source_too_large');
-      const rendered = await renderCommerceImage(source, input.format, slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight } : undefined, input.focus, input.safeExport);
-      images.push({ ...rendered, name: `${String(index + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec });
+      return { source, slot };
+    }
+    for (let start = 0; start < input.selections.length; start += 2) {
+      const pair = await Promise.allSettled(input.selections.slice(start, start + 2).map(loadSelection));
+      for (const [offset, result] of pair.entries()) {
+        if (result.status === 'rejected') throw result.reason;
+        const { source, slot } = result.value;
+        const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight } : undefined;
+        const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport);
+        images.push({ ...rendered, name: `${String(start + offset + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec });
+      }
     }
     let output: Uint8Array;
     let mime: string;
@@ -81,8 +100,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (new Set(images.map(image => image.spec)).size > 1) throw new Error('select_one_aplus_spec_for_long_image');
       output = await stitchCommerceImages(images, input.format); mime = input.format === 'png' ? 'image/png' : 'image/jpeg'; filename = `commerce-long.${input.format}`;
     } else {
-      output = zipCommerceImages(images.map(image => ({ name: image.spec === 'desktop' || image.spec === 'mobile' ? `${image.spec}/${image.name}` : image.name, bytes: image.bytes })));
-      mime = 'application/zip'; filename = 'commerce-images.zip';
+      async function* files() {
+        for (const image of images) yield { name: image.spec === 'desktop' || image.spec === 'mobile' ? `${image.spec}/${image.name}` : image.name, bytes: image.bytes };
+      }
+      return new Response(zipCommerceStream(files()), { headers: { 'content-type':'application/zip','content-disposition':'attachment; filename="commerce-images.zip"','cache-control':'private, no-store' } });
     }
     return new Response(Buffer.from(output), { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"`, 'cache-control': 'private, no-store' } });
   });

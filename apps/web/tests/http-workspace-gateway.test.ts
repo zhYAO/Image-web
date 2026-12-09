@@ -156,6 +156,7 @@ describe('HttpWorkspaceGateway', () => {
         url: 'https://example.invalid/new-owner.jpg' }));
     const gateway = new HttpWorkspaceGateway({ fetcher });
     const old = gateway.getGenerationAssetUrl(generationId);
+    await Promise.resolve(); // allow the scheduled batch to enter fetch
     gateway.clearAssetCaches();
     resolveFirst(json({ generationId, expiresAt: new Date(Date.now() + 60_000).toISOString(),
       url: 'https://example.invalid/old-owner.jpg' }));

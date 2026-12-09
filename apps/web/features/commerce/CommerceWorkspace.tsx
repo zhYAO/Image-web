@@ -1,6 +1,5 @@
 import { ImageGallery } from '@/features/controls/PreviewImage';
 import { CommerceSelect } from "./CommerceSelect";
-import { ApparelWorkspace } from './ApparelWorkspace';
 import { useApparelTasks } from './use-apparel-tasks';
 import { hasApparelDraft } from './apparel-draft-storage';
 import {
@@ -31,13 +30,12 @@ import {
 import Link from "next/link";
 import { ArrowLeft, Layers3, Plus } from "lucide-react";
 import { TemplatePreview } from "./TemplatePreview";
-import { CommerceExample } from './CommerceEditor';
+import { CommerceExample } from './CommerceExample';
 import { LegacyCreativeBatchHistory } from './LegacyCreativeBatchHistory';
 import { templateName } from "./commerce-ui";
-import {
-  CommerceTaskCard,
-  type CommerceEditRequest,
-  type CommerceConfirmationRequest,
+import type {
+  CommerceEditRequest,
+  CommerceConfirmationRequest,
 } from "./CommerceTaskCard";
 import type { CommerceWizardProps } from "./CommerceWizard";
 const CommerceWizard = lazy(() => import("./CommerceWizard").then(module => ({ default: module.CommerceWizard })));
@@ -47,6 +45,9 @@ import { notifyCreditsChanged } from '@/gateways/credit-events';
 import { isLocalCommerceDraft, type CommerceView } from "@/features/workspace/workspace-route";
 import { loadCommerceDraft, clearCommerceDraft } from "./commerce-draft-storage";
 import styles from "./commerce.module.css";
+
+const ApparelWorkspace = lazy(() => import('./ApparelWorkspace').then(module => ({ default: module.ApparelWorkspace })));
+const CommerceTaskCard = lazy(() => import("./CommerceTaskCard").then(module => ({ default: module.CommerceTaskCard })));
 
 export interface CommerceWorkspaceHandle {
   open(scene: CommerceScene, prompt?: string): void;
@@ -470,7 +471,7 @@ export function CommerceWorkspace({
       {apparel.tasks.length > 0 && <label className={styles.taskHistory}>当前会话<CommerceSelect aria-label="当前会话任务" value={showDraft?'draft':selectedApparel?.id??''} onChange={value=>chooseTask(value)}>{currentDraft&&<option value="draft">新方案 · 尚未保存</option>}{[...apparel.tasks].reverse().map(task=><option key={task.id} value={task.id}>{task.plan.brief.name} · v{task.revision}</option>)}{[...tasks].reverse().map(task=><option key={task.id} value={task.id}>{task.brief.name} · v{task.revision}</option>)}</CommerceSelect></label>}
     </header>
     {apparel.error&&<p role="alert">{apparel.error}<button onClick={()=>void apparel.refresh()}>重试任务载入</button></p>}
-    {apparel.loading ? <p role="status">正在载入服装任务…</p> : <ApparelWorkspace key={`${ownerKey}:${sessionId}:${showDraft?'new':selectedApparel?.id??'new'}`} ownerKey={ownerKey} sessionId={sessionId} task={showDraft?undefined:selectedApparel} gateway={gateway?.apparel} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/>}
+    {apparel.loading ? <p role="status">正在载入服装任务…</p> : <Suspense fallback={<p role="status">正在载入服装任务…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:${showDraft?'new':selectedApparel?.id??'new'}`} ownerKey={ownerKey} sessionId={sessionId} task={showDraft?undefined:selectedApparel} gateway={gateway?.apparel} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>}
   </section>;
   return (
     <section className={hasCommerce ? styles.commerceRoot : undefined}>
@@ -636,7 +637,7 @@ export function CommerceWorkspace({
               >
                 {gateway && (
                   <ImageGallery>
-                    <CommerceTaskCard
+                    <Suspense fallback={<p role="status">正在载入任务…</p>}><CommerceTaskCard
                       task={task}
                       active={hasCommerce && !showDraft && !requestedBatchId && task.sessionId === sessionId && task.id === selectedTask?.id && panel === 'results' && !coordinatedLoading}
                       view={panel === "plan" ? "plan" : "results"}
@@ -656,7 +657,7 @@ export function CommerceWorkspace({
                       onPromote={promote}
                       previewReferences={wizardProps.references}
                       originalPreviewUrl={wizardProps.references.find(reference => reference.id === task.brief.productReferenceIds[0])?.previewUrl}
-                    />
+                    /></Suspense>
                   </ImageGallery>
                 )}
               </div>

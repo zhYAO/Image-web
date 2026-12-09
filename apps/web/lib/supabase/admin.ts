@@ -1,3 +1,4 @@
+import { fetchWithHeaderTimeout } from './header-timeout';
 import { createClient } from '@supabase/supabase-js';
 
 import type { Database } from './database.generated';
@@ -10,6 +11,7 @@ export function createSupabaseAdminClient() {
   });
 
   return createClient<Database>(environment.url, environment.secretKey, {
+    global: { fetch: fetchWithHeaderTimeout },
     auth: {
       autoRefreshToken: false,
       detectSessionInUrl: false,

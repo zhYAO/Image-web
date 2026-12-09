@@ -3,13 +3,13 @@ import { solid, rgb } from './raster-fixture';
 import { POST } from '@/app/api/creative-tasks/[id]/download/route';
 import { safeExportIds as ids, safeExportTask } from './commerce-safe-export-fixtures';
 
-const boundary = vi.hoisted(() => ({ rpc: vi.fn(), verified: vi.fn(), signed: vi.fn(), generation: vi.fn(), upload: vi.fn(), invoke: vi.fn() }));
+const boundary = vi.hoisted(() => ({ rpc: vi.fn(), verified: vi.fn(), signed: vi.fn(), direct: vi.fn(), generation: vi.fn(), upload: vi.fn(), invoke: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ rpc: boundary.verified }) }));
 vi.mock('@/server/observability', () => ({ reportServerError: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createSupabaseAdminClient: () => ({
   rpc: boundary.rpc,
-  from: () => ({ select: () => ({ eq: () => ({ single: boundary.generation }) }) }),
-  storage: { from: () => ({ createSignedUrl: boundary.signed, upload: boundary.upload }) },
+  from: () => ({ select: () => ({ in: async (_key: string, ids: string[]) => { const r = await boundary.generation(); return { ...r, data: r.data ? [{ ...r.data, id: ids[0] }] : [] }; } }) }),
+  storage: { from: () => ({ download: () => ({ asStream: boundary.direct }), createSignedUrl: boundary.signed, upload: boundary.upload }) },
   functions: { invoke: boundary.invoke },
 }) }));
 
@@ -30,6 +30,7 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     });
     boundary.generation.mockResolvedValue({ error: null, data: { storage_bucket: 'generated', storage_path: 'private/original.png', asset_status: 'active', asset_expires_at: '2099-01-01' } });
     boundary.signed.mockResolvedValue({ error: null, data: { signedUrl: 'https://synthetic.invalid/storage/v1/object/sign/generated/private/original.png?token=synthetic' } });
+    boundary.direct.mockImplementation(async () => ({data:new Response(Buffer.from(source)).body,error:null}));
     fetcher = vi.fn(async (url: URL) => {
       if (url.origin !== 'https://synthetic.invalid' || !url.pathname.includes('/storage/v1/object/sign/')) throw new Error('unexpected_network_or_model_call');
       return new Response(Buffer.from(source), { headers: { 'content-length': String(source.length) } });
@@ -187,7 +188,8 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     for (const overrides of [{ mode: 'single', format: 'png' }, { mode: 'single', format: 'jpg' }, { mode: 'zip', format: 'png' }, { mode: 'long', format: 'png' }]) {
       expect((await POST(request({ ...overrides, safeExport: undefined }), context())).status).toBe(200);
     }
-    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(boundary.direct).toHaveBeenCalledTimes(4);
+    expect(fetcher).not.toHaveBeenCalled();
     assertNoExternalWritesOrGeneration();
   });
 });

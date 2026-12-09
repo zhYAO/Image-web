@@ -57,24 +57,24 @@ async function fixture(options: { failure?: Failure; allExpired?: boolean; noTas
         maybeSingle: async () => ({ data: table === 'sessions'
           ? !options.inactiveSession && filters.user_id === userId && filters.status === 'active' ? { id: sessionId } : null
           : filters.user_id === row.user_id ? row : null, error: null }),
-        single: async () => ({ data: { storage_bucket: 'generated',
-          storage_path: filters.id === uuid(20) ? '0.png' : '1.png',
-          asset_status: options.allExpired || options.failure === 'expired' && filters.id === uuid(21) ? 'expired' : 'active',
-          asset_expires_at: null }, error: null }),
+        in: async (_key: string, ids: string[]) => ({data:ids.map(id => ({ id, storage_bucket:'generated',
+          storage_path: id === uuid(20) ? '0.png' : '1.png', asset_status: options.allExpired || options.failure === 'expired' && id === uuid(21) ? 'expired' : 'active', asset_expires_at:null })),error:null}),
       };
       return query;
     },
-    storage: { from: () => ({ createSignedUrl: async (source: string) =>
-      options.failure === 'signing' && source === '1.png'
-        ? { data: null, error: { message: privateDiagnostic } }
-        : { data: { signedUrl: `https://storage.test/storage/v1/object/sign/generated/${source}?token=signed-secret` }, error: null } }) },
+    storage: { from: () => ({ download: (path: string) => ({ asStream: async () => {
+      if (path === '1.png' && options.failure === 'signing') return {data:null,error:{message:privateDiagnostic}};
+      const response = await fetch(`https://storage.test/${path}`);
+      return {data: response.ok ? response.body : null, error: response.ok ? null : {message:privateDiagnostic}};
+    } }) }) },
+
   };
   boundary.admin.mockReturnValue(admin);
   const fetcher = vi.fn(async (input: RequestInfo | URL) => {
     const second = new URL(String(input)).pathname.endsWith('/1.png');
     if (second && options.failure === 'network') throw new TypeError(privateDiagnostic);
     if (second && options.failure === 'http-404') return new Response(privateDiagnostic, { status: 404 });
-    if (second && options.failure === 'oversize') return new Response(png, { headers: { 'content-length': String(20 * 1024 * 1024 + 1) } });
+    if (second && options.failure === 'oversize') return new Response(new Uint8Array(20 * 1024 * 1024 + 1));
     return new Response(second && options.failure === 'invalid-image' ? privateDiagnostic : png);
   });
   vi.stubGlobal('fetch', fetcher);

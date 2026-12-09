@@ -177,11 +177,11 @@ describe('generation worker reliability', () => {
       upload: async () => ({ error: null }),
     });
     const reference = { id, bucket: 'uploads', path: 'synthetic', mimeType: 'image/png' } as const;
-    const running = processClaim(f.admin, { ...claim, params: { ...claim.params, referenceIds: [id, id] }, references: [reference, reference] }, { callProvider: f.provider });
+    const running = processClaim(f.admin, { ...claim, params: { ...claim.params, referenceIds: [id, id, id] }, references: [reference, reference, reference] }, { callProvider: f.provider });
     await vi.advanceTimersByTimeAsync(21_000);
     expect(await Promise.race([running, Promise.resolve({ action: 'still_running' })])).toMatchObject({ action: 'retry' });
     await vi.advanceTimersByTimeAsync(40_000);
-    expect(downloads).toBe(1); expect(f.events).not.toContain('submitted'); expect(f.provider).not.toHaveBeenCalled();
+    expect(downloads).toBe(2); expect(f.events).not.toContain('submitted'); expect(f.provider).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 

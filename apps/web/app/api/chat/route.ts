@@ -35,7 +35,7 @@ export const runtime = "nodejs";
 // SSE chat streams routinely exceed the platform's default 10s/15s function
 // timeout (Vercel Hobby/Pro). Without this directive the streaming response is
 // terminated mid-flight even though it is technically a long-lived handler.
-export const maxDuration = 60;
+export const maxDuration = 135;
 
 function encodeEvent(event: ChatEvent) {
   return new TextEncoder().encode(

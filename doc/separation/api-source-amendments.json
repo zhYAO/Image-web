@@ -11,8 +11,8 @@
       "path": "/api/chat",
       "source": "apps/web/app/api/chat/route.ts",
       "beforeSha256": "25d68df36cce9849a4189d803b23391609747f1b9083d04365f95d5020ee3dcb",
-      "afterSha256": "91608088be49dbcabcf4405f31e91767302d21d3fa46cde0709a0c41b2c2b86d",
-      "reason": "2026-11-05 user-approved MiniMax retirement and OpenAI chat additions; preserve historical recovery and existing DTO methods, new providers disabled pending safe configuration. OpenAI relay requires a funded chat request; unsupported unfunded and optimization paths fail before new work. Doubao transport also requires a durable funded request; unpriced preview fails closed before session or quota mutation."
+      "afterSha256": "7fd2ceb5b7ab7d546260c8c6992589a73d0db4b2b8409987a52a0fd98f3c2231",
+      "reason": "2026-11-05 user-approved MiniMax retirement and OpenAI chat additions; preserve historical recovery and existing DTO methods, new providers disabled pending safe configuration. OpenAI relay requires a funded chat request; unsupported unfunded and optimization paths fail before new work. Doubao transport also requires a durable funded request; unpriced preview fails closed before session or quota mutation. Route duration allows a healthy metered stream to finish within the bounded relay budget."
     },
     {
       "path": "/api/uploads",
@@ -41,6 +41,20 @@
       "beforeSha256": "8008ff38d2ade0e0cf382f073102988694665d77dd907b605212c651c1b43fda",
       "afterSha256": "18515f3c6928ea3bdfaf8bf54b16a72f1f91a42adb0ffdf64595f16df5880d37",
       "reason": "2026-11-05 user-approved MiniMax retirement: prevent new retired provider calls while preserving historical recovery and existing method contracts."
+    },
+    {
+      "path": "/api/creative-tasks/[id]/download",
+      "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
+      "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
+      "afterSha256": "8fc6545d7934854030e103cbb513619f69be44316a02bc4ac6b86a79f8b2a81d",
+      "reason": "Read authorized export metadata in batches and stream private Storage objects within the existing byte and expiry limits."
+    },
+    {
+      "path": "/api/creative-batches/[id]/download",
+      "source": "apps/web/app/api/creative-batches/[id]/download/route.ts",
+      "beforeSha256": "06ac26905c34f9b1b58564144249e660450d947150132762df7f80455e05f60f",
+      "afterSha256": "4057d6e4d063d1f1856d6943384162f8fc0aa9c1149b2645f4b0543de8517b3e",
+      "reason": "Read authorized export metadata in batches and stream private Storage objects within the existing byte and expiry limits."
     }
   ]
 }

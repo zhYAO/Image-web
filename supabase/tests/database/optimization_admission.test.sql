@@ -1,0 +1,10 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(5);
+select has_trigger('pgmq','q_image_generation','wake_after_enqueue','durable enqueues schedule a bounded wake');
+select ok(not has_function_privilege('authenticated','public.claim_image_generation()','execute'),'users cannot claim generations');
+select ok(not has_function_privilege('anon','private.wake_generation_worker()','execute'),'anonymous clients cannot wake workers directly');
+select ok(not has_table_privilege('authenticated','private.generation_wakeup','update'),'users cannot suppress wakeups');
+select ok(has_function_privilege('service_role','public.claim_image_generation()','execute'),'worker can claim');
+select * from finish();
+rollback;

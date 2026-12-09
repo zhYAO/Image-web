@@ -35,4 +35,16 @@ describe('validatePassword', () => {
     })).resolves.toEqual({ ok: true });
     expect(report).toHaveBeenCalledWith('hibp_unavailable');
   });
+
+  it('bounds a stalled HIBP read and retains the existing unavailable policy', async () => {
+    const report = vi.fn();
+    const result = await validatePassword('synthetic-long-password', {
+      fetcher: async (_url, options) => new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('timeout')), { once: true });
+      }),
+      report,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(report).toHaveBeenCalledExactlyOnceWith('hibp_unavailable');
+  });
 });

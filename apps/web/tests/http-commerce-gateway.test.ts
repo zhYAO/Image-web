@@ -183,6 +183,7 @@ describe("HTTP commerce contract", () => {
     const gateway = new HttpWorkspaceGateway({ fetcher });
     const first = gateway.commerce.assetUrl?.(generationId, true);
     const second = gateway.commerce.assetUrl?.(generationId, true);
+    await Promise.resolve();
     expect(fetcher).toHaveBeenCalledTimes(1);
     resolve(Response.json({ generationId, url: 'https://example.com/image.png',
       expiresAt: new Date(Date.now() + 300_000).toISOString() }));

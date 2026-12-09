@@ -1,6 +1,6 @@
 import {it,expect,vi} from 'vitest';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {loadOwnedAnalysisReferences} from '@/server/commerce-analysis/owned-references';
+import {loadOwnedAnalysisReferences, ownedReferenceMetadata} from '@/server/commerce-analysis/owned-references';
 const id=crypto.randomUUID(),sessionId=crypto.randomUUID(),user=crypto.randomUUID();
 const request={requestId:crypto.randomUUID(),sessionId,references:[{id,role:'product' as const}]};
 function client(rows:unknown[]) {
@@ -10,3 +10,13 @@ function client(rows:unknown[]) {
 }
 it('requires the full owned reference set before downloading',async()=>{const c=client([]);await expect(loadOwnedAnalysisReferences(c.admin,user,request)).rejects.toThrow('forbidden');expect(c.download).not.toHaveBeenCalled();expect(c.query.eq).toHaveBeenCalledWith('user_id',user);expect(c.query.eq).toHaveBeenCalledWith('session_id',sessionId);});
 it.each(['pending','expired'])('refuses %s material before downloading',async state=>{const c=client([{id,status:state==='expired'?'expired':'active',write_state:state,upload_expires_at:new Date(Date.now()+10000).toISOString(),storage_bucket:'uploads',storage_path:`${user}/${sessionId}/references/x`,size_bytes:100,mime_type:'image/png'}]);await expect(loadOwnedAnalysisReferences(c.admin,user,request)).rejects.toThrow('forbidden');expect(c.download).not.toHaveBeenCalled();});
+
+it('validates ready references without reading image bytes', async () => {
+ const row = {
+  id, status: 'active', write_state: 'ready', upload_expires_at: new Date(Date.now()+60000).toISOString(),
+  storage_bucket: 'uploads', storage_path: `${user}/${sessionId}/references/x`, size_bytes: 100, mime_type: 'image/png',
+ };
+ const c = client([row]);
+ await expect(ownedReferenceMetadata(c.admin, user, request)).resolves.toHaveLength(1);
+ expect(c.download).not.toHaveBeenCalled();
+});

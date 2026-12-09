@@ -52,10 +52,10 @@ export async function POST(request:Request) {
   const service=createPackageRuntime(createSupabaseAdminClient());
   try{
    if(input.action==='cancel')return Response.json(packageOrderViewSchema.parse(await service.cancel(userId,input.orderId)));
-   if(!packageRuntimeReady(await service.config(userId)))throw unavailable();
+   const cfg=await service.config(userId) as {costs?:{imageModel?:string}}|null;
+   if(!packageRuntimeReady(cfg))throw unavailable();
    const{action,...body}=input;
    if(action==='quote') {
-    const cfg=await service.config(userId)as{costs?:{imageModel?:string}}|null;
     if(!('imageModel'in body)||body.imageModel!==cfg?.costs?.imageModel)throw unavailable();
     return Response.json(packageQuoteResponseSchema.parse(await service.quote(userId,body)));
    }

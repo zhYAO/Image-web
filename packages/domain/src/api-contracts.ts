@@ -170,6 +170,13 @@ export const generationAssetUrlResponseSchema = z.strictObject({
   url: z.url(),
 });
 
+export const assetUrlBatchRequestSchema = z.strictObject({ ids: z.array(z.uuid()).min(1).max(24) });
+export const assetUrlBatchResponseSchema = z.array(z.union([
+  generationAssetUrlResponseSchema,
+  z.strictObject({ generationId: z.uuid(), error: z.enum(['not_found','asset_expired','conflict','network']) }),
+]));
+
+
 export const quotaSchema = z.strictObject({
   limit: z.number().int().positive(),
   resetsAt: z.iso.datetime({ offset: true }),

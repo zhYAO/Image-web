@@ -64,6 +64,7 @@ function schemas(): Record<string, Schema> {
     ChatRequest: domain.chatRequestSchema, ChatEvent: domain.chatEventSchema,
     ImageRequest: domain.imageRequestSchema, RecreateImageRequest: domain.recreateImageRequestSchema,
     ImageSubmission: domain.imageSubmissionResponseSchema, ImageBatch: domain.generationBatchResponseSchema,
+    AssetUrlBatchRequest: domain.assetUrlBatchRequestSchema, AssetUrlBatchResponse: domain.assetUrlBatchResponseSchema,
     GenerationAssetUrl: domain.generationAssetUrlResponseSchema, ReferenceUpload: domain.referenceUploadResponseSchema,
     CreateSession: domain.createSessionRequestSchema, RenameSession: domain.renameSessionRequestSchema,
     Session: domain.sessionResponseSchema, Sessions: domain.listSessionsResponseSchema, DeleteSession: domain.deleteSessionResponseSchema, Timeline: domain.timelineResponseSchema,
@@ -137,6 +138,7 @@ export function buildOpenApiDocument() {
     '/api/image': { post: operation('submitImage', `Direct generation admission; skillId requires saved Skill confirmation and returns 409 here. Recover matching idempotency-key before new admission. ${billing}`, { success: '202', parameters: [idempotency], body: ref('ImageRequest'), content: json(ref('ImageSubmission')), errors: paidErrors }) },
     '/api/image/recreate': { post: operation('recreateImage', `Recreate single/failed/all; generationId is required only for single mode. ${billing}`, { success: '202', parameters: [idempotency], body: ref('RecreateImageRequest'), content: json(ref('ImageSubmission')), errors: paidErrors }) },
     '/api/image/{id}': { get: operation('getImageBatch', 'Owner generation batch in an active business session.', { content: json(ref('ImageBatch')), errors: readErrors }) },
+    '/api/generations/asset-urls': { post: operation('signVisibleGenerationAssets', 'Sign up to 24 owned assets in active sessions for 60 seconds.', { body: ref('AssetUrlBatchRequest'), content: json(ref('AssetUrlBatchResponse')), errors: [400,401,403,503] }) },
     '/api/generations/{id}/asset-url': { get: operation('signGenerationAsset', 'Owner/active-session checks before signing a private asset for 60 seconds; expiry is 410. Handler does not explicitly set Cache-Control.', { content: json(ref('GenerationAssetUrl')), errors: [400, 401, 404, 410, 500, 503] }) },
     '/api/references/{id}/asset-url': { get: operation('signReferenceAsset', 'Owner/active-session reference lookup; active unexpired upload signed for one hour.', { cache: 'no-store', content: json(ref('SignedReference')), errors: [400, 401, 404, 410, 500, 503] }) },
     '/api/commerce-packages':{

@@ -66,7 +66,7 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
       '/api/creative-tasks/mock-apparel-render', '/api/creative-tasks/mock-apparel-render/download',
     ]);
     expect(amendments.routes.map(route => route.path).sort()).toEqual([
-      '/api/chat', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/uploads',
+      '/api/chat', '/api/creative-batches/[id]/download', '/api/creative-tasks/[id]/download', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/uploads',
     ]);
     for (const route of retainedRoutes) {
       // The reviewed hashes use Git's LF source, including on CRLF checkouts.
@@ -85,12 +85,12 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
 
   it('documents precisely the retained methods plus runtime GETs and the closed analysis endpoint, excluding implicit HEAD/OPTIONS', () => {
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
-      .concat(additions.map(path => `GET ${path}`), ['POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']).sort();
+      .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']).sort();
     const actual = Object.entries(wire.paths).flatMap(([path, methods]) =>
       Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)).sort();
     expect(actual).toEqual(expected);
-    expect(Object.keys(wire.paths)).toHaveLength(51);
-    expect(actual).toHaveLength(61);
+    expect(Object.keys(wire.paths)).toHaveLength(52);
+    expect(actual).toHaveLength(62);
   });
 
   it('detects source additions and method drift independently of the OpenAPI inventory', () => {
@@ -98,8 +98,8 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     const actual = files.flatMap(file => explicitMethods(readFileSync(file, 'utf8')).map(method =>
       `${method} ${normalize(file.slice(`${root}/apps/web/app`.length).replace(/\/route\.ts$/, ''))}`));
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
-      .concat(additions.map(path => `GET ${path}`), ['POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']);
-    expect(files).toHaveLength(51);
+      .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']);
+    expect(files).toHaveLength(52);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
