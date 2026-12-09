@@ -8,7 +8,7 @@ const analysis={observations:[{sourceId:refs[0]!.id,text:'白色杯身',kind:'vi
 function setup(actual=false) {
  const cfg=actual?{...packagePriceFixture,costs:{...packagePriceFixture.costs,imagePixelThreshold:2610000,imageResponseModels:["fixture-image"],visionResponseModels:["fixture-vision"],plannerResponseModels:["fixture-plan"]},sale:{...packagePriceFixture.sale,settlement:"actual_capped",sharedCostPolicy:"include_once_if_any_success",minimumPolicy:"whole_order"}}:packagePriceFixture;
  let state:PackageOrder=createPackageOrder({id,userId:user,sessionId:session,referenceSignature:'server-binding',quote:buildCommercePackageQuote(cfg,{modules:['品牌首屏'],advanced:false,referenceCount:1})});
- let revision=1;let calls=0;let forbidden=false;let unknown=false;
+ let imageLoads=0;let revision=1;let calls=0;let forbidden=false;let unknown=false;
  const rpc=async(_name:string,args:Record<string,unknown>)=>{
   const action=args.p_action,body=args.p_input as Record<string,unknown>;
   if(args.p_user_id!==user)return{data:null,error:{message:'package_not_found'}};
@@ -19,11 +19,12 @@ function setup(actual=false) {
   return{data:{state:structuredClone(state),revision,settled:false,references:refs},error:null};
  };
  const service=createCommercePackageService({rpc},{
-  authorize:async()=>{if(forbidden)throw Error('reference_forbidden');return refs.map(r=>({...r,dataUrl:'data:image/png;base64,AA=='}));},
+  authorize:async()=>{if(forbidden)throw Error('reference_forbidden');},
+  loadImages:async()=>{imageLoads++;if(forbidden)throw Error('reference_forbidden');return refs.map(r=>({...r,dataUrl:'data:image/png;base64,AA=='}));},
   analyze:async()=>{calls++;if(unknown)throw Error('provider_outcome_unknown');return {data:analysis,usage:{input_tokens:100,output_tokens:20},model:'fixture-vision'};},
   plan:async()=>{calls++;return {data:{strategy:'留白',modules:[{name:'品牌首屏',copy:'白色杯身'}]},usage:{input_tokens:10,output_tokens:20},model:'fixture-plan'};},
  });
- return{service,get state(){return state;},get calls(){return calls;},deny:()=>{forbidden=true;},unknown:()=>{unknown=true;},
+ return{service,get imageLoads(){return imageLoads;},get state(){return state;},get calls(){return calls;},deny:()=>{forbidden=true;},unknown:()=>{unknown=true;},
   seed:(s:PackageOrder)=>{state=s;},rpc};
 }
 describe('package stage orchestration',()=>{
@@ -34,6 +35,8 @@ describe('package stage orchestration',()=>{
   await t.service.confirm(user,{orderId:id,references:refs,name:'杯子',facts:'用户确认的白色杯身',styleSummary:''});
   const p=await t.service.plan(user,{orderId:id,references:refs});expect(p.planning?.modules[0]?.copy).toBe('白色杯身');
   await t.service.plan(user,{orderId:id,references:refs});expect(t.calls).toBe(2);
+  await t.service.submit(user,{orderId:id,taskId:crypto.randomUUID(),revision:1,references:refs});
+  expect(t.imageLoads).toBe(1);
   expect(canonicalPackageJson(p)).not.toContain('visionInputPerMillionNano');expect(JSON.stringify(p)).not.toContain('fixture-cost');
  });
  it('checks private ownership before claiming or calling a provider',async()=>{
@@ -71,12 +74,12 @@ it('discloses the frozen configurable markup and minimum without leaking supplie
 it('reads a saved Edge receipt for an unknown stage without authorizing images or calling a model',async()=>{
  const t=setup();t.seed(markPackageUnknown(claimPackageStage(t.state,'analysis','old-claim'),'analysis','old-claim','lost_response'));
  let attempts=0,reads=0;
- const service=createCommercePackageService({rpc:t.rpc},{authorize:async()=>{attempts++;throw Error('must not download');},analyze:async()=>{attempts++;throw Error('must not call');},plan:async()=>{attempts++;throw Error('must not call');},recover:async()=>{reads++;return{data:analysis,usage:{inputTokens:1,outputTokens:1},model:'fixture-vision'};}});
+ const service=createCommercePackageService({rpc:t.rpc},{authorize:async()=>{throw Error();},loadImages:async()=>{attempts++;throw Error('must not download');},analyze:async()=>{attempts++;throw Error('must not call');},plan:async()=>{attempts++;throw Error('must not call');},recover:async()=>{reads++;return{data:analysis,usage:{inputTokens:1,outputTokens:1},model:'fixture-vision'};}});
  const value=await service.get(user,id);expect(value.analysis).toEqual(analysis);expect(attempts).toBe(0);expect(reads).toBe(1);
  await service.get(user,id);expect(reads).toBe(1);
 });
 it('does not mark an invalid recovered receipt as a valid analysis',async()=>{
  const t=setup();t.seed(markPackageUnknown(claimPackageStage(t.state,'analysis','old-claim'),'analysis','old-claim','lost_response'));
- const service=createCommercePackageService({rpc:t.rpc},{authorize:async()=>[],analyze:async()=>{throw Error();},plan:async()=>{throw Error();},recover:async()=>({data:{observations:'invalid'},usage:{},model:'fixture-vision'})});
+ const service=createCommercePackageService({rpc:t.rpc},{authorize:async()=>{},loadImages:async()=>[],analyze:async()=>{throw Error();},plan:async()=>{throw Error();},recover:async()=>({data:{observations:'invalid'},usage:{},model:'fixture-vision'})});
  expect((await service.get(user,id)).stages[0]?.status).toBe('unknown');
 });

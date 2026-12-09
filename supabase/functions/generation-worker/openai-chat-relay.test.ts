@@ -48,3 +48,30 @@ it('disabled OpenAI chat does not read its supplier credential',async()=>{
  const r=await handleOpenAIChat(request(),{authorized:true,admin,fetcher,env:n=>{reads.push(n);return n==='ZIMAGE_OPENAI_ENABLED'?'false':'synthetic';}});
  expect(r.status).toBe(503);expect(admin.rpc).not.toHaveBeenCalled();expect(fetcher).not.toHaveBeenCalled();expect(reads).not.toContain('OPENAI_API_KEY');
 });
+
+it.each([true, false])('uses upstream activity to distinguish healthy long streams from stalls (%s)', async active => {
+ vi.useFakeTimers();
+ try {
+  const t=setup();
+  const fetcher=vi.fn(async (_url:unknown, init:RequestInit) => new Response(new ReadableStream<Uint8Array>({
+   start(controller) {
+    const encode=(s:string)=>new TextEncoder().encode(s);
+    let frames=0;
+    const timer=setInterval(()=>{
+     if (!active) return;
+     controller.enqueue(encode('data: {"choices":[{"delta":{"content":"x"}}]}\n\n'));
+     if (++frames===6) {
+      controller.enqueue(encode('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'));
+      clearInterval(timer); controller.close();
+     }
+    },10000);
+    init.signal?.addEventListener('abort',()=>{clearInterval(timer);controller.error(new Error('aborted'));},{once:true});
+   },
+  })));
+  const response=await handleOpenAIChat(request(),{...t,authorized:true,env,fetcher});
+  const outcome=response.text().then(text=>text.includes('[DONE]'),()=>false);
+  await vi.advanceTimersByTimeAsync(active?60001:25000);
+  expect(await outcome).toBe(active);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+ } finally { vi.useRealTimers(); }
+});

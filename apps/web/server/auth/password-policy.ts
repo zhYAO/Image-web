@@ -20,6 +20,7 @@ export async function validatePassword(password: string, options: {
   try {
     const response = await options.fetcher(`https://api.pwnedpasswords.com/range/${digest.slice(0, 5)}`, {
       headers: { 'Add-Padding': 'true' },
+      signal: AbortSignal.timeout(2500),
     });
     if (!response.ok) throw new Error('hibp_status');
     const suffix = digest.slice(5);

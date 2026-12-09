@@ -1,6 +1,6 @@
 import type{SupabaseClient}from'@supabase/supabase-js';
 import {commercePackageConfigSchema,parseCreativeStrategy,type CommercePackageConfig}from'@zimage/domain';
-import {loadOwnedAnalysisReferences}from'../commerce-analysis/owned-references';
+import {loadOwnedAnalysisReferences,ownedReferenceMetadata}from'../commerce-analysis/owned-references';
 import {analyzeCommerceImages}from'../commerce-analysis/analysis-service';
 import {optimizeCreativeText}from'../creative-text/creative-text-service';
 import {requestDoubaoStage,doubaoEdgeConfiguration}from'./package-providers';
@@ -23,7 +23,8 @@ export function createPackageRuntime(admin:SupabaseClient,fetcher:typeof fetch=f
    const value=await optimizeCreativeText({field:'strategy',chatModel:'doubao',text:JSON.stringify({modules:r.state.quote.selection.modules}),expectedModules:r.state.quote.selection.modules,productContext:{name:review.name,facts:review.facts,designStyle:review.styleSummary,platform:review.platform,region:review.region,language:review.language},maxLength:4000},async function*(){yield receipt.text;});
    return{...receipt,data:parseCreativeStrategy(JSON.parse(value.text),r.state.quote.selection.modules)};
   },
-  authorize:r=>loadOwnedAnalysisReferences(admin,r.state.userId,{requestId:r.state.id,sessionId:r.state.sessionId,references:r.references.map(({id,role})=>({id,role}))}),
+  authorize:async r=>{await ownedReferenceMetadata(admin,r.state.userId,{sessionId:r.state.sessionId,references:r.references});},
+  loadImages:r=>loadOwnedAnalysisReferences(admin,r.state.userId,{sessionId:r.state.sessionId,references:r.references}),
   analyze:async(r,images)=>{
    let receipt:Awaited<ReturnType<typeof requestDoubaoStage>>|undefined;
    const data=await analyzeCommerceImages({requestId:r.state.id,sessionId:r.state.sessionId,references:r.references.map(({id,role})=>({id,role}))},{authorize:async()=>images,model:async prompt=>{receipt=await request(r,'analysis',prompt,images);return receipt.text;}});

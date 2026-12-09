@@ -258,7 +258,7 @@ export async function billedChat(
             correlationId,
             signal: AbortSignal.any([
               request.signal,
-              AbortSignal.timeout(45000),
+              AbortSignal.timeout(120_000),
             ]),
           })) {
             content += delta;

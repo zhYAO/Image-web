@@ -38,10 +38,14 @@ export async function handleOpenAIChat(request:Request,d:Dependencies):Promise<R
    const model=tokenBilling?claim.physicalModel:(doubao?physicalModel:claim.model);if(!model||/^replace_/i.test(model))throw Error('configuration_missing');
    if(tokenBilling&&(!doubao&&(claim.meteringVersion!==2||claim.serviceTier!=='default'||claim.cacheTtl!=='30m'||model!==body.model)||doubao&&(claim.meteringVersion!==3||claim.serviceTier!=='default'||model!==physicalModel)))throw Error('frozen_metering_profile_invalid');
    if(tokenBilling&&(!Number.isInteger(claim.maxInputTokens)||!Number.isInteger(claim.maxOutputTokens)||claim.maxOutputTokens!<1||claim.maxOutputTokens!>16000))throw Error('frozen_token_budget_invalid');
-   const response=await d.fetcher(doubao?'https://ark.cn-beijing.volces.com/api/v3/chat/completions':'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify({model,messages:claim.messages,stream:true,service_tier:'default',stream_options:{include_usage:true},...(doubao?{max_tokens:tokenBilling?claim.maxOutputTokens:16000,thinking:{type:'disabled'}}:{max_completion_tokens:tokenBilling?claim.maxOutputTokens:16000,prompt_cache_options:{mode:'implicit',ttl:'30m'},store:false})}),signal:AbortSignal.any([request.signal,AbortSignal.timeout(45000)])});
+   const upstream = new AbortController();
+   const resetIdle = () => setTimeout(() => upstream.abort(), 20_000);
+   let idle = resetIdle();
+   try {
+   const response=await d.fetcher(doubao?'https://ark.cn-beijing.volces.com/api/v3/chat/completions':'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify({model,messages:claim.messages,stream:true,service_tier:'default',stream_options:{include_usage:true},...(doubao?{max_tokens:tokenBilling?claim.maxOutputTokens:16000,thinking:{type:'disabled'}}:{max_completion_tokens:tokenBilling?claim.maxOutputTokens:16000,prompt_cache_options:{mode:'implicit',ttl:'30m'},store:false})}),signal:AbortSignal.any([request.signal,upstream.signal,AbortSignal.timeout(115_000)])});
    if(!response.ok||!response.body)throw Error('upstream_unknown');
    reader=response.body.getReader();const decoder=new TextDecoder();let buffer='',done=false;
-   while(!done){const part=await reader.read();if(part.done)throw Error('upstream_incomplete');buffer=(buffer+decoder.decode(part.value,{stream:true})).replaceAll('\r\n','\n');if(buffer.length>131072)throw Error('upstream_invalid');
+   while(!done){const part=await reader.read();clearTimeout(idle);idle=resetIdle();if(part.done)throw Error('upstream_incomplete');buffer=(buffer+decoder.decode(part.value,{stream:true})).replaceAll('\r\n','\n');if(buffer.length>131072)throw Error('upstream_invalid');
     const frames=buffer.split('\n\n');buffer=frames.pop()??'';
     for(const f of frames){const payload=f.split('\n').filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');if(!payload)continue;if(payload==='[DONE]'){if(!tokenBilling||!finish||!content)throw Error('upstream_incomplete');await save();emit(frame('',true)+'data: [DONE]\n\n');done=true;break;}
      const value=JSON.parse(payload);if(value.error)throw Error('upstream_unknown');if(value.model!==undefined){if(typeof value.model!=='string'||value.model.length>100||resolvedModel!==undefined&&resolvedModel!==value.model)evidenceInvalid=true;else resolvedModel=value.model;}
@@ -53,6 +57,7 @@ export async function handleOpenAIChat(request:Request,d:Dependencies):Promise<R
      else if(choice.finish_reason)throw Error('upstream_incomplete');
     }
    }controller.close();
+  }finally { clearTimeout(idle); }
   }catch(error){if(!(request.signal.aborted&&error instanceof DOMException&&error.name==='AbortError'))evidenceInvalid=true;if(tokenBilling&&content&&!checkpointAttempted)try{await save();}catch{/* A lost receipt remains recoverable; no supplier retry. */}controller.error(Error('relay_outcome_unknown'));}
   finally{if(reader){await reader.cancel().catch(()=>undefined);reader.releaseLock();}}
  }}),{headers});

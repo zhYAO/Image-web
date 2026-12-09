@@ -1,3 +1,4 @@
+import { assetUrlBatcher } from './asset-url-batcher';
 import { retainCreditRequest, completeCreditRequest, rejectCreditRequest } from "./pending-credit-request";
 import {
   creativeTextFieldLimits,
@@ -93,6 +94,7 @@ function workspaceError(input: unknown, status: number) {
 
 export class HttpWorkspaceGateway implements WorkspaceGateway {
   readonly commerce: HttpCommerceGateway;
+  private readonly signAsset = assetUrlBatcher((path, schema, init) => this.json(path, schema, init));
   private readonly fetcher: Fetcher;
   private readonly submissions = new WeakMap<
     ImageRequest | RecreateRequest,
@@ -458,6 +460,7 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
   }
 
   clearAssetCaches() {
+    this.signAsset.cancel();
     for (const controller of this.ownerScopes) controller.abort();
     this.ownerScopes.clear();
     this.assetEpoch++;
@@ -474,7 +477,7 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
     let pending = this.pendingSignedAssetUrls.get(generationId);
     if (!pending) {
       const epoch = this.assetEpoch;
-      pending = this.json(`/api/generations/${generationId}/asset-url`, generationAssetUrlResponseSchema)
+      pending = this.signAsset(generationId)
         .then(signed => {
           if (epoch !== this.assetEpoch) throw new Error('Asset owner changed');
           this.signedAssetUrls.set(generationId, signed);

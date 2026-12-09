@@ -1,10 +1,10 @@
+import { assetUrlBatcher } from './asset-url-batcher';
 import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
 import {
   commerceTaskSchema,
   commercePromoteResultSchema,
   commerceExportResultSchema,
-  generationAssetUrlResponseSchema,
   referenceUploadResponseSchema,
   WorkspaceError,
   type CommerceGateway,
@@ -16,6 +16,7 @@ type JsonRequest = <T>(
   init?: RequestInit,
 ) => Promise<T>;
 export class HttpCommerceGateway implements CommerceGateway {
+  private readonly signAsset = assetUrlBatcher((path, schema, init) => this.json(path, schema, init));
   private readonly assetCache = new Map<
     string,
     { url: string; validUntil: number }
@@ -123,6 +124,7 @@ export class HttpCommerceGateway implements CommerceGateway {
     return request;
   }
   clearAssetCache() {
+    this.signAsset.cancel();
     this.assetEpoch++;
     this.assetCache.clear(); this.assetRequests.clear();
     this.referenceCache.clear(); this.referenceRequests.clear();
@@ -198,10 +200,7 @@ export class HttpCommerceGateway implements CommerceGateway {
   private async fetchAsset(generationId: string): Promise<{ url?: string; expired: boolean }> {
     try {
       const epoch = this.assetEpoch;
-      const result = await this.json(
-        `/api/generations/${generationId}/asset-url`,
-        generationAssetUrlResponseSchema,
-      );
+      const result = await this.signAsset(generationId);
       if (epoch !== this.assetEpoch) throw new Error('Asset owner changed');
       this.assetCache.set(generationId, {
         url: result.url,

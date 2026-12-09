@@ -1,11 +1,12 @@
 import { crc32 } from 'node:zlib';
 import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle';
-import { compositeOnWhite, decodeRaster, fitCoverRaster, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
+import { compositeOnWhite, decodeRaster, RASTER_LIMITS, fitCoverRaster, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
+import { inspectRaster } from '../images/raster-header';
 import { ApiRouteError } from '@/server/api-error';
 import { renderCommerceSafePng } from './commerce-safe-export';
 
 export type ExportFormat = 'jpg' | 'png';
-export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number }
+export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number; target?: { width: number; height: number }; focus?: { x:number; y:number } }
 
 export async function renderCommerceImage(source: Uint8Array, format: ExportFormat, target?: { width: number; height: number }, focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8'): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   if (safeExport) {
@@ -20,6 +21,13 @@ export async function renderCommerceImage(source: Uint8Array, format: ExportForm
   });
 }
 
+export function prepareStitchSource(bytes: Uint8Array, target?: ExportImage['target'], focus?: ExportImage['focus']) {
+  const meta = inspectRaster(bytes, RASTER_LIMITS);
+  const width = target?.width ?? (meta.orientation >= 5 ? meta.height : meta.width);
+  const height = target?.height ?? (meta.orientation >= 5 ? meta.width : meta.height);
+  return { bytes, width, height, target, focus };
+}
+
 export async function stitchCommerceImages(images: ExportImage[], format: ExportFormat) {
   if (!images.length) throw new Error('empty_export');
   if (images.some(({width,height}) => !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1)) throw new Error('invalid_image_dimensions');
@@ -32,8 +40,9 @@ export async function stitchCommerceImages(images: ExportImage[], format: Export
     for (const image of images) {
       const {pixels,meta} = await decodeRaster(image.bytes);
       const oriented = orientRaster(pixels,meta.orientation);
-      if (oriented.width !== image.width || oriented.height !== image.height) throw new Error('invalid_image_dimensions');
-      compositeOnWhite(canvas, oriented, 0, top);
+      const output = image.target ? fitCoverRaster(oriented, image.width, image.height, image.focus ?? {x:0.5,y:0.5}) : oriented;
+      if (output.width !== image.width || output.height !== image.height) throw new Error('invalid_image_dimensions');
+      compositeOnWhite(canvas, output, 0, top);
       top += image.height;
     }
     return format === 'png' ? opaqueRasterPng(canvas) : writeRaster(canvas, format);

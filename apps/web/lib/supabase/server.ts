@@ -1,3 +1,4 @@
+import { fetchWithHeaderTimeout } from './header-timeout';
 import { createServerClient, serializeCookieHeader } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
@@ -13,6 +14,7 @@ export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
 
   return createServerClient<Database>(environment.url, environment.publishableKey, {
+    global: { fetch: fetchWithHeaderTimeout },
     cookies: {
       getAll() {
         const values = new Map(cookieStore.getAll().map(({ name, value }) => [name, value]));

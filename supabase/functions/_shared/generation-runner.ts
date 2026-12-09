@@ -196,7 +196,7 @@ function preparationDiagnostic(stage: PreparationStage, error: unknown) {
 
 async function downloadReferences(admin: AdminClient, references: QueueReference[], signal: AbortSignal) {
   const downloaded: ProviderReference[] = [];
-  for (const reference of references) {
+  async function download(reference: QueueReference): Promise<ProviderReference> {
     signal.throwIfAborted();
     const { data, error } = await admin.storage.from(reference.bucket).download(reference.path);
     signal.throwIfAborted();
@@ -204,7 +204,10 @@ async function downloadReferences(admin: AdminClient, references: QueueReference
     const bytes = new Uint8Array(await data.arrayBuffer());
     signal.throwIfAborted();
     if (bytes.length === 0 || bytes.length > 10 * 1024 * 1024) throw new Error('reference_download_invalid');
-    downloaded.push({ bytesBase64: bytesToBase64(bytes), mimeType: reference.mimeType });
+    return { bytesBase64: bytesToBase64(bytes), mimeType: reference.mimeType };
+  }
+  for (let index = 0; index < references.length; index += 2) {
+    downloaded.push(...await Promise.all(references.slice(index,index+2).map(download)));
   }
   return downloaded;
 }

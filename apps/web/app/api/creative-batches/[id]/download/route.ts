@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { downloadExportSource } from '@/server/commerce/export-source';
 import { z } from 'zod';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
@@ -32,7 +33,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const admin: SupabaseClient = createSupabaseAdminClient();
     const batch = await getCreativeBatch(admin, userId, id);
     const service = createCommerceService(admin);
-    const origin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!);
     async function* files() {
       const omissions: Omission[] = [];
       let exportedImageCount = 0;
@@ -55,35 +55,30 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         try {
           manifest = await service.dispatch(userId, 'export', task.id, { requestId: crypto.randomUUID(), revision: task.revision, selections }, correlationId) as typeof manifest;
         } catch { omit('task_unavailable'); continue; }
+        const metadata = await admin.from('generations').select('id,storage_bucket,storage_path,asset_status,asset_expires_at')
+          .in('id', manifest.items.map(image => image.generationId));
+        const generations = new Map(metadata.data?.map(row => [row.id,row]));
         for (const [imageIndex, selection] of selections.entries()) {
           const image = manifest.items.find(entry => entry.slotId === selection.slotId);
           const slot = task.slots.find(entry => entry.id === selection.slotId);
           if (!image || !slot) { omit('selection_unavailable', selection.slotId); continue; }
           let failureReason: OmissionReason = 'asset_unavailable';
           try {
-            const generation = await admin.from('generations').select('storage_bucket,storage_path,asset_status,asset_expires_at').eq('id', image.generationId).single();
-            if (generation.error || generation.data?.storage_bucket !== 'generated' || !generation.data.storage_path) {
+            const generation = generations.get(image.generationId);
+            if (generation?.storage_bucket !== 'generated' || !generation.storage_path) {
               omit('asset_unavailable', selection.slotId); continue;
             }
-            if (generation.data.asset_status === 'expired' || (generation.data.asset_expires_at && Date.parse(generation.data.asset_expires_at) <= Date.now())) {
+            if (generation.asset_status === 'expired' || (generation.asset_expires_at && Date.parse(generation.asset_expires_at) <= Date.now())) {
               omit('asset_expired', selection.slotId); continue;
             }
-            if (generation.data.asset_status !== 'active') { omit('asset_unavailable', selection.slotId); continue; }
-            failureReason = 'source_unavailable';
-            const signed = await admin.storage.from('generated').createSignedUrl(generation.data.storage_path, 60);
-            if (signed.error || !signed.data?.signedUrl) { omit('source_unavailable', selection.slotId); continue; }
-            const url = new URL(signed.data.signedUrl);
-            if (url.origin !== origin.origin || !url.pathname.includes('/storage/v1/object/sign/')) {
-              omit('source_unavailable', selection.slotId); continue;
-            }
+            if (generation.asset_status !== 'active') { omit('asset_unavailable', selection.slotId); continue; }
             failureReason = 'source_download_failed';
-            const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
-            if (!response.ok) { omit('source_unavailable', selection.slotId); continue; }
-            if (Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) {
-              omit('source_too_large', selection.slotId); continue;
+            let source;
+            try { source = await downloadExportSource(admin,generation.storage_path); }
+            catch (error) {
+              if (error instanceof Error && (error.message === 'source_too_large' || error.message === 'source_unavailable')) failureReason = error.message;
+              throw error;
             }
-            const source = new Uint8Array(await response.arrayBuffer());
-            if (source.length > 20 * 1024 * 1024) { omit('source_too_large', selection.slotId); continue; }
             failureReason = 'invalid_image';
             const rendered = await renderCommerceImage(source, format, slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight } : undefined);
             const folder = `商品-${String(taskIndex + 1).padStart(2, '0')}`;

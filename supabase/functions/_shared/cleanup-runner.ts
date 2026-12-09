@@ -44,7 +44,7 @@ async function rpc<T>(admin: AdminClient, name: string, input?: Record<string, u
 
 class CleanupLeaseLost extends Error {}
 
-export async function processCleanup(admin: AdminClient, claim: CleanupClaim) {
+export async function processCleanup(admin: AdminClient, claim: CleanupClaim, budgetMs = 9 * 60_000) {
   let stopped = false;
   let renewing = false;
   const controller = new AbortController();
@@ -73,7 +73,7 @@ export async function processCleanup(admin: AdminClient, claim: CleanupClaim) {
     renewing = true;
     step('renew').catch(() => { stopped = true; controller.abort(); }).finally(() => { renewing = false; });
   }, 25_000);
-  const deadline = setTimeout(() => { stopped = true; controller.abort(); }, 9 * 60_000);
+  const deadline = setTimeout(() => { stopped = true; controller.abort(); }, budgetMs);
   try {
     await bounded(step('renew'));
     for (const bucket of ['generated', 'uploads'] as const) {

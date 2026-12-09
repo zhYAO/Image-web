@@ -1,3 +1,4 @@
+import { fetchWithHeaderTimeout } from './header-timeout';
 import { createServerClient, serializeCookieHeader } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
@@ -22,10 +23,10 @@ function maintenanceUnavailable() {
 export async function updateSupabaseSession(request: NextRequest) {
   // These public protocol reads must survive identity outages without refreshing
   // cookies. Keep the exception exact and leave every other route/method intact.
-  if ((request.nextUrl.pathname === '/api/meta' || request.nextUrl.pathname === '/api/public-config')
+  if ((request.nextUrl.pathname === '/api/meta' || request.nextUrl.pathname === '/api/public-config' || request.nextUrl.pathname === '/api/health/ready' || request.nextUrl.pathname === '/api/openapi.json')
     && (request.method === 'GET' || request.method === 'HEAD' || request.method === 'OPTIONS')) {
     const response = NextResponse.next({ request });
-    response.headers.set('cache-control', 'no-store');
+    response.headers.set('cache-control', request.nextUrl.pathname === '/api/openapi.json' ? 'public, max-age=300' : 'no-store');
     return response;
   }
   // Old bookmarks encode commerce intent on the former workspace root.
@@ -71,6 +72,7 @@ async function refreshSupabaseSession(request: NextRequest, environment: Supabas
   let supabase;
   try {
     supabase = createServerClient<Database>(environment.url, environment.publishableKey, {
+      global: { fetch: fetchWithHeaderTimeout },
       cookies: {
         getAll() {
           return request.cookies.getAll();

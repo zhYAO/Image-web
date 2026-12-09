@@ -100,7 +100,7 @@ describe("persistent commerce workbench", () => {
     ).toHaveTextContent("白杯");
     fireEvent.click(screen.getByRole("button", { name: "结果" }));
     expect(
-      screen.getAllByText("等待生成").filter((el) => !el.closest("[hidden]")),
+      (await screen.findAllByText("等待生成")).filter((el) => !el.closest("[hidden]")),
     ).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "方案" }));
     expect(screen.getByRole("button", { name: "确认生成 1 张" })).toBeEnabled();

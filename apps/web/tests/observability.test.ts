@@ -14,7 +14,7 @@ describe('server observability boundary', () => {
       });
       expect(log).toHaveBeenCalledExactlyOnceWith({
         event: 'server_operation_failed', correlation_id: 'safe-correlation-id',
-        operation: 'route_handler',
+        operation: 'route_handler', error_type: 'Error',
       });
     } finally { log.mockRestore(); }
   });

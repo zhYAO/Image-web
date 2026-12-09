@@ -13,7 +13,8 @@ export interface PackageRecord {state:PackageOrder;revision:number;settled:boole
 export interface PackageModelResult {data:unknown;usage:unknown;model:string;resolvedModel?:string|null;providerRequestId?:string|null}
 interface Dependencies {
   recover?:(record:PackageRecord,key:'analysis'|'planning')=>Promise<PackageModelResult>;
-  authorize:(record:PackageRecord)=>Promise<Array<PackageReference & {dataUrl:string}>>;
+  authorize:(record:PackageRecord)=>Promise<void>;
+  loadImages:(record:PackageRecord)=>Promise<Array<PackageReference & {dataUrl:string}>>;
   analyze:(record:PackageRecord,images:Array<PackageReference & {dataUrl:string}>)=>Promise<PackageModelResult>;
   plan:(record:PackageRecord)=>Promise<PackageModelResult>;
 }
@@ -70,12 +71,13 @@ export function createCommercePackageService(store:CreditRpc,dependencies:Depend
     }
     checkReferences(r,input.references);
     if(key==='planning' && r.state.quote.sale.settlement==='actual_capped' && 'reviewReason'in packageTextUsage(r.state.quote,'analysis',r.state.stages[0]?.result))throw Error('package_usage_unverified');
-    const images=await dependencies.authorize(r);
+    const images=key==='analysis' ? await dependencies.loadImages(r) : undefined;
+    if(!images) await dependencies.authorize(r);
     const claimId=crypto.randomUUID();
     const claimed=await save(userId,r,claimPackageStage(r.state,key,claimId));
     let result:PackageModelResult;
     try {
-      result=key==='analysis'?await dependencies.analyze(claimed,images):await dependencies.plan(claimed);
+      result=images?await dependencies.analyze(claimed,images):await dependencies.plan(claimed);
       if(key==='analysis')commerceAnalysisResultSchema.parse(result.data);
       else parseCreativeStrategy(result.data,claimed.state.quote.selection.modules);
     } catch(error) {

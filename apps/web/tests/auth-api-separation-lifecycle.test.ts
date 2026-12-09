@@ -86,7 +86,7 @@ describe('Proxy authentication participates in backend drain', () => {
     expect(mocks.client).not.toHaveBeenCalled();
   });
 
-  it.each(['/api/meta', '/api/public-config'])('keeps exact public %s reads independent of auth and admission failures', async path => {
+  it.each(['/api/meta', '/api/public-config','/api/openapi.json','/api/health/ready'])('keeps exact public %s reads independent of auth and admission failures', async path => {
     mocks.invalidControl = true;
     mocks.environment.mockImplementation(() => { throw Error('auth unavailable'); });
     const begin = vi.spyOn(lifecycle, 'begin');
