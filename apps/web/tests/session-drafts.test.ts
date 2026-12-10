@@ -54,7 +54,7 @@ describe('session composer ownership', () => {
     const store = useWorkspaceStore.getState;
     store().activateComposer('reload');
     store().setDraft('unsent product prompt');
-    store().setSelectedChatModel('doubao');
+    store().setSelectedChatModel('gpt-6.1-sol');
     store().setCount(3);
     store().setReferences([{ name: 'local.png', size: 2, mimeType: 'image/png', previewUrl: 'blob:old-document' }]);
     expect(lastComposerSession(['reload'])).toBe('reload');
@@ -63,7 +63,7 @@ describe('session composer ownership', () => {
     store().activateComposer('different-account-session');
     expect(store().draft).toBe('');
     store().activateComposer('reload');
-    expect(store()).toMatchObject({ draft: 'unsent product prompt', selectedChatModel: 'doubao', count: 1, references: [] });
+    expect(store()).toMatchObject({ draft: 'unsent product prompt', selectedChatModel: 'gpt-6.1-sol', resolution: '1K', count: 1, references: [] });
   });
   it('clears saved drafts when an account resets or a session is forgotten', () => {
     const store = useWorkspaceStore.getState;
@@ -76,10 +76,10 @@ describe('session composer ownership', () => {
     store().reset();
     expect(loadComposer('logout')).toBeUndefined();
   });
-  it('restores unsent text from a draft saved with the retired MiniMax model', () => {
+  it('restores unsent text from a draft saved with a retired chat model and normalizes resolution to 1K', () => {
     sessionStorage.setItem('zimage:composer:v1:old', JSON.stringify({ savedAt: Date.now(), draft: legacyDraft }));
     useWorkspaceStore.getState().activateComposer('old');
-    expect(useWorkspaceStore.getState()).toMatchObject({ draft: '保留资料', selectedChatModel: 'doubao' });
+    expect(useWorkspaceStore.getState()).toMatchObject({ draft: '保留资料', selectedChatModel: 'gpt-6.1-sol', resolution: '1K' });
   });
   it('ignores corrupt and expired saved state', () => {
     sessionStorage.setItem('zimage:composer:v1:corrupt', '{');

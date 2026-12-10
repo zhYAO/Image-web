@@ -43,7 +43,7 @@
 | `VERCEL_ENV` | 未设置或 `production` |
 | `ZIMAGE_BUILD_CPUS` | 若选单CPU内存优化则设 `1`；不能据此假定低内存构建必成 |
 
-独立资源输入只有两份原始OTF及原始LICENSE.txt/README.md，并带完整当前public资源；按 [FONTS.md](FONTS.md) 和代码内固定SHA校验。可使用已保留的可信原件/Git历史对象，不需要模型、数据库或生产秘密。正式 `package-static-assets.mjs --font-source ... --output ...` 不使用 `--fonts-only`；完整清单实际字节SHA产生资源版本。`ZIMAGE_SHARED_FONT_DIR=<构建机资源版本目录>/fonts` 和 `ZIMAGE_STATIC_ASSET_SHA256=<实际清单SHA>` 供构建后本地原生检查，不是生产凭据，也不能把构建机路径原样注入目标服务。
+独立资源仅包含公开展示图与公共静态资源；当前 `model-only-jsquash` 构建已完全去字体，不再使用历史 Sharp/Noto 字体。`package-static-assets.mjs --runtime-profile model-only-jsquash --output ...` 生成完整清单实际字节 SHA 作为资源版本，不需要模型、数据库或生产秘密。
 
 资源预算必须读取云任务的实际cgroup内存上限/当前占用、可用RAM、swap、磁盘与并发负载，不能只看宿主机 `free`。4096MiB V8上限之外还须容纳native/worker和系统开销；当前代码没有已验证的最低RAM/磁盘门槛，不编造保证值。项目历史曾在约2GiB默认V8堆上限下失败。生产机仅1608MiB总内存、约327MiB可用，明确不承担全量构建；不改全局swappiness、不新增swap、不安装本地Docker/Ubuntu。
 
@@ -65,7 +65,7 @@
 
 ## 留在目标机或原秘密存储的输入
 
-- Supabase服务秘密（`SUPABASE_SECRET_KEY`/service_role）、数据库URL/密码、供应商密钥（Ark/Gemini/MiniMax等）、`AUTH_RATE_LIMIT_PEPPER`、Worker/Cron秘密及Turnstile secret均不需要进入纯构建任务。Edge Function自身的秘密继续留在既有Edge秘密存储。
+- Supabase服务秘密（`SUPABASE_SECRET_KEY`/service_role）、数据库URL/密码、供应商密钥（`OPENAI_API_KEY` 等）、`AUTH_RATE_LIMIT_PEPPER`、Worker/Cron秘密及Turnstile secret均不需要进入纯构建任务。Edge Function自身的秘密继续留在既有Edge秘密存储。
 - 生产SSH私钥/密码、宝塔凭据、云账号/OIDC新增权限和部署身份不交给云构建；产物可经核实过的既有文件交付能力返回，再由已有Mac SSH通道部署。文件交付能力本身也需核实，不能编造下载URL或忽略历史下载失败。
 - 模型映射、积分/提交开关、批准法务版本、可信代理和允许来源等运行配置继续由目标机既有 `/etc/zimage/environment` 及原受控配置注入；不为了构建更改它们。服务端Sentry运行配置也留在原处；纯构建无需Sentry上传token或上传source maps。
 - 每个release的字体目录/资源SHA由目标安装器绑定为 `/opt/zimage/current/.runtime-assets.env`，加载顺序须最后；保留现有凭据与出口环境文件。云构建不读取或复制 `/etc/zimage/environment`。

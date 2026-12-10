@@ -94,7 +94,7 @@ export interface CommerceEditorProps {
   textFee: ReactNode;
   fee: ReactNode;
   productContext: CreativeTextOptimizeRequest["productContext"];
-  chatModel: 'doubao' | 'minimax';
+  chatModel: 'gpt-6.1-sol';
   setChatModel: (value: string) => void;
   busy: boolean;
   recovering: boolean;
@@ -102,7 +102,6 @@ export interface CommerceEditorProps {
   error?: string;
   total: number;
   unavailableModel?: boolean;
-  resetModel?: () => void;
 }
 
 function Section({
@@ -840,7 +839,6 @@ export function CommerceEditor(p: CommerceEditorProps) {
           </fieldset>
         </div>
         <footer className={styles.actionBar}>
-          {p.unavailableModel && <p role="alert">历史图片模型已停止新生成，请主动更新为 Seedream 5.0 Pro 并保存新版本。<button type="button" disabled={p.busy || p.recovering} onClick={p.resetModel}>使用当前默认参数创建新版本</button></p>}
           {p.error && (
             <p role="alert" className={styles.error}>
               {p.error}

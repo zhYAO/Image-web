@@ -21,7 +21,7 @@ describe('commerce settlement refresh', () => {
     const brief = { name: '陶瓷杯', facts: '', sellingPoints: '', platform: 'taobao' as const,
       placement: '商品展示', productReferenceIds: [crypto.randomUUID()], styleReferenceIds: [] };
     const slots = buildCommerceSlots(brief, 'product-main', 1, {
-      provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1', resolution: '2K',
+      provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K',
     });
     const createdAt = new Date().toISOString();
     const batchId = crypto.randomUUID(), generationId = crypto.randomUUID();
@@ -30,7 +30,7 @@ describe('commerce settlement refresh', () => {
       archived: false, selections: [], runs: [{ id: crypto.randomUUID(), requestId: crypto.randomUUID(), revision: 1, createdAt,
         items: [{ slotId: slots[0]!.id, batchId, generationId, status: 'processing', compatibilityHash: 'hash', selectionVersion: 0 }] }] };
     let batch: GenerationBatch = { id: batchId, sessionId: session.id, source: 'direct', prompt: '商品主图',
-      provider: 'seedream', model: 'doubao-seedream-5.0-pro', config: { count: 1, aspectRatio: '1:1', resolution: '2K' },
+      provider: 'openai', model: 'gpt-image-2.6-flare', config: { count: 1, aspectRatio: '1:1', resolution: '1K' },
       createdAt, status: 'processing', assets: [{ id: generationId, status: 'processing' }] };
     const list = vi.spyOn(gateway.commerce, 'list').mockImplementation(async () => [task]);
     const timeline = vi.spyOn(gateway, 'getTimeline').mockImplementation(async (): Promise<TimelineItem[]> => [

@@ -4,7 +4,7 @@ import { generationQueueRpc, parseClaim, processClaim, type ClaimedGeneration, t
 
 const id = '11111111-1111-4111-8111-111111111111';
 const claim: ClaimedGeneration = { action: 'process', generationId: id, batchId: id, sessionId: id, userId: id,
-  claimToken: id, messageId: 1, readCount: 1, provider: 'gemini', model: 'model', prompt: 'product',
+  claimToken: id, messageId: 1, readCount: 1, provider: 'openai', model: 'gpt-image-2.6-flare', prompt: 'product',
   params: { aspectRatio: '1:1', resolution: '1K' }, references: [] };
 const result = { bytesBase64: 'aW1hZ2U=', mimeType: 'image/png', providerRequestId: 'request-1' } as const;
 

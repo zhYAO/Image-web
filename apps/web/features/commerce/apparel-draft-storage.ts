@@ -1,21 +1,9 @@
-import { apparelPlanSchema, type ApparelBrief } from "@zimage/domain";
+import type { ApparelBrief } from "@zimage/domain";
 import { z } from "zod";
 export const APPAREL_DRAFT_PREFIX = "zimage:apparel-draft:v1:";
 export interface ApparelDraft {
   brief: ApparelBrief;
-  crop: [number, number, number, number];
   roles: Record<string, string>;
-  removed: string[];
-  sessionRequest: string;
-  remoteSession?: string;
-  baseRevision?: number;
-  pending?: {
-    operation: "create" | "save";
-    requestId: string;
-    plan: z.infer<typeof apparelPlanSchema>;
-    expectedRevision?: number;
-  };
-  submit?: { requestId: string; revision: number };
 }
 const record = z.object({
   savedAt: z.number(),
@@ -37,21 +25,7 @@ const record = z.object({
       design: z.string(),
       fabric: z.string(),
     }),
-    crop: z.tuple([z.number(), z.number(), z.number(), z.number()]),
     roles: z.record(z.string(), z.string()),
-    removed: z.array(z.string()),
-    sessionRequest: z.uuid(),
-    remoteSession: z.string().optional(),
-    baseRevision: z.number().int().positive().optional(),
-    pending: z
-      .object({
-        operation: z.enum(["create", "save"]),
-        requestId: z.uuid(),
-        plan: apparelPlanSchema,
-        expectedRevision: z.number().optional(),
-      })
-      .optional(),
-    submit: z.object({ requestId: z.uuid(), revision: z.number() }).optional(),
   }),
 });
 export function loadApparelDraft(key: string): ApparelDraft | undefined {

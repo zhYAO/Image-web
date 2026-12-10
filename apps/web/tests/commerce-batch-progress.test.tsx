@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('reads twenty child counts with one progress request and no child GET or browser POST', async () => {
   const sessionId = crypto.randomUUID(), batchId = crypto.randomUUID();
-  const settings = { provider: 'gemini', model: 'gemini-3-pro-image', aspectRatio: '1:1' as const, resolution: '2K' as const };
+  const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
   const brief = { name: '测试商品', facts: '', sellingPoints: '', platform: 'taobao' as const,
     placement: '商品展示', productReferenceIds: [crypto.randomUUID()], styleReferenceIds: [] };
   const plan = { scene: 'product-set' as const, brief, templateId: 'soft-studio',
@@ -41,7 +41,7 @@ it('reads twenty child counts with one progress request and no child GET or brow
 
 it('clears a transient progress error after the next successful read', async () => {
   const sessionId = crypto.randomUUID(), batchId = crypto.randomUUID(), taskId = crypto.randomUUID();
-  const settings = { provider: 'gemini', model: 'gemini-3-pro-image', aspectRatio: '1:1' as const, resolution: '2K' as const };
+  const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
   const brief = { name: '测试商品', facts: '', sellingPoints: '', platform: 'taobao' as const,
     placement: '商品展示', productReferenceIds: [crypto.randomUUID()], styleReferenceIds: [] };
   const plan = { scene: 'product-set' as const, brief, templateId: 'soft-studio',

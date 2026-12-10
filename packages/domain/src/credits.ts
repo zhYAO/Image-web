@@ -56,32 +56,52 @@ export const creditLedgerSchema = z.object({
 });
 export type CreditLedger = z.infer<typeof creditLedgerSchema>;
 export const TRIAL_CREDIT_CATALOG: CreditCatalog = {
-  version: "2026-10-12.1",
+  version: "2026-12-10.1",
   enabled: true,
   prices: [
     {
       operation: "image",
-      provider: "seedream",
-      model: "doubao-seedream-5.0-pro",
-      resolution: "2K",
-      unitMinor: 30,
-      label: "Seedream 5.0 Pro",
+      provider: "openai",
+      model: "gpt-image-2.6-flare",
+      resolution: "1K",
+      unitMinor: 70,
+      label: "GPT Image 2.6 Flare",
+    },
+    {
+      operation: "image",
+      provider: "openai",
+      model: "gpt-image-2.6-sunburst",
+      resolution: "1K",
+      unitMinor: 70,
+      label: "GPT Image 2.6 Sunburst",
     },
     {
       operation: "chat",
-      provider: "doubao",
-      model: "doubao",
+      provider: "gpt-6.1-sol",
+      model: "gpt-6.1-sol",
       resolution: "",
-      unitMinor: 2,
-      label: "豆包",
+      unitMinor: 173,
+      label: "GPT-6.1 Sol",
+      rateVersion: "2026-12-10.1",
+      billingMode: "usage_capped",
+      tokenTariff: {
+        inputPerMillionNano: "14400000000",
+        cachedInputPerMillionNano: "720000000",
+        cacheWritePerMillionNano: "18000000000",
+        outputPerMillionNano: "72000000000",
+        serviceTier: "default",
+        cacheTtl: "30m",
+        maxInputTokens: 32000,
+        maxOutputTokens: 4000,
+      },
     },
     {
       operation: "optimize",
-      provider: "doubao",
-      model: "doubao",
+      provider: "gpt-6.1-sol",
+      model: "gpt-6.1-sol",
       resolution: "",
-      unitMinor: 5,
-      label: "豆包文字优化",
+      unitMinor: 11,
+      label: "GPT-6.1 Sol 文字优化",
     },
   ],
 };
@@ -124,10 +144,10 @@ export function imageCreditItem(input: {
 }): CreditItem {
   return {
     operation: "image",
-    provider: input.provider ?? "seedream",
+    provider: input.provider ?? "openai",
     model:
       input.model ??
-      "doubao-seedream-5.0-pro",
+      "gpt-image-2.6-flare",
     resolution: input.resolution,
     count: input.count,
   };

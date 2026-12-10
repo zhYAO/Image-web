@@ -3,29 +3,24 @@
 import Link from "next/link";
 
 import { PreviewImage, ImageGallery } from '@/features/controls/PreviewImage';
-import { CommerceSelect } from "@/features/commerce/CommerceSelect";
 
 import { publicAssetUrl } from "@/lib/public-assets";
 import {
-  APPAREL_LAYOUT_VERSION,
   apparelBriefSchema,
   type ApparelBrief,
-  type ApparelTask,
-  type ApparelGateway,
   type UploadReference,
 } from "@zimage/domain";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { HttpApparelGateway } from "@/gateways/http-apparel-gateway";
 
-import { Download, Upload, X } from "lucide-react";
+import { Upload, X } from "lucide-react";
 import {
   loadApparelDraft,
   saveApparelDraft,
   type ApparelDraft,
 } from "./apparel-draft-storage";
 import styles from "./apparel.module.css";
-import { ApparelResultImage } from "./ApparelResultImage";
 import { buildApparelModelPrompt } from "./apparel-model-prompt";
+
 const examplePages = [
   ...Array.from({ length: 5 }, (_, index) => ({
     file: `main-${index + 1}`,
@@ -56,54 +51,45 @@ const keyOf = (ref: UploadReference) =>
   ref.file
     ? `${ref.name}:${ref.size}:${ref.file.lastModified}`
     : (ref.id ?? ref.name);
+
 interface Props {
-  gateway?: ApparelGateway;
   sessionId: string;
   ownerKey: string;
-  task?: ApparelTask;
   references: UploadReference[];
   onReferenceAdd: (files: FileList) => void;
   onReferenceRemove: (index: number) => void;
   onPrepareModelPrompt?: (prompt: string, references: UploadReference[]) => boolean;
 }
+
 export function ApparelWorkspace({
-  gateway,
   sessionId,
   ownerKey,
-  task,
   references,
   onReferenceAdd,
   onReferenceRemove,
   onPrepareModelPrompt,
 }: Props) {
-  const storageKey = `${ownerKey}:${sessionId}:${task?.id ?? "new"}`;
-  const ownerScope = useRef({ active: false, epoch: 0, storageKey, gateway });
+  const storageKey = `${ownerKey}:${sessionId}:new`;
+  const ownerScope = useRef({ active: false, epoch: 0, storageKey });
   useLayoutEffect(() => {
-    ownerScope.current = { active: true, epoch: ownerScope.current.epoch + 1, storageKey, gateway };
+    ownerScope.current = { active: true, epoch: ownerScope.current.epoch + 1, storageKey };
     return () => { ownerScope.current.active = false; ownerScope.current.epoch++; };
-  }, [storageKey, gateway]);
+  }, [storageKey]);
   const captureOwner = useCallback(() => {
     const epoch = ownerScope.current.epoch;
-    return () => {
-      if (!ownerScope.current.active || ownerScope.current.epoch !== epoch || ownerScope.current.storageKey !== storageKey || ownerScope.current.gateway !== gateway) return false;
-      try { if (gateway instanceof HttpApparelGateway) gateway.assertOwnerCurrent(); } catch { return false; }
-      return true;
-    };
-  }, [storageKey, gateway]);
+    return () =>
+      ownerScope.current.active &&
+      ownerScope.current.epoch === epoch &&
+      ownerScope.current.storageKey === storageKey;
+  }, [storageKey]);
   const [draft, setDraft] = useState<ApparelDraft>(
     () =>
       loadApparelDraft(storageKey) ?? {
-        brief: task?.plan.brief ?? empty,
-        crop: task?.plan.fabricCrop ?? [0.24, 0.2, 0.76, 0.57],
+        brief: empty,
         roles: {},
-        removed: [],
-        sessionRequest: crypto.randomUUID(),
-        baseRevision: task?.revision,
       },
   );
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string>(),
-    [previewRun, setPreviewRun] = useState<string>();
+  const [error, setError] = useState<string>();
   useEffect(() => {
     if (!captureOwner()()) return;
     try {
@@ -112,50 +98,8 @@ export function ApparelWorkspace({
   }, [captureOwner, storageKey, draft]);
   const update = (patch: Partial<ApparelDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
-  const roleOf = (ref: UploadReference) => {
-    const explicit = draft.roles[keyOf(ref)];
-    if (explicit) return explicit;
-    if (!ref.id || draft.removed.includes(ref.id)) return "unused";
-    const main = task?.plan.sources.mains.indexOf(ref.id) ?? -1;
-    return main >= 0
-      ? `main-${main}`
-      : ref.id === task?.plan.sources.logo
-        ? "logo"
-        : task?.plan.sources.displays.some((item) => item.id === ref.id)
-          ? "display"
-          : "unused";
-  };
+  const roleOf = (ref: UploadReference) => draft.roles[keyOf(ref)] ?? "unused";
   const materials = [...references];
-  if (task) {
-    const saved = [
-      ...task.plan.sources.mains.map((id, i) => ({
-        id,
-        name: `主图 ${i + 1}.jpg`,
-        mimeType: "image/jpeg",
-        size: 0,
-        status: "ready" as const,
-      })),
-      ...task.plan.sources.displays.map((item) => ({
-        ...item,
-        mimeType: "image/jpeg",
-        size: 0,
-        status: "ready" as const,
-      })),
-      {
-        id: task.plan.sources.logo,
-        name: "Logo.png",
-        mimeType: "image/png",
-        size: 0,
-        status: "ready" as const,
-      },
-    ];
-    for (const ref of saved)
-      if (
-        !references.some((item) => item.id === ref.id) &&
-        !draft.removed.includes(ref.id)
-      )
-        materials.push(ref);
-  }
   const group = (role: string) =>
     materials.filter((ref) => roleOf(ref) === role);
   const add = (files: FileList | null, role: string) => {
@@ -216,26 +160,12 @@ export function ApparelWorkspace({
     if (index >= 0) onReferenceRemove(index);
     update({
       roles: { ...draft.roles, [keyOf(ref)]: "unused" },
-      removed: ref.id ? [...draft.removed, ref.id] : draft.removed,
     });
   };
   const patch = (
     field: keyof Omit<ApparelBrief, "measurements">,
     value: string,
   ) => update({ brief: { ...draft.brief, [field]: value } });
-  const act = async (work: (isCurrent: () => boolean) => Promise<void>) => {
-    const isCurrent = captureOwner();
-    if (busy || !isCurrent()) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await work(isCurrent);
-    } catch (error) {
-      if (isCurrent()) setError(error instanceof Error ? error.message : "操作失败，请重试。");
-    } finally {
-      if (isCurrent()) setBusy(false);
-    }
-  };
   const prepare = () => {
     if (!captureOwner()() || !onPrepareModelPrompt) return;
     setError(undefined);
@@ -247,25 +177,6 @@ export function ApparelWorkspace({
       setError(error instanceof Error && error.name !== "ZodError" ? error.message : "请填写必填商品资料，并检查字数限制。");
     }
   };
-  const run =
-    task?.runs.find((item) => item.id === (previewRun ?? task.selectedRunId)) ??
-    task?.runs.at(-1);
-  const download = () =>
-    act(async (isCurrent) => {
-      if (!gateway || !task || !run) return;
-      const blob = await gateway.download(task.id, {
-        requestId: crypto.randomUUID(),
-        revision: task.revision,
-        runId: run.id,
-      });
-      if (!isCurrent()) return;
-      const url = URL.createObjectURL(blob),
-        a = document.createElement("a");
-      a.href = url;
-      a.download = `${task.plan.brief.name}-v${run.revision}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    });
   const upload = (title: string, role: string) => (
     <div className={styles.upload} key={role}>
       <strong>{title}</strong>
@@ -283,7 +194,6 @@ export function ApparelWorkspace({
           <span>{ref.name}</span>
           <button
             type="button"
-            disabled={busy}
             aria-label={`移除 ${ref.name}`}
             onClick={() => remove(ref)}
           >
@@ -299,9 +209,7 @@ export function ApparelWorkspace({
           type="file"
           accept={role === "logo" ? "image/png" : "image/jpeg"}
           multiple={role === "display"}
-          disabled={
-            busy || (role !== "display" && group(role).some((ref) => ref.file))
-          }
+          disabled={role !== "display" && group(role).some((ref) => ref.file)}
           onChange={(event) => {
             add(event.target.files, role);
             event.target.value = "";
@@ -323,24 +231,6 @@ export function ApparelWorkspace({
     ["design", "Design", true],
     ["fabric", "Fabric", true],
   ];
-  const stale = Boolean(
-    task &&
-    draft.baseRevision !== undefined &&
-    draft.baseRevision !== task.revision,
-  );
-  const loadLatest = () => {
-    if (!task) return;
-    update({
-      brief: task.plan.brief,
-      crop: task.plan.fabricCrop,
-      roles: {},
-      removed: [],
-      pending: undefined,
-      submit: undefined,
-      baseRevision: task.revision,
-    });
-    setError(undefined);
-  };
   return (
     <div className={styles.page}>
       <nav className={styles.breadcrumb} aria-label="工具导航"><Link href="/create">工具目录</Link><span>/</span><h1>服装商品图片</h1></nav>
@@ -349,20 +239,11 @@ export function ApparelWorkspace({
         <div className={styles.formScroll}>
         <header>
           <h1>服装商品图片</h1>
-          <p>根据商品资料准备中文生图提示词，不使用额外字体。在生图工作台发送后才生图，按模型计费。</p>
+          <p>根据商品资料准备中文生图提示词。在生图工作台发送后才生图，按模型计费。</p>
         </header>
-        {stale && (
-          <p role="status">
-            已有方案 v{task!.revision}。当前草稿基于 v{draft.baseRevision}
-            ；加载最新方案将替换当前表单与素材选择。
-            <button type="button" disabled={busy} onClick={loadLatest}>
-              加载最新方案
-            </button>
-          </p>
-        )}
-        <fieldset disabled={busy}>
+        <fieldset>
           <legend>商品照片</legend>
-          <p>参考图可选，最多 4 张。历史任务中的照片需重新上传才会传入新提示词。</p>
+          <p>参考图可选，最多 4 张。</p>
           <div className={styles.mains}>
             {Array.from({ length: 5 }, (_, i) =>
               upload(`主图 ${i + 1}`, `main-${i}`),
@@ -371,7 +252,7 @@ export function ApparelWorkspace({
           {upload("展示照片（可选）", "display")}
           {upload("透明 PNG Logo", "logo")}
         </fieldset>
-        <fieldset disabled={busy}>
+        <fieldset>
           <legend>商品资料</legend>
           <div className={styles.fields}>
             {fields.map(([field, title, long]) => (
@@ -428,109 +309,38 @@ export function ApparelWorkspace({
           </p>
         )}
         <div className={styles.actions}>
-          <button type="button" className={styles.primary} disabled={busy || stale || !onPrepareModelPrompt} onClick={prepare}>
+          <button type="button" className={styles.primary} disabled={!onPrepareModelPrompt} onClick={prepare}>
             前往生图工作台
           </button>
         </div>
         </footer>
       </div>
-      <aside className={`${styles.preview} ${!task?.runs.length ? styles.previewWithExamples : ""}`}>
+      <aside className={`${styles.preview} ${styles.previewWithExamples}`}>
         <header>
-          <div><span className={styles.overline}>APPAREL STUDIO</span><h2>{task?.runs.length ? "历史整套效果" : "整套效果示例"}</h2></div>
-          {task && (
-            <span>
-              方案 v{task.revision} · 版式 {APPAREL_LAYOUT_VERSION}
-            </span>
-          )}
+          <div><span className={styles.overline}>APPAREL STUDIO</span><h2>整套效果示例</h2></div>
         </header>
-        {task?.runs.length ? (
-          <>
-            <label>
-              历史整套版本
-              <CommerceSelect
-                aria-label="历史整套版本"
-                value={run?.id ?? ""}
-                onChange={(value) => setPreviewRun(value)}
-              >
-                {[...task.runs].reverse().map((item) => (
-                  <option key={item.id} value={item.id}>
-                    v{item.revision} ·{" "}
-                    {item.status === "succeeded"
-                      ? `${item.assets.length} 张成品`
-                      : item.status === "failed"
-                        ? "失败，可重试"
-                        : "执行中"}
-                  </option>
-                ))}
-              </CommerceSelect>
-            </label>
-            {run?.error && <p role="alert">{run.error}</p>}
-            {run?.status === "processing" && (
-              <p role="status">正在排版；页面刷新后可继续同一请求。</p>
-            )}
-            <button
-              className={styles.download}
-              disabled={
-                busy ||
-                run?.status !== "succeeded" ||
-                run.assets.some((asset) => asset.expired)
-              }
-              onClick={download}
-            >
-              <Download size={16} />
-              下载原始 JPEG ZIP
-            </button>
-            <ImageGallery sources={run?.assets.filter(asset => !asset.expired && asset.url).map(asset => ({ src: asset.url!, alt: asset.name }))}>
-              <div className={styles.results}>
-                {run?.assets.map((asset) => (
-                  <figure key={`${ownerKey}:${task.id}:${run.id}:${asset.id}`}>
-                    {asset.expired ? (
-                      <p>结果已过期</p>
-                    ) : (
-                      asset.url && (
-                        <ApparelResultImage
-                          key={asset.url}
-                          url={asset.url}
-                          name={asset.name}
-                        />
-                      )
-                    )}
-                    <figcaption>
-                      {asset.name}
-                      <br />
-                      {asset.width} × {asset.height}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
-            </ImageGallery>
-          </>
-        ) : (
-          <section className={styles.examples} aria-label="服装排版效果示例">
-            <ImageGallery>
-              <div className={styles.results}>
-                {examplePages.map((example) => (
-                  <figure key={example.file}>
-                    <PreviewImage
-                      src={publicAssetUrl(`/commerce/apparel-v2/${example.file}.webp`)}
-                      alt={`原创 AI 服装示例 · ${example.title}`}
-                      loading="lazy"
-                      fullSource={publicAssetUrl(`/commerce/apparel-v2/${example.file}.jpg`)}
-                    />
-                    <figcaption>{example.title}<small>{example.width} × {example.height}</small></figcaption>
-                  </figure>
-                ))}
-              </div>
-            </ImageGallery>
-            <details className={styles.exampleNotes}>
-              <summary>示例与历史成品说明</summary>
-              <p>原创 AI 示例 · 虚构商品，仅展示历史固定排版。示例资料不会填入你的方案。</p>
-              <p>历史版式包含 5 张 750 × 1000 主图及 790 px 宽的详情模块。点击示例可查看原始 JPEG。</p>
-              <p>当前流程根据商品资料准备中文提示词，前往生图工作台后可编辑，发送后按所选模型生图和计费。</p>
-              <p>历史固定排版成品原定保留 90 天，实际有效期以任务记录为准。未过期的成品仍可下载。</p>
-            </details>
-          </section>
-        )}
+        <section className={styles.examples} aria-label="服装排版效果示例">
+          <ImageGallery>
+            <div className={styles.results}>
+              {examplePages.map((example) => (
+                <figure key={example.file}>
+                  <PreviewImage
+                    src={publicAssetUrl(`/commerce/apparel-v2/${example.file}.webp`)}
+                    alt={`原创 AI 服装示例 · ${example.title}`}
+                    loading="lazy"
+                    fullSource={publicAssetUrl(`/commerce/apparel-v2/${example.file}.jpg`)}
+                  />
+                  <figcaption>{example.title}<small>{example.width} × {example.height}</small></figcaption>
+                </figure>
+              ))}
+            </div>
+          </ImageGallery>
+          <details className={styles.exampleNotes}>
+            <summary>示例说明</summary>
+            <p>原创 AI 示例 · 虚构商品，仅作视觉效果参考。示例资料不会填入你的方案。</p>
+            <p>当前流程根据商品资料准备中文提示词，前往生图工作台后可编辑，发送后按所选模型生图和计费。</p>
+          </details>
+        </section>
       </aside>
     </section></div>
   );

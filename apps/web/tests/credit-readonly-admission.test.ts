@@ -191,7 +191,7 @@ describe("credit quote POST admission and Origin checks", () => {
   const request = (origin?: string) => new Request("https://app.test/api/credits/quote", {
     method: "POST",
     headers: { "content-type": "application/json", [probeHeader]: "catalog-v1", ...(origin ? { origin } : {}) },
-    body: JSON.stringify({ items: [{ operation: "chat", provider: "doubao", model: "doubao", count: 1 }] }),
+    body: JSON.stringify({ items: [{ operation: "chat", provider: "gpt-6.1-sol", model: "gpt-6.1-sol", count: 1 }] }),
   });
 
   it("still blocks a quote during maintenance before SDK work", async () => {
@@ -222,7 +222,7 @@ describe("credit quote POST admission and Origin checks", () => {
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("credit_dispatch", {
       p_user_id: userId,
       p_action: "quote",
-      p_input: { items: [{ operation: "chat", provider: "doubao", model: "doubao", resolution: "", count: 1 }] },
+      p_input: { items: [{ operation: "chat", provider: "gpt-6.1-sol", model: "gpt-6.1-sol", resolution: "", count: 1 }] },
     });
   });
 });

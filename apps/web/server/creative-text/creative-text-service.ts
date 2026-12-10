@@ -119,7 +119,7 @@ export async function optimizeCreativeText(
   value: CreativeTextOptimizeRequest,
   stream: (prompt: string) => AsyncIterable<string> = (message) => {
     const provider = resolveChatProvider(value.chatModel);
-    return streamOpenAiCompatibleChat({ ...provider, message, reasoningSplit: false, });
+    return streamOpenAiCompatibleChat({ ...provider, message });
   },
 ) {
   const input = creativeTextOptimizeRequestSchema.parse(value);
@@ -150,14 +150,14 @@ export async function optimizeCreativeText(
   const parsed = creativeTextOptimizeResponseSchema.pick({ text: true }).parse(JSON.parse(output));
   const text = validateOptimizedText(input, parsed.text);
   const changeType = creativeTextChange(input.text, text);
-  console.info('[creative-text]', JSON.stringify({ field: input.field, model: input.chatModel ?? 'doubao',
+  console.info('[creative-text]', JSON.stringify({ field: input.field, model: input.chatModel ?? 'gpt-6.1-sol',
     durationMs: Date.now() - startedAt, inputLength: input.text.length, outputLength: text.length,
     changeType, hasProductContext: Boolean(input.productContext) }));
   return { text, mock: false, changeType };
   } catch (error) {
     const known = ['optimized_response_too_long', 'optimized_text_too_long', 'product_facts_changed', 'product_identifiers_changed', 'product_quantities_changed'];
     const result = error instanceof SyntaxError ? 'invalid_json' : error instanceof Error && known.includes(error.message) ? error.message : 'provider_or_response_error';
-    console.info('[creative-text]', JSON.stringify({ field: input.field, model: input.chatModel ?? 'doubao', durationMs: Date.now() - startedAt, inputLength: input.text.length, result, hasProductContext: Boolean(input.productContext) }));
+    console.info('[creative-text]', JSON.stringify({ field: input.field, model: input.chatModel ?? 'gpt-6.1-sol', durationMs: Date.now() - startedAt, inputLength: input.text.length, result, hasProductContext: Boolean(input.productContext) }));
     throw error;
   }
 }

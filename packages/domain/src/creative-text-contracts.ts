@@ -61,7 +61,7 @@ export const creativeTextOptimizeRequestSchema = z
     requestId: z.uuid().optional(),
     billing: creditConfirmationSchema.optional(),
     field: creativeTextFieldSchema,
-    chatModel: z.enum(["doubao", "minimax"]).optional(),
+    chatModel: z.enum(["gpt-6.1-sol"]).optional(),
     text: z.string().trim().min(1).max(6000),
     context: z.string().max(2000).optional(),
     expectedModules: expectedModulesSchema.optional(),

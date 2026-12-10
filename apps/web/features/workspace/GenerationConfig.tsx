@@ -62,9 +62,7 @@ export function normalizeGenerationSelection(
     : (model.aspectRatios[0] ?? '1:1');
   const resolution = model.resolutions.includes(selection.resolution)
     ? selection.resolution
-    : model.resolutions.includes('2K')
-      ? '2K'
-      : (model.resolutions[0] ?? '1K');
+    : (model.resolutions[0] ?? '1K');
   return {
     aspectRatio,
     count: Math.max(1, Math.min(selection.count, model.maxImages, 4)),

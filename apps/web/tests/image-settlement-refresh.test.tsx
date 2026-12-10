@@ -15,7 +15,7 @@ describe('image settlement wallet refresh', () => {
     const createdAt = new Date(Date.now() - (expired ? 3_600_001 : 0)).toISOString();
     const generationId = crypto.randomUUID();
     let batch: GenerationBatch = { id: crypto.randomUUID(), sessionId: session.id, source: 'direct', prompt: '陶瓷杯商品图',
-      provider: 'seedream', model: 'doubao-seedream-5.0-pro', config: { count: 1, aspectRatio: '1:1', resolution: '2K' },
+      provider: 'openai', model: 'gpt-image-2.6-flare', config: { count: 1, aspectRatio: '1:1', resolution: '1K' },
       createdAt, status: 'processing', assets: [{ id: generationId, status: 'processing' }] };
     const initial = batch;
     vi.spyOn(gateway.commerce, 'list').mockResolvedValue([]);

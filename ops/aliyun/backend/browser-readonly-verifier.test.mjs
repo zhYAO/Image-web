@@ -11,7 +11,7 @@ const FAILURE = 'Read-only verification failed; no receipt generated.';
 const request = (changes = {}) => ({ schemaVersion: 1, operationId: 'operation-1', backendRelease: RELEASE,
   pid: 101, nonce: 'b'.repeat(64), createdAt: 1000, expiresAt: 1120, ...changes });
 const config = { operationId: 'operation-1', allowedReleases: [RELEASE, 'c'.repeat(40)] };
-const catalog = () => ({ version: 'fixture-token-v1', enabled: false, prices: [{ operation: 'chat', provider: 'doubao', model: 'doubao',
+const catalog = () => ({ version: 'fixture-token-v1', enabled: false, prices: [{ operation: 'chat', provider: 'gpt-6.1-sol', model: 'gpt-6.1-sol',
   resolution: '', unitMinor: 1, label: 'Chat', rateVersion: 'fixture-token-v1', billingMode: 'usage_capped', tokenTariff: {
     inputPerMillionNano: '600000000', cachedInputPerMillionNano: '600000000', outputPerMillionNano: '3600000000',
     maxInputTokens: 1024, maxOutputTokens: 512 } }] });

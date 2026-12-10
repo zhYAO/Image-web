@@ -1,6 +1,5 @@
 import { ImageGallery } from '@/features/controls/PreviewImage';
 import { CommerceSelect } from "./CommerceSelect";
-import { useApparelTasks } from './use-apparel-tasks';
 import { hasApparelDraft } from './apparel-draft-storage';
 import {
   parseCommerceEdit,
@@ -158,10 +157,6 @@ export function CommerceWorkspace({
       ),
       pollTarget,
     );
-  const apparelPollTarget = pollTarget === false ? false : requestedForPolling
-    ? tasks.some(task => task.id === requestedForPolling) ? false : requestedForPolling
-    : tasks.length ? false : 'latest';
-  const apparel = useApparelTasks(gateway?.apparel, isLocalCommerceDraft(sessionId) ? undefined : sessionId, apparelPollTarget);
   const acceptAndRefresh = useCallback((task: CommerceTask) => {
     accept(task);
     void Promise.resolve(onTaskChanged?.(task.sessionId)).catch(() => undefined);
@@ -402,7 +397,7 @@ export function CommerceWorkspace({
     (item) => item.type !== "generation" || !underlying.has(item.batch.id),
   );
   const hasCommerce = Boolean(
-    tasks.length || apparel.tasks.length || requestedBatchId ||
+    tasks.length || requestedBatchId ||
     drafts.some((draft) => draft.sessionId === sessionId) ||
     (launch && launch.sessionId === sessionId && consumedLaunch !== launch.sessionId),
   );
@@ -425,14 +420,13 @@ export function CommerceWorkspace({
   const requestedTask = requestedTaskId ?? (routeDriven ? undefined : selectedBySession[sessionId ?? ""]);
   const selectedTask =
     tasks.find((task) => task.id === requestedTask) ?? (requestedTaskId && requestedTaskId !== "draft" ? undefined : tasks.at(-1));
-  const selectedApparel = apparel.tasks.find(task => task.id === requestedTask) ?? (!requestedTask && !tasks.length ? apparel.tasks.at(-1) : undefined);
   const showDraft = Boolean(
     !requestedBatchId && currentDraft &&
     (!requestedTask ||
       requestedTask === "draft" ||
-      !tasks.some((task) => task.id === requestedTask) && !selectedApparel),
+      !tasks.some((task) => task.id === requestedTask)),
   );
-  const activeScene = requestedBatchId ? undefined : showDraft ? currentDraft?.scene : selectedApparel ? 'apparel-catalog' : selectedTask?.scene;
+  const activeScene = requestedBatchId ? undefined : showDraft ? currentDraft?.scene : selectedTask?.scene;
   useEffect(() => { onModeChange?.(sessionId, hasCommerce, activeScene); }, [sessionId, hasCommerce, activeScene, onModeChange]);
   const panelKey = showDraft ? currentDraft!.id : (selectedTask?.id ?? "");
   const panel =
@@ -467,16 +461,13 @@ export function CommerceWorkspace({
     </div>
   );
   if (activeScene === 'apparel-catalog' && sessionId) return <section className={styles.commerceRoot}>
-    <header className={styles.workbenchHeader}><Link href="/create"><ArrowLeft size={15}/>创作方式</Link><span>服装商品图片</span><button className={styles.refreshTask} type="button" onClick={() => void apparel.refresh()}>手动刷新任务</button>
-      {apparel.tasks.length > 0 && <label className={styles.taskHistory}>当前会话<CommerceSelect aria-label="当前会话任务" value={showDraft?'draft':selectedApparel?.id??''} onChange={value=>chooseTask(value)}>{currentDraft&&<option value="draft">新方案 · 尚未保存</option>}{[...apparel.tasks].reverse().map(task=><option key={task.id} value={task.id}>{task.plan.brief.name} · v{task.revision}</option>)}{[...tasks].reverse().map(task=><option key={task.id} value={task.id}>{task.brief.name} · v{task.revision}</option>)}</CommerceSelect></label>}
-    </header>
-    {apparel.error&&<p role="alert">{apparel.error}<button onClick={()=>void apparel.refresh()}>重试任务载入</button></p>}
-    {apparel.loading ? <p role="status">正在载入服装任务…</p> : <Suspense fallback={<p role="status">正在载入服装任务…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:${showDraft?'new':selectedApparel?.id??'new'}`} ownerKey={ownerKey} sessionId={sessionId} task={showDraft?undefined:selectedApparel} gateway={gateway?.apparel} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>}
+    <header className={styles.workbenchHeader}><Link href="/create"><ArrowLeft size={15}/>创作方式</Link><span>服装商品图片</span></header>
+    <Suspense fallback={<p role="status">正在载入服装商品图片…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:new`} ownerKey={ownerKey} sessionId={sessionId} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>
   </section>;
   return (
     <section className={hasCommerce ? styles.commerceRoot : undefined}>
       {gateway && sessionId && !isLocalCommerceDraft(sessionId) && requestedTaskId && requestedTaskId !== "draft"
-        && !selectedTask && !selectedApparel && !coordinatedLoading && !apparel.loading && !error && !apparel.error
+        && !selectedTask && !coordinatedLoading && !error
         && <p role="alert">任务不存在或不属于此会话，请选择其他任务。</p>}
       {error && (
         <p className={styles.notice} role="alert">
@@ -513,7 +504,6 @@ export function CommerceWorkspace({
                 {currentDraft && (
                   <option value="draft">新方案 · 尚未保存</option>
                 )}
-                {apparel.tasks.map(task => <option key={task.id} value={task.id}>{task.plan.brief.name} · v{task.revision}</option>)}
                 {[...tasks].reverse().map((task) => (
                   <option value={task.id} key={task.id}>
                     {task.brief.name} · v{task.revision}

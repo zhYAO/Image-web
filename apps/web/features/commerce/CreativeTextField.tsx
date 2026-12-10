@@ -17,7 +17,7 @@ export interface CreativeTextFieldProps {
   field: CreativeTextFieldName;
   context?: string;
   productContext?: CreativeTextOptimizeRequest['productContext'];
-  chatModel?: 'doubao' | 'minimax';
+  chatModel?: 'gpt-6.1-sol';
   maxLength?: number;
   multiline?: boolean;
   label?: string;
@@ -60,7 +60,7 @@ function CreativeTextFieldEditor({
   const lastRequest = useRef<
     { key: string; input: CreativeTextOptimizeRequest } | undefined
   >(undefined);
-  const optimizationModel = chatModel ?? ('doubao');
+  const optimizationModel = chatModel ?? ('gpt-6.1-sol');
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const current = useRef(value);

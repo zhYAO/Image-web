@@ -10,25 +10,25 @@ function Harness({ initial = '旧文案', field = 'title' }: { initial?: string;
   const [value, setValue] = useState(initial);
   return <CreativeTextField field={field} label="标题" value={value} onChange={setValue} />;
 }
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); useWorkspaceStore.setState({ selectedChatModel: 'doubao' }); });
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); useWorkspaceStore.setState({ selectedChatModel: 'gpt-6.1-sol' }); });
 describe('current-field AI editing', () => {
-  it.each(['product-set', 'clone', 'product-main'] as const)('uses Doubao for %s field optimization without changing the homepage model', async scene => {
-    useWorkspaceStore.setState({ selectedChatModel: 'minimax' });
+  it.each(['product-set', 'clone', 'product-main'] as const)('uses GPT-6.1 Sol for %s field optimization without changing the homepage model', async scene => {
+    useWorkspaceStore.setState({ selectedChatModel: 'gpt-6.1-sol' });
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: '已优化陶瓷杯', mock: false })));
     vi.stubGlobal('fetch', fetcher);
     render(<CommerceWizard scene={scene} sessionId={crypto.randomUUID()} references={[{ id: crypto.randomUUID(), name: 'product.png', mimeType: 'image/png', size: 1, status: 'ready' }]}
-      promotedStyleIds={scene === 'clone' ? [] : undefined} capabilities={IMAGE_PROVIDER_CAPABILITIES} settings={{ provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1', resolution: '2K' }}
+      promotedStyleIds={scene === 'clone' ? [] : undefined} capabilities={IMAGE_PROVIDER_CAPABILITIES} settings={{ provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K' }}
       onReferenceAdd={vi.fn()} onReferenceRemove={vi.fn()} onReferenceUploaded={vi.fn()} onSaved={vi.fn()} onClose={vi.fn()} />);
     if (scene === 'product-main') fireEvent.click(screen.getByRole('button', { name: '自定义' }));
     const field = screen.getByLabelText(scene === 'clone' ? '统一复刻要求（选填）' : scene === 'product-main' ? '场景描述' : '商品描述');
     fireEvent.change(field, { target: { value: '陶瓷杯' } });
     fireEvent.click(within(field.parentElement!).getByRole('button', { name: 'AI 优化当前内容' }));
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetcher.mock.calls[0]![1].body).chatModel).toBe('doubao');
-    expect(useWorkspaceStore.getState().selectedChatModel).toBe('minimax');
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body).chatModel).toBe('gpt-6.1-sol');
+    expect(useWorkspaceStore.getState().selectedChatModel).toBe('gpt-6.1-sol');
   });
-  it('uses the workspace chat model without creating a conversation message', async () => {
-    useWorkspaceStore.setState({ selectedChatModel: 'minimax' });
+  it('uses GPT-6.1 Sol without creating a conversation message', async () => {
+    useWorkspaceStore.setState({ selectedChatModel: 'gpt-6.1-sol' });
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: '优化文案', mock: false })));
     vi.stubGlobal('fetch', fetcher);
     render(<Harness />);
@@ -37,7 +37,7 @@ describe('current-field AI editing', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, options] = fetcher.mock.calls[0]!;
     expect(url).toBe('/api/creative-text/optimize');
-    expect(JSON.parse(options.body)).toMatchObject({ chatModel: 'doubao', field: 'title', text: '旧文案' });
+    expect(JSON.parse(options.body)).toMatchObject({ chatModel: 'gpt-6.1-sol', field: 'title', text: '旧文案' });
   });
   it.each([
     ['旧文案', '原文已保留', false],

@@ -6,10 +6,10 @@ import { readReferenceBytes, referencePng, stubReferenceBitmap } from './referen
 beforeEach(() => stubReferenceBitmap());
 afterEach(() => vi.unstubAllGlobals());
 const settings = {
-  provider: "seedream",
-  model: "seedream-5.0-flash",
+  provider: "openai",
+  model: "gpt-image-2.6-flare",
   aspectRatio: "1:1" as const,
-  resolution: "2K" as const,
+  resolution: "1K" as const,
 };
 const brief = {
   name: "杯子",
@@ -34,7 +34,7 @@ const task = {
   selections: [],
 };
 describe("HTTP commerce contract", () => {
-  it.each(['commerce', 'apparel'] as const)('uploads readable PNG bytes via %s through the strict server validator without altering bytes', async entry => {
+  it('uploads readable PNG bytes via commerce through the strict server validator without altering bytes', async () => {
     const file = new File([referencePng], '微信图片_20260831201450_3011_4.jpg', { type: 'image/jpeg' });
     const id = crypto.randomUUID();
     let uploaded: File | undefined;
@@ -49,8 +49,7 @@ describe("HTTP commerce contract", () => {
       }
     });
     const gateway = new HttpWorkspaceGateway({ fetcher });
-    const uploader = entry === 'apparel' ? gateway.commerce.apparel : gateway.commerce;
-    await expect(uploader.upload(task.sessionId, { file, name: file.name, mimeType: file.type, size: file.size, status: 'ready' })).resolves.toBe(id);
+    await expect(gateway.commerce.upload(task.sessionId, { file, name: file.name, mimeType: file.type, size: file.size, status: 'ready' })).resolves.toBe(id);
     expect(uploaded!.name).toBe('微信图片_20260831201450_3011_4.png');
     expect(uploaded!.type).toBe('image/png');
     expect(await readReferenceBytes(uploaded!)).toEqual(referencePng);

@@ -73,13 +73,13 @@ function schemas(): Record<string, Schema> {
     CreditQuoteRequest: z.union([z.strictObject({ items: z.array(domain.creditItemSchema).min(1).max(8) }), z.strictObject({ action: z.enum(['image', 'recreate', 'commerce']), input: z.record(z.string(), z.unknown()) })]),
     OptimizeRequest: domain.creativeTextOptimizeRequestSchema, OptimizeResult: domain.creativeTextOptimizeResponseSchema,
     PackageRequest:domain.packageRequestSchema,PackageOrder:domain.packageOrderViewSchema,PackageQuote:domain.packageQuoteResponseSchema,PackageAvailability:z.object({enabled:z.boolean()}),PackageOrders:z.object({orders:z.array(z.object({id:z.uuid()})).max(100)}),
-    CommerceTask: domain.commerceTaskSchema, ApparelTask: domain.apparelTaskSchema,
-    CommerceCreate: domain.commerceCreateSchema, ApparelCreate: domain.apparelCreateSchema,
-    CommerceSave: domain.commerceSaveSchema, ApparelSave: domain.apparelSaveSchema,
-    CommerceSubmit: domain.commerceSubmitSchema, ApparelSubmit: domain.apparelSubmitSchema,
-    CommerceSelect: domain.commerceSelectSchema, ApparelSelect: domain.apparelSelectSchema,
-    CommerceExport: domain.commerceExportSchema, ApparelExport: domain.apparelExportSchema,
-    CommerceExportResult: domain.commerceExportResultSchema, ApparelExportResult: domain.apparelExportResultSchema,
+    CommerceTask: domain.commerceTaskSchema,
+    CommerceCreate: domain.commerceCreateSchema,
+    CommerceSave: domain.commerceSaveSchema,
+    CommerceSubmit: domain.commerceSubmitSchema,
+    CommerceSelect: domain.commerceSelectSchema,
+    CommerceExport: domain.commerceExportSchema,
+    CommerceExportResult: domain.commerceExportResultSchema,
     CommerceArchive: domain.commerceArchiveSchema, CommerceCancel: domain.commerceCancelSchema,
     CommercePromote: domain.commercePromoteSchema, CommercePromoteResult: domain.commercePromoteResultSchema,
     CreativeBatch: domain.creativeBatchSchema,
@@ -91,8 +91,7 @@ function schemas(): Record<string, Schema> {
     Gone: z.object({ code: z.literal('gone'), message: z.string() }), VerifiedSession: z.object({ id: z.uuid() }),
     SignedReference: z.object({ url: z.string(), expiresAt: z.iso.datetime() }), UploadCount: z.object({ count: z.number().int().min(0), limit: z.literal(64) }),
   };
-  // Input projection represents apparel's pre-transform shape too. Runtime
-  // refinements/normalization, ownership and engine dispatch remain authoritative.
+  // Runtime refinements/normalization and ownership remain authoritative.
   const result: Record<string, Schema> = Object.fromEntries(Object.entries(contracts).map(([name, schema]) => {
     const { $schema: dialect, ...shape } = z.toJSONSchema(schema, { io: 'input' });
     void dialect;
@@ -177,30 +176,27 @@ export function buildOpenApiDocument() {
     '/api/creative-batches/{id}/download': { post: operation('downloadCreativeBatch', 'Owner history ZIP validates current tasks/assets and includes a report for partial/empty results. Does not restart generation.', { cache: 'private, no-store', content: binary('application/zip'), errors: writeErrors }) },
     '/api/internal/creative-batch-worker': { post: retired('runRetiredCreativeBatchWorker') },
     '/api/creative-tasks': {
-      get: operation('listCreativeTasks', 'List owned tasks by sessionId; engine=apparel-catalog chooses the existing apparel handler.', { cache: 'no-store', parameters: [query('sessionId', { type: 'string', format: 'uuid' }, true)], content: json({ anyOf: [array('CommerceTask'), array('ApparelTask')] }), errors: readErrors }),
-      post: operation('createCreativeTask', 'Save a commerce/apparel plan; engine selected by query or plan.engine. Returns 200, not generation admission.', { cache: 'no-store', body: union('CommerceCreate', 'ApparelCreate'), content: json(union('CommerceTask', 'ApparelTask')), errors: writeErrors }),
+      get: operation('listCreativeTasks', 'List owned commerce tasks by sessionId.', { cache: 'no-store', parameters: [query('sessionId', { type: 'string', format: 'uuid' }, true)], content: json(array('CommerceTask')), errors: readErrors }),
+      post: operation('createCreativeTask', 'Save a commerce plan. Returns 200, not generation admission.', { cache: 'no-store', body: ref('CommerceCreate'), content: json(ref('CommerceTask')), errors: writeErrors }),
     },
     '/api/creative-tasks/{id}': {
-      get: operation('getCreativeTask', 'Read owned commerce/apparel task with existing engine dispatch.', { cache: 'no-store', content: json(union('CommerceTask', 'ApparelTask')), errors: readErrors }),
-      patch: operation('saveCreativeTask', 'Save owned plan with revision checks.', { cache: 'no-store', body: union('CommerceSave', 'ApparelSave'), content: json(union('CommerceTask', 'ApparelTask')), errors: writeErrors }),
+      get: operation('getCreativeTask', 'Read owned commerce task.', { cache: 'no-store', content: json(ref('CommerceTask')), errors: readErrors }),
+      patch: operation('saveCreativeTask', 'Save owned plan with revision checks.', { cache: 'no-store', body: ref('CommerceSave'), content: json(ref('CommerceTask')), errors: writeErrors }),
     },
-    '/api/creative-tasks/{id}/select': { post: operation('selectCreativeTaskAsset', 'Select existing generation/run with revision checks.', { cache: 'no-store', body: union('CommerceSelect', 'ApparelSelect'), content: json(union('CommerceTask', 'ApparelTask')), errors: writeErrors }) },
-    '/api/creative-tasks/{id}/export': { post: operation('exportCreativeTask', 'Validate owner selection and return export metadata, not bytes.', { cache: 'no-store', body: union('CommerceExport', 'ApparelExport'), content: json(union('CommerceExportResult', 'ApparelExportResult')), errors: writeErrors }) },
-    '/api/creative-tasks/{id}/archive': { post: operation('archiveCreativeTask', 'Archive commerce task; apparel engine rejects this operation with 400.', { cache: 'no-store', body: ref('CommerceArchive'), content: json(ref('CommerceTask')), errors: writeErrors }) },
-    '/api/creative-tasks/{id}/cancel': { post: operation('cancelCreativeTask', 'Cancel supported commerce work without assuming unknown outcomes refundable. Apparel rejects this operation with 400.', { cache: 'no-store', body: ref('CommerceCancel'), content: json(ref('CommerceTask')), errors: writeErrors }) },
+    '/api/creative-tasks/{id}/select': { post: operation('selectCreativeTaskAsset', 'Select existing generation with revision checks.', { cache: 'no-store', body: ref('CommerceSelect'), content: json(ref('CommerceTask')), errors: writeErrors }) },
+    '/api/creative-tasks/{id}/export': { post: operation('exportCreativeTask', 'Validate owner selection and return export metadata, not bytes.', { cache: 'no-store', body: ref('CommerceExport'), content: json(ref('CommerceExportResult')), errors: writeErrors }) },
+    '/api/creative-tasks/{id}/archive': { post: operation('archiveCreativeTask', 'Archive commerce task.', { cache: 'no-store', body: ref('CommerceArchive'), content: json(ref('CommerceTask')), errors: writeErrors }) },
+    '/api/creative-tasks/{id}/cancel': { post: operation('cancelCreativeTask', 'Cancel supported commerce work without assuming unknown outcomes refundable.', { cache: 'no-store', body: ref('CommerceCancel'), content: json(ref('CommerceTask')), errors: writeErrors }) },
     '/api/creative-tasks/{id}/promote': { post: operation('promoteCreativeTaskReference', 'Promote an owned result into a reference with durable intent/compensation checks.', { body: ref('CommercePromote'), content: json(ref('CommercePromoteResult')), errors: writeErrors }) },
-    '/api/creative-tasks/{id}/assets/{assetId}': { get: operation('readApparelTaskAsset', 'Owner-checked apparel JPEG bytes with nosniff.', { cache: 'private, no-store', content: binary('image/jpeg'), errors: [400, 401, 404, 410, 500, 503] }) },
-    '/api/creative-tasks/{id}/download': { post: operation('downloadCreativeTask', 'Owner single/zip/long JPG/PNG or apparel ZIP. safeExport ec03-white-8 requires one current selection, single PNG, valid revision and eligible detail template; apparel rejects safeExport. Live selection checks remain authoritative.', { cache: 'private, no-store', body: union('CommerceDownload', 'ApparelExport'), content: binary('application/zip', 'image/jpeg', 'image/png'), errors: writeErrors }) },
+    '/api/creative-tasks/{id}/download': { post: operation('downloadCreativeTask', 'Owner single/zip/long JPG/PNG. safeExport ec03-white-8 requires one current selection, single PNG, valid revision and eligible detail template. Live selection checks remain authoritative.', { cache: 'private, no-store', body: ref('CommerceDownload'), content: binary('application/zip', 'image/jpeg', 'image/png'), errors: writeErrors }) },
   };
-  const submit = operation('submitCreativeTask', `Submit saved task with stable body requestId and revision. Commerce admission returns 202; apparel rendering returns 200. Existing submission gates remain authoritative. ${billing}`, { cache: 'no-store', success: '202', body: union('CommerceSubmit', 'ApparelSubmit'), content: json(ref('CommerceTask')), errors: paidErrors });
-  submit.responses['200'] = { description: 'Apparel rendering result', content: json(ref('ApparelTask')), headers: { 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } } };
+  const submit = operation('submitCreativeTask', `Submit saved task with stable body requestId and revision. Commerce admission returns 202. Existing submission gates remain authoritative. ${billing}`, { cache: 'no-store', success: '202', body: ref('CommerceSubmit'), content: json(ref('CommerceTask')), errors: paidErrors });
   paths['/api/creative-tasks/{id}/submit'] = { post: submit };
   for (const [path, methods] of Object.entries(paths)) for (const method of Object.values(methods)) {
     for (const match of path.matchAll(/\{([^}]+)\}/g)) {
       const name = match[1];
       if (name) method.parameters.push({ in: 'path', name, required: true, schema: method.deprecated ? { type: 'string' } : { type: 'string', format: 'uuid' }, description: 'Validated by the route/domain helper; API ownership checks remain mandatory.' });
     }
-    if (path.startsWith('/api/creative-tasks') && !path.includes('/assets/') && !path.endsWith('/promote')) method.parameters.push(query('engine', { type: 'string', enum: ['apparel-catalog'] }));
   }
   for (const [path, id, body, content, errors] of [
     ['login', 'loginAccount', 'Credentials', json({ type: 'object', required: ['authenticated'], properties: { authenticated: { const: true } } }), [400, 401, 403, 429, 500, 503]],

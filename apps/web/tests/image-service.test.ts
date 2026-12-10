@@ -28,7 +28,7 @@ describe('image submission service', () => {
     });
     const service = createImageService({ submit } as GenerationSubmissionStore);
     const request = {
-      params: { aspectRatio: '16:9' as const, count: 2, resolution: '2K' as const },
+      params: { aspectRatio: '16:9' as const, count: 2, resolution: '1K' as const },
       prompt: '  极简商品图  ',
       sessionId,
       skillId: 'white-background',
@@ -39,10 +39,10 @@ describe('image submission service', () => {
 
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit.mock.calls[0]?.[0]).toMatchObject({
-      config: { aspectRatio: '16:9', count: 2, resolution: '2K', registryVersion: '2026-11-05.1' },
-      model: 'doubao-seedream-5.0-pro',
+      config: { aspectRatio: '16:9', count: 2, resolution: '1K', registryVersion: '2026-12-10.1' },
+      model: 'gpt-image-2.6-flare',
       prompt: '极简商品图',
-      provider: 'seedream',
+      provider: 'openai',
       skillVersion: '2.0.0',
       source: 'direct',
       userId,
@@ -55,10 +55,10 @@ describe('image submission service', () => {
     const service = createImageService({ submit } as GenerationSubmissionStore);
 
     await expect(service.prepare(userId, {
-      model: 'seedream-5.0-flash',
+      model: 'legacy-image-model',
       params: { aspectRatio: '1:1', count: 1, resolution: '1K' },
       prompt: 'invalid pair',
-      provider: 'gemini',
+      provider: 'legacy-provider',
     }, crypto.randomUUID(), crypto.randomUUID())).rejects.toMatchObject({
       code: 'bad_request',
       status: 400,

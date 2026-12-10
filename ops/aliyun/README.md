@@ -91,9 +91,9 @@ GitHub `production` 环境只允许 `main`：公开构建变量为 `NEXT_PUBLIC_
 
 测量按 standalone、static、public 的覆盖结果计数；static/public 的目标目录互不重叠，覆盖顺序与 packer 等价。`regularFiles` 为唯一普通输入文件数，包含另列的 maps/NFT 和排除源图；`runtimeRegularFiles` 和 `completeRuntimeBytes` 只计实际运行普通文件。链接不跟随，目标 UTF-8 字节另列。压缩包、目录开销、诊断归档和外置字体须另外报告，不能把应用包数字当完整系统净减。
 
-## 独立服装字体（2026-10-28）
+## 独立资源说明（历史 Sharp/Noto 字体已移除）
 
-字体不再随源码或应用包发布；开发、测试和生产的准备步骤、成对环境变量、许可和完整资源核算见 [FONTS.md](./FONTS.md)。旧 standalone 含字体时必须重新构建，打包器会明确拒绝。旧四层协议仅保留历史兼容；当前外置字体使用三层资源协议。此改动未发布。全包及三层发布/回滚已共用切换前字体预检，专用非敏感配置与 systemd 模板准备见 FONTS.md；Linux 实际权限和服务验证仍待完成。
+历史 Sharp 服装排版与配套 Noto 字体工具已退役移除。当前生产采用 `model-only-jsquash` 无字体静态资源构建，详见 [production/README.md](production/README.md)。
 
 The application packer validates every candidate symlink before creating any archive: links must be relative, resolve successfully, and remain inside the candidate even through link chains. It then loads Sharp from the candidate's apps/web in a clean child process with external CommonJS dependency resolution blocked, and verifies JPEG, WebP, and AVIF encode/decode round trips for the packaging host. Missing native packages or package aliases fail with a rebuild diagnostic; the packer does not copy native dependencies from another platform. Package on the deployment platform (CI uses Linux); this host check does not replace the server's native font and platform activation guards.
 

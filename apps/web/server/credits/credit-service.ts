@@ -1,5 +1,4 @@
 import {
-  IMAGE_MODEL_UPGRADE_MESSAGE,
   creditCatalogSchema,
   creditLedgerSchema,
   creditQuoteSchema,
@@ -24,8 +23,8 @@ export function creditFailure(
   error: { message?: string; code?: string } | null,
 ): ApiRouteError {
   const message = error?.message ?? "";
-  if (/seedream_upgrade_required|image_model_upgrade_required|image_model_unavailable/.test(message))
-    return new ApiRouteError({ code: 'bad_request', status: 400, message: IMAGE_MODEL_UPGRADE_MESSAGE, retryable: false });
+  if (/image_model_upgrade_required|image_model_unavailable/.test(message))
+    return new ApiRouteError({ code: 'bad_request', status: 400, message: '当前图片模型不受支持或已停用，请选择可用图片模型后重试。', retryable: false });
   if (message.includes("insufficient_credits"))
     return new ApiRouteError({
       code: "insufficient_credits",

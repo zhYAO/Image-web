@@ -16,8 +16,8 @@ it('does not sign a hidden result and signs it only when its result enters the v
   vi.stubGlobal('IntersectionObserver', Observer);
   const brief = { name: '杯子', facts: '', sellingPoints: '', platform: 'taobao' as const,
     placement: '商品展示', productReferenceIds: [crypto.randomUUID()], styleReferenceIds: [] };
-  const slots = buildCommerceSlots(brief, 'product-set', 1, { provider: 'gemini',
-    model: 'gemini-3-pro-image', aspectRatio: '1:1', resolution: '2K' });
+  const slots = buildCommerceSlots(brief, 'product-set', 1, { provider: 'openai',
+    model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K' });
   const generationId = crypto.randomUUID();
   const task: CommerceTask = { id: crypto.randomUUID(), sessionId: crypto.randomUUID(),
     scene: 'product-set', brief, templateId: 'soft-studio', slots, revision: 1,
@@ -55,8 +55,8 @@ it('signs only the reference belonging to a visible clone result', async () => {
   const referenceIds = [crypto.randomUUID(), crypto.randomUUID()];
   const brief = { name: '杯子', facts: '', sellingPoints: '', platform: 'taobao' as const,
     placement: '商品展示', productReferenceIds: [], styleReferenceIds: referenceIds };
-  const slots = buildCommerceSlots(brief, 'clone', 2, { provider: 'gemini',
-    model: 'gemini-3-pro-image', aspectRatio: '1:1', resolution: '2K' });
+  const slots = buildCommerceSlots(brief, 'clone', 2, { provider: 'openai',
+    model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K' });
   const generations = [crypto.randomUUID(), crypto.randomUUID()];
   const task: CommerceTask = { id: crypto.randomUUID(), sessionId: crypto.randomUUID(),
     scene: 'clone', brief, templateId: 'soft-studio', slots, revision: 1,

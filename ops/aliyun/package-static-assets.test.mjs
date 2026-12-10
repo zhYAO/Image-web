@@ -8,8 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const script = fileURLToPath(new URL('./package-static-assets.mjs', import.meta.url));
-const externalFonts = process.env.ZIMAGE_SHARED_FONT_DIR;
-if (!externalFonts) throw new Error('Configure ZIMAGE_SHARED_FONT_DIR before tests');
 const policy = JSON.parse(await readFile(new URL('./release-public-policy.json', import.meta.url), 'utf8'));
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQcGhIAwACqwFHN6327AAAAABJRU5ErkJggg==', 'base64');
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -27,12 +25,10 @@ async function fixture(t) {
   await put('apps/web/public/commerce/manifest.json', '{"origin":"fixture, no licensing claim"}\n');
   await put('apps/web/public/licenses/NOTICE.txt', 'original public notice');
   for (const file of policy.excludedSourceFiles) await put(`apps/web/public/${file}`, 'original excluded source');
-  for (const file of ['NotoSansCJKsc-Regular.otf', 'NotoSansCJKsc-Bold.otf', 'LICENSE.txt', 'README.md'])
-    await put(`apps/web/server/apparel/fonts/${file}`, await readFile(path.join(externalFonts, file)));
   const output = path.join(root, 'output');
   const run = (args = [], restrictiveUmask = false) => spawnSync(process.execPath, [
     ...(restrictiveUmask ? ['--input-type=module', '--eval', 'import { pathToFileURL } from "node:url"; process.umask(0o077); await import(pathToFileURL(process.argv[1]).href);'] : []),
-    script, '--project', project, '--output', output, '--font-source', path.join(project, 'apps/web/server/apparel/fonts'), ...args,
+    script, '--project', project, '--output', output, ...args,
   ], { encoding: 'utf8' });
   return { root, project, output, put, run };
 }
@@ -46,7 +42,7 @@ async function assertPublishedModes(directory) {
   }
 }
 
-test('packages original bytes under the actual manifest SHA and records image, font and provenance data', async t => {
+test('packages original bytes under the actual manifest SHA and records image and provenance data', async t => {
   const f = await fixture(t), result = f.run([], true);
   assert.equal(result.status, 0, result.stderr);
   const summary = JSON.parse(result.stdout);
@@ -57,31 +53,26 @@ test('packages original bytes under the actual manifest SHA and records image, f
   const manifest = JSON.parse(manifestBytes);
   assert.equal(manifest.schema, 1);
   assert.equal(manifest.productionReady, false);
-  assert.equal(manifest.files.length, 8);
+  assert.equal(manifest.files.length, 4);
   assert.ok(!Object.hasOwn(manifest, 'manifestSha256'));
   assert.deepEqual(manifest.files.map(file => file.path), manifest.files.map(file => file.path).sort());
-  let publicBytes = 0, fontBytes = 0;
+  let publicBytes = 0;
   for (const entry of manifest.files) {
     const bytes = await readFile(path.join(version, entry.path));
     assert.equal(entry.bytes, bytes.length);
     assert.equal(entry.sha256, digest(bytes));
-    const source = entry.kind === 'font' ? `apps/web/server/apparel/${entry.path}` : `apps/web/public/${entry.path}`;
-    assert.deepEqual(bytes, await readFile(path.join(f.project, source)));
-    assert.ok(['public', 'font'].includes(entry.kind));
-    if (entry.kind === 'public') publicBytes += bytes.length; else fontBytes += bytes.length;
+    assert.deepEqual(bytes, await readFile(path.join(f.project, `apps/web/public/${entry.path}`)));
+    assert.equal(entry.kind, 'public');
+    publicBytes += bytes.length;
   }
   const image = manifest.files.find(file => file.path === 'commerce/example.png');
   assert.deepEqual([image.width, image.height, image.hasAlpha, image.orientation, image.blurDataURL], [1, 1, true, null, null]);
   assert.equal(image.mime, 'image/png');
   assert.deepEqual(image.provenance, ['commerce/manifest.json']);
-  const font = manifest.files.find(file => file.path.endsWith('Regular.otf'));
-  assert.equal(font.mime, 'font/otf');
-  assert.equal(font.license, 'fonts/LICENSE.txt');
-  assert.deepEqual(font.provenance, ['fonts/README.md']);
   assert.equal(summary.rawPublicBytes, publicBytes);
-  assert.equal(summary.rawFontBytes, fontBytes);
+  assert.equal(summary.rawFontBytes, 0);
   assert.equal(summary.rawManifestBytes, manifestBytes.length);
-  assert.equal(summary.rawTotalBytes, publicBytes + fontBytes + manifestBytes.length);
+  assert.equal(summary.rawTotalBytes, publicBytes + manifestBytes.length);
   for (const file of policy.excludedSourceFiles) {
     await missing(path.join(version, file));
     assert.equal(await readFile(path.join(f.project, 'apps/web/public', file), 'utf8'), 'original excluded source');
@@ -126,7 +117,7 @@ test('refuses existing output directories, including an empty directory and an e
 test('rejects overlap with project in either direction before writing output', async t => {
   const f = await fixture(t);
   for (const output of [path.join(f.project, 'assets'), path.join(f.project, 'apps/web/public/assets'), f.root]) {
-    const result = spawnSync(process.execPath, [script, '--project', f.project, '--font-source', path.join(f.project, 'apps/web/server/apparel/fonts'), '--output', output], { encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [script, '--project', f.project, '--output', output], { encoding: 'utf8' });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /overlap/i);
   }
@@ -153,7 +144,7 @@ test('rejects symlink files, directories, excluded source files and project alia
   }
   for (const { f, type, link } of cases) {
     if (type === 'project') {
-      const result = spawnSync(process.execPath, [script, '--project', link, '--font-source', externalFonts, '--output', f.output], { encoding: 'utf8' });
+      const result = spawnSync(process.execPath, [script, '--project', link, '--output', f.output], { encoding: 'utf8' });
       assert.notEqual(result.status, 0);
       assert.match(result.stderr, /symlink/i);
     } else {
@@ -176,12 +167,11 @@ test('rejects unsafe or unknown resource paths and removes temporary output on f
   }
 });
 
-test('fails atomically for corrupt images, missing license or unexpected font files', async t => {
-  for (const invalid of ['image', 'license', 'extra-font']) {
+test('fails atomically for corrupt images or unexpected font files in public', async t => {
+  for (const invalid of ['image', 'font']) {
     const f = await fixture(t);
     if (invalid === 'image') await f.put('apps/web/public/commerce/corrupt.png', 'bad png');
-    if (invalid === 'license') await rm(path.join(f.project, 'apps/web/server/apparel/fonts/LICENSE.txt'));
-    if (invalid === 'extra-font') await f.put('apps/web/server/apparel/fonts/unexpected.otf', 'extra');
+    if (invalid === 'font') await f.put('apps/web/public/commerce/unexpected.otf', 'extra');
     const result = f.run();
     assert.notEqual(result.status, 0, invalid);
     await missing(f.output);
@@ -234,33 +224,11 @@ test('Nginx example limits immutable assets to hash paths, exact origins and pub
   assert.ok(!/Access-Control-Allow-Origin\s+["']?\*/.test(config));
 });
 
-test('requires an explicit font source instead of silently using repository fonts', async t => {
+test('rejects legacy font CLI flags', async t => {
   const f = await fixture(t);
-  const result = spawnSync(process.execPath, [script, '--project', f.project, '--output', f.output], {encoding:'utf8'});
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /font-source/);
-  await missing(f.output);
-});
-test('rejects altered original font or license bytes', async t => {
-  for (const name of ['NotoSansCJKsc-Regular.otf', 'LICENSE.txt', 'README.md']) {
-    const f = await fixture(t);
-    await f.put('apps/web/server/apparel/fonts/' + name, 'changed');
-    const result = f.run();
+  for (const args of [['--font-source', f.root], ['--fonts-only', 'true']]) {
+    const result = f.run(args);
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /SHA-256/);
     await missing(f.output);
   }
-});
-
-test('prepares fonts-only resources without changing full-resource manifest semantics', async t => {
-  const f = await fixture(t);
-  await rm(path.join(f.project,'apps/web/public'),{recursive:true});
-  const result=f.run(['--fonts-only','true']);
-  assert.equal(result.status,0,result.stderr);
-  const summary=JSON.parse(result.stdout);
-  assert.equal(summary.rawPublicBytes,0);
-  assert.equal(summary.rawFontBytes,33444552);
-  const manifest=JSON.parse(await readFile(path.join(summary.versionDirectory,'asset-manifest.json')));
-  assert.equal(manifest.files.length,4);
-  assert.ok(manifest.files.every(e=>e.path.startsWith('fonts/')));
 });

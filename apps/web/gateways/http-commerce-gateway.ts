@@ -1,5 +1,4 @@
 import { assetUrlBatcher } from './asset-url-batcher';
-import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
 import {
   commerceTaskSchema,
@@ -28,10 +27,7 @@ export class HttpCommerceGateway implements CommerceGateway {
   private readonly referenceCache = new Map<string, { url: string; validUntil: number }>();
   private readonly referenceRequests = new Map<string, Promise<{ url?: string; expired: boolean }>>();
   private assetEpoch = 0;
-  readonly apparel: HttpApparelGateway;
-  constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = fetch, readonly assertOwnerCurrent: () => void = () => undefined) {
-    this.apparel = new HttpApparelGateway(json, (sessionId, reference) => this.upload(sessionId, reference), fetcher, assertOwnerCurrent);
-  }
+  constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = fetch, readonly assertOwnerCurrent: () => void = () => undefined) {}
   async downloadFile(taskId: string, input: unknown) {
     this.assertOwnerCurrent();
     const response = await this.fetcher(`/api/creative-tasks/${taskId}/download`, {

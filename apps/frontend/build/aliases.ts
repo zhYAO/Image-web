@@ -12,7 +12,6 @@ export function frontendAliases() {
     { find: /^(?:.*\/)?AuthStatusProvider(?:\.tsx)?$/, replacement: path('../src/platform/auth-status.tsx') },
     { find: /^(?:.*\/)?use-auth-captcha(?:\.tsx)?$/, replacement: path('../src/platform/auth-captcha.tsx') },
     { find: /^(?:.*\/)?load-workspace(?:\.ts)?$/, replacement: path('../src/platform/load-workspace.ts') },
-    { find: /^(?:.*\/)?apparel-display-config(?:\.ts)?$/, replacement: path('../src/platform/apparel-display-config.ts') },
     { find: '@/features/brand/IntentLink', replacement: path('../src/platform/intent-link.tsx') },
     { find: /^(?:.*\/)?LandingAuth(?:\.tsx)?$/, replacement: path('../src/platform/landing-auth.tsx') },
     { find: '@/lib/public-assets', replacement: path('../src/platform/public-assets.ts') },

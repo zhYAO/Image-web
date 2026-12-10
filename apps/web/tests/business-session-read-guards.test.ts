@@ -30,7 +30,7 @@ const createdAt = '2026-10-08T00:00:00Z';
 function fixture(options: { status?: string; owner?: string; verified?: boolean; failSessionRead?: boolean } = {}) {
   const brief = { name: '历史商品', facts: '', sellingPoints: '', platform: 'taobao' as const,
     placement: '商品展示', productReferenceIds: [referenceId], styleReferenceIds: [] };
-  const settings = { provider: 'gemini', model: 'gemini-3-pro-image', aspectRatio: '1:1' as const, resolution: '2K' as const };
+  const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
   const batch = { id: batchId, user_id: userId, session_id: sessionId, request_id: crypto.randomUUID(),
     request_hash: 'history', workflow: 'product-set', global_params: {}, created_at: createdAt,
     updated_at: createdAt, lease_token: null, next_attempt_at: null,
@@ -41,7 +41,7 @@ function fixture(options: { status?: string; owner?: string; verified?: boolean;
     sessions: [{ id: sessionId, user_id: options.owner ?? userId, status: options.status ?? 'active' }],
     creative_batches: [batch],
     generation_batches: [{ id: batchId, user_id: userId, session_id: sessionId, created_at: createdAt,
-      config: { aspectRatio: '1:1', count: 1, resolution: '2K' }, provider: 'gemini', model: settings.model,
+      config: { aspectRatio: '1:1', count: 1, resolution: '1K' }, provider: 'openai', model: settings.model,
       prompt: '历史图片', source: 'direct', status: 'succeeded', assets: [{ id: generationId,
         status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01T00:00:00Z', error_code: null }] }],
     generations: [{ id: generationId, batch_id: batchId, status: 'succeeded', asset_status: 'active',

@@ -4,15 +4,16 @@
   "evidence": "source-diff-review-and-targeted-tests-not-real-service-acceptance",
   "retiredRoutes": [
     "/api/creative-tasks/mock-apparel-render",
-    "/api/creative-tasks/mock-apparel-render/download"
+    "/api/creative-tasks/mock-apparel-render/download",
+    "/api/creative-tasks/[id]/assets/[assetId]"
   ],
   "routes": [
     {
       "path": "/api/chat",
       "source": "apps/web/app/api/chat/route.ts",
       "beforeSha256": "25d68df36cce9849a4189d803b23391609747f1b9083d04365f95d5020ee3dcb",
-      "afterSha256": "7fd2ceb5b7ab7d546260c8c6992589a73d0db4b2b8409987a52a0fd98f3c2231",
-      "reason": "2026-11-05 user-approved MiniMax retirement and OpenAI chat additions; preserve historical recovery and existing DTO methods, new providers disabled pending safe configuration. OpenAI relay requires a funded chat request; unsupported unfunded and optimization paths fail before new work. Doubao transport also requires a durable funded request; unpriced preview fails closed before session or quota mutation. Route duration allows a healthy metered stream to finish within the bounded relay budget."
+      "afterSha256": "dfae09e11670cebc87a5b7636d53dba7c0427be0cd14f52e94b73d42f109cae4",
+      "reason": "2026-12-10 user-approved OpenAI-only refactor (gpt-6.1-sol) rebased on latest main: removed MiniMax/Doubao/gpt-6-astra chat branches while preserving verified identity, origin checks, SSE contract, bounded stream duration, and billed Edge relay guard."
     },
     {
       "path": "/api/uploads",
@@ -29,25 +30,11 @@
       "reason": "eec1f9b retired fixed-layout apparel rendering. POST retains the trusted-origin and local-mock guards, then returns 410 without reading multipart data. The separate download route is unchanged."
     },
     {
-      "path": "/api/creative-text/optimize",
-      "source": "apps/web/app/api/creative-text/optimize/route.ts",
-      "beforeSha256": "d980214308fa1b2418062f3c3cb603427f2a6ecaed1ed03c9870a40c6f2ea4ec",
-      "afterSha256": "6ac3b5a3c3231a42378a905bc540dc4ed3e468a69674ce9edbabbb38decbebfd",
-      "reason": "2026-11-05 user-approved MiniMax retirement: prevent new retired provider calls while preserving historical recovery and existing method contracts. OpenAI relay requires a funded chat request; unsupported unfunded and optimization paths fail before new work. Doubao transport also requires a durable funded request; unpriced preview fails closed before session or quota mutation."
-    },
-    {
-      "path": "/api/health/providers",
-      "source": "apps/web/app/api/health/providers/route.ts",
-      "beforeSha256": "8008ff38d2ade0e0cf382f073102988694665d77dd907b605212c651c1b43fda",
-      "afterSha256": "18515f3c6928ea3bdfaf8bf54b16a72f1f91a42adb0ffdf64595f16df5880d37",
-      "reason": "2026-11-05 user-approved MiniMax retirement: prevent new retired provider calls while preserving historical recovery and existing method contracts."
-    },
-    {
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "8fc6545d7934854030e103cbb513619f69be44316a02bc4ac6b86a79f8b2a81d",
-      "reason": "Read authorized export metadata in batches and stream private Storage objects within the existing byte and expiry limits."
+      "afterSha256": "4fab709e2f59a1605fee037e3b729aeec2c354ba8e05c5abfa04899c34cf6443",
+      "reason": "2026-12-10 user-approved removal of historical Sharp apparel-catalog download branch rebased on latest main: preserves batched metadata reads, streaming ZIP export, and commerce single/zip/long/ec03-white-8 safe PNG exports with identical auth, origin, and ownership checks."
     },
     {
       "path": "/api/creative-batches/[id]/download",
@@ -55,6 +42,20 @@
       "beforeSha256": "06ac26905c34f9b1b58564144249e660450d947150132762df7f80455e05f60f",
       "afterSha256": "4057d6e4d063d1f1856d6943384162f8fc0aa9c1149b2645f4b0543de8517b3e",
       "reason": "Read authorized export metadata in batches and stream private Storage objects within the existing byte and expiry limits."
+    },
+    {
+      "path": "/api/creative-text/optimize",
+      "source": "apps/web/app/api/creative-text/optimize/route.ts",
+      "beforeSha256": "d980214308fa1b2418062f3c3cb603427f2a6ecaed1ed03c9870a40c6f2ea4ec",
+      "afterSha256": "097c1bcd30175ec45d824e7f7135986017596f0cb8e4522ccfe5cd8f5296bb6e",
+      "reason": "2026-12-10 user-approved OpenAI-only refactor (gpt-6.1-sol): removed Doubao/MiniMax/gpt-6-astra branches and reasoningSplit option while preserving verified identity, origin checks, and billed Edge relay."
+    },
+    {
+      "path": "/api/health/providers",
+      "source": "apps/web/app/api/health/providers/route.ts",
+      "beforeSha256": "8008ff38d2ade0e0cf382f073102988694665d77dd907b605212c651c1b43fda",
+      "afterSha256": "8008ff38d2ade0e0cf382f073102988694665d77dd907b605212c651c1b43fda",
+      "reason": "2026-12-10 user-approved OpenAI-only refactor: removed redundant MiniMax filter after provider registry migration to OpenAI-only."
     }
   ]
 }

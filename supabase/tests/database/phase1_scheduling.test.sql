@@ -35,7 +35,7 @@ begin
 end;
 $$;
 update private.runtime_flags set enabled = false where flag = 'generation_enabled';
-update private.provider_runtime_config set enabled = false where provider in ('gemini', 'seedream');
+update private.provider_runtime_config set enabled = false where provider = 'openai';
 
 select throws_ok(
   'select private.schedule_generation_worker()',
@@ -64,7 +64,7 @@ select is(
 
 update private.provider_runtime_config
 set enabled = true, evidence = 'phase1b scheduling transaction probe'
-where provider = 'gemini';
+where provider = 'openai';
 delete from vault.secrets
 where name in ('zimage_project_url', 'zimage_secret_key', 'zimage_service_role_key', 'zimage_worker_cron_secret');
 select throws_ok(

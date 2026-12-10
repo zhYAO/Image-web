@@ -12,35 +12,35 @@ describe("credit accounting boundaries", () => {
   it("settles partial image failure once and conserves the gift", () => {
     const state = initialMockCredits();
     const item = imageCreditItem({
-      provider: "seedream",
-      model: "doubao-seedream-5.0-pro",
-      resolution: "2K",
+      provider: "openai",
+      model: "gpt-image-2.6-flare",
+      resolution: "1K",
       count: 1,
     });
     reserveMockCredits(state, "first", "first", item);
     reserveMockCredits(state, "second", "second", item);
     reserveMockCredits(state, "first", "first", item);
     expect(state.wallet).toEqual({
-      availableMinor: 940,
-      frozenMinor: 60,
+      availableMinor: 860,
+      frozenMinor: 140,
       spentMinor: 0,
     });
     settleMockCredits(state, "first", true);
     settleMockCredits(state, "second", false);
     settleMockCredits(state, "second", false);
     expect(state.wallet).toEqual({
-      availableMinor: 970,
+      availableMinor: 930,
       frozenMinor: 0,
-      spentMinor: 30,
+      spentMinor: 70,
     });
     expect(state.ledger.filter((l) => l.kind === "release")).toHaveLength(1);
   });
   it("rejects altered idempotency content and prices", () => {
     const s = initialMockCredits();
     const item = imageCreditItem({
-      provider: "seedream",
-      model: "doubao-seedream-5.0-pro",
-      resolution: "2K",
+      provider: "openai",
+      model: "gpt-image-2.6-flare",
+      resolution: "1K",
       count: 1,
     });
     reserveMockCredits(s, "r", "a", item);
@@ -108,10 +108,10 @@ describe("credit accounting boundaries", () => {
                 instruction: "",
                 exactText: "标题",
                 referenceIds: [],
-                provider: "seedream",
-                model: "doubao-seedream-5.0-pro",
+                provider: "openai",
+                model: "gpt-image-2.6-flare",
                 aspectRatio: "3:4",
-                resolution: "2K",
+                resolution: "1K",
               },
             ],
           },
@@ -159,8 +159,8 @@ describe("mock billing transactions", () => {
         requestId: crypto.randomUUID(),
         sessionId: session.id,
         message: "hello",
-        chatModel: "doubao",
-        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 2 },
+        chatModel: "gpt-6.1-sol",
+        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 173 },
       })
       [Symbol.asyncIterator]();
     const first = stream.next();
@@ -169,9 +169,9 @@ describe("mock billing transactions", () => {
     await first;
     while (!(await stream.next()).done) {}
     expect(await gateway.getCreditWallet()).toEqual({
-      availableMinor: 998,
+      availableMinor: 827,
       frozenMinor: 0,
-      spentMinor: 2,
+      spentMinor: 173,
     });
   });
   it("never charges a chat against a missing session", async () => {
@@ -187,7 +187,7 @@ describe("mock billing transactions", () => {
         requestId: crypto.randomUUID(),
         sessionId: crypto.randomUUID(),
         message: "hello",
-        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 2 },
+        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 173 },
       })
       [Symbol.asyncIterator]();
     await expect(stream.next()).rejects.toThrow();

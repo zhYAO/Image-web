@@ -43,7 +43,7 @@ describe('readable reference selection', () => {
   it('lets product-set selection reach content preparation without a MIME prerequisite', async () => {
     const add = vi.fn();
     render(<CommerceWizard sessionId={crypto.randomUUID()} scene="product-set" references={[]} capabilities={IMAGE_PROVIDER_CAPABILITIES}
-      settings={{ provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1', resolution: '2K' }}
+      settings={{ provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K' }}
       onReferenceAdd={add} onReferenceRemove={() => undefined} onReferenceUploaded={() => undefined}
       onSaved={() => undefined} onClose={() => undefined} />);
     const file = new File([referencePng], 'product.data');

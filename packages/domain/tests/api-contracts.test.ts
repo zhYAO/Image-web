@@ -65,9 +65,9 @@ describe('Phase 1 public API contracts', () => {
     })).toMatchObject({ limit: 30, used: 0 });
     expect(providerHealthSchema.parse({
       checkedAt: '2026-08-24T09:04:57.514905+00:00',
-      provider: 'doubao',
+      provider: 'gpt-6.1-sol',
       status: 'unavailable',
-    })).toMatchObject({ provider: 'doubao', status: 'unavailable' });
+    })).toMatchObject({ provider: 'gpt-6.1-sol', status: 'unavailable' });
   });
 
   it('restores generation cards with immutable provider and parameter snapshots', () => {
@@ -78,9 +78,9 @@ describe('Phase 1 public API contracts', () => {
         config: { aspectRatio: '1:1', count: 1, resolution: '1K' },
         createdAt: '2026-08-24T00:00:00.000Z',
         id: crypto.randomUUID(),
-        model: 'gemini-3-pro-image',
+        model: 'gpt-image-2.6-flare',
         prompt: '商品图',
-        provider: 'gemini',
+        provider: 'openai',
         sessionId,
         source: 'direct',
         status: 'pending',

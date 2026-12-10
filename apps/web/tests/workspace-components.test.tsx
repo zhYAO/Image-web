@@ -60,8 +60,8 @@ describe('workspace presentation components', () => {
         onResolutionChange={vi.fn()}
         onSubmit={onSubmit}
         references={[]}
-        resolution="2K"
-        selectedChatModel="doubao"
+        resolution="1K"
+        selectedChatModel="gpt-6.1-sol"
       />,
     );
 
@@ -100,8 +100,8 @@ describe('workspace presentation components', () => {
       onResolutionChange: vi.fn(),
       onSubmit: vi.fn(),
       references: [],
-      resolution: '2K' as const,
-      selectedChatModel: 'doubao',
+      resolution: '1K' as const,
+      selectedChatModel: 'gpt-6.1-sol',
     };
     const { rerender } = render(<UnifiedComposer {...sharedProps} imageCreationEnabled={false} />);
 
@@ -169,20 +169,17 @@ describe('workspace presentation components', () => {
     render(
       <ChatModelPopover
         health={[
-          { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'doubao', status: 'healthy' },
-          { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'gpt-6-astra', status: 'degraded' },
+          { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'gpt-6.1-sol', status: 'healthy' },
         ]}
         onOpenChange={onOpenChange}
         onSelect={onSelect}
         open
-        selectedModel="doubao"
+        selectedModel="gpt-6.1-sol"
       />,
     );
     expect(screen.getByRole('listbox', { name: '聊天模型' })).toHaveTextContent('服务正常');
-    expect(screen.getByRole('option', { name: /GPT-6 Astra/ })).toHaveTextContent('服务降级');
-    expect(screen.getByRole('option', { name: /GPT-6.1 Sol/ })).toHaveTextContent('状态暂不可用');
-    fireEvent.click(screen.getByRole('option', { name: /豆包/ }));
-    expect(screen.queryByRole('option', {name:/MiniMax/})).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /GPT-6\.1 Sol/ })).toHaveTextContent('服务正常');
+    fireEvent.click(screen.getByRole('option', { name: /GPT-6\.1 Sol/ }));
     expect(onSelect).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -236,70 +233,70 @@ describe('workspace presentation components', () => {
     expect(screen.getByRole('button', { name: '生成参数 1:1 2K' })).toHaveFocus();
   });
 
-  it('normalizes Plan parameters without replacing a retired model selection', () => {
+  it('normalizes model parameters without replacing an unknown model selection', () => {
     const capabilities: ProviderCapability[] = [
       {
         models: [
-          { aspectRatios: ['3:4', '1:1'], id: 'doubao-seedream-5.0-pro', label: 'Seedream 5.0 Pro', maxImages: 4, resolutions: ['2K'] },
+          { aspectRatios: ['3:4', '1:1'], id: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare', maxImages: 4, resolutions: ['1K'] },
         ],
-        provider: 'seedream',
+        provider: 'openai',
       },
     ];
 
     expect(normalizeGenerationSelection(capabilities, {
-      aspectRatio: '16:9', count: 8, model: 'doubao-seedream-5.0-pro', provider: 'seedream', resolution: '1K',
-    })).toEqual({ aspectRatio: '3:4', count: 4, model: 'doubao-seedream-5.0-pro', provider: 'seedream', resolution: '2K' });
+      aspectRatio: '16:9', count: 8, model: 'gpt-image-2.6-flare', provider: 'openai', resolution: '2K',
+    })).toEqual({ aspectRatio: '3:4', count: 4, model: 'gpt-image-2.6-flare', provider: 'openai', resolution: '1K' });
     expect(normalizeGenerationSelection(capabilities, {
-      aspectRatio: '16:9', count: 2, model: 'seedream-5.0-flash', provider: 'seedream', resolution: '1K',
-    })).toEqual({ aspectRatio: '16:9', count: 2, model: 'seedream-5.0-flash', provider: 'seedream', resolution: '1K' });
+      aspectRatio: '16:9', count: 2, model: 'unknown-image-model', provider: 'openai', resolution: '1K',
+    })).toEqual({ aspectRatio: '16:9', count: 2, model: 'unknown-image-model', provider: 'openai', resolution: '1K' });
   });
 
   it('keeps image settings collapsed behind one summary and edits all advanced values in one panel', () => {
     const onOpenChange = vi.fn();
     const capabilities: ProviderCapability[] = [{
-      models: [{ aspectRatios: ['1:1', '16:9'], id: 'doubao-seedream-5.0-pro', label: 'Seedream 5.0 Pro', maxImages: 4, resolutions: ['2K'] }],
-      provider: 'seedream',
+      models: [{ aspectRatios: ['1:1', '16:9'], id: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare', maxImages: 4, resolutions: ['1K'] }],
+      provider: 'openai',
     }];
     const props = {
       aspectRatio: '1:1' as const,
       capabilities,
       count: 2,
-      health: [{ checkedAt: '2026', provider: 'seedream', status: 'healthy' as const }],
+      health: [{ checkedAt: '2026', provider: 'openai', status: 'healthy' as const }],
       onAspectRatioChange: vi.fn(),
       onCountChange: vi.fn(),
       onModelSelect: vi.fn(),
       onOpenChange,
       onResolutionChange: vi.fn(),
-      resolution: '2K' as const,
+      resolution: '1K' as const,
       selectedModel: capabilities[0]!.models[0],
-      selectedProvider: 'seedream',
+      selectedProvider: 'openai',
     };
     const { rerender } = render(<ImageSettingsPopover {...props} open={false} />);
 
     expect(screen.queryByRole('dialog', { name: '图片生成设置' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '图片设置 seedream Seedream 5.0 Pro 1:1 2K 2张' }));
+    fireEvent.click(screen.getByRole('button', { name: '图片设置 openai GPT Image 2.6 Flare 1:1 1K 2张' }));
     expect(onOpenChange).toHaveBeenCalledWith(true);
 
     rerender(<ImageSettingsPopover {...props} open />);
     const panel = screen.getByRole('dialog', { name: '图片生成设置' });
-    expect(panel).toContainElement(screen.getByRole('button', { name: 'seedream · Seedream 5.0 Pro' }));
+    expect(panel).toContainElement(screen.getByRole('button', { name: 'openai · GPT Image 2.6 Flare' }));
     expect(panel).toContainElement(screen.getByRole('button', { name: '比例 16:9' }));
-    expect(panel).toContainElement(screen.getByRole('button', { name: '分辨率 2K' }));
-    expect(screen.queryByRole('button', { name: '分辨率 1K' })).not.toBeInTheDocument();
+    expect(panel).toContainElement(screen.getByRole('button', { name: '分辨率 1K' }));
+    expect(screen.queryByRole('button', { name: '分辨率 2K' })).not.toBeInTheDocument();
     expect(panel).toContainElement(screen.getByRole('button', { name: '生成数量 2' }));
     rerender(<ImageSettingsPopover {...props} open health={[]} />);
     expect(panel).toHaveTextContent('状态暂不可用');
-    rerender(<ImageSettingsPopover {...props} open health={[{ checkedAt: '2026', provider: 'seedream', status: 'unavailable' }]} />);
+    rerender(<ImageSettingsPopover {...props} open health={[{ checkedAt: '2026', provider: 'openai', status: 'unavailable' }]} />);
     expect(panel).toHaveTextContent('服务不可用');
   });
 
   it('shows missing and unavailable provider health in the image model list', () => {
     const props = { capabilities: IMAGE_PROVIDER_CAPABILITIES, open: true, onOpenChange: vi.fn(), onSelect: vi.fn() };
     const { rerender } = render(<ModelPopover {...props} health={[]} />);
-    const seedream = () => screen.getByRole('option', { name: /Seedream 5\.0 Pro/ });
-    expect(seedream()).toHaveTextContent('状态暂不可用');
-    rerender(<ModelPopover {...props} health={[{ checkedAt: '2026', provider: 'seedream', status: 'unavailable' }]} />);
-    expect(seedream()).toHaveTextContent('服务不可用');
+    const flare = () => screen.getByRole('option', { name: /GPT Image 2\.6 Flare/ });
+    expect(flare()).toHaveTextContent('状态暂不可用');
+    rerender(<ModelPopover {...props} health={[{ checkedAt: '2026', provider: 'openai', status: 'unavailable' }]} />);
+    expect(flare()).toHaveTextContent('服务不可用');
   });
 
   it('supports create, select, rename, cancel and delete session actions', () => {
@@ -339,12 +336,12 @@ describe('workspace presentation components', () => {
         { error: { code: 'UNKNOWN', message: '失败', retryable: true }, id: 'fail', status: 'failed' },
         { expired: true, id: 'expired', status: 'succeeded', url: 'data:image/svg+xml,expired' },
       ],
-      config: { aspectRatio: '3:4', count: 3, resolution: '2K' },
+      config: { aspectRatio: '3:4', count: 3, resolution: '1K' },
       createdAt: '2026',
       id: 'batch',
-      model: 'gemini-3-pro-image',
+      model: 'gpt-image-2.6-flare',
       prompt: '商品图',
-      provider: 'Google Gemini',
+      provider: 'openai',
       sessionId: 's1',
       source: 'chat_tool',
       status: 'partial',
@@ -373,7 +370,7 @@ describe('workspace presentation components', () => {
       />,
     );
 
-    expect(screen.getByText('Google Gemini · gemini-3-pro-image · 3:4 · 2K')).toBeInTheDocument();
+    expect(screen.getByText('openai · gpt-image-2.6-flare · 3:4 · 1K')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('img', { name: '生成结果 1' }));
     expect(await screen.findByRole('dialog', { name: '生成结果 1' })).toBeInTheDocument();
     fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));

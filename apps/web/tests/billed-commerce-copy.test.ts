@@ -13,8 +13,8 @@ vi.mock('@/server/chat/chat-providers', () => ({
   },
 }));
 vi.mock('@/server/commerce-package/package-providers',()=>({
- doubaoEdgeConfiguration:()=>({}),
- requestDoubaoStage:async(input:{recoverOnly?:boolean})=>{if(input.recoverOnly){if(!provider.receipt)throw Error('receipt_pending');return{text:provider.receipt};}provider.calls++;if(provider.fail)throw Error('unknown upstream result');provider.receipt=JSON.stringify({text:provider.output});if(provider.loseOnce){provider.loseOnce=false;throw Error('lost response after durable save');}return{text:provider.receipt};},
+ openaiEdgeConfiguration:()=>({}),
+ requestOpenAiStage:async(input:{recoverOnly?:boolean})=>{if(input.recoverOnly){if(!provider.receipt)throw Error('receipt_pending');return{text:provider.receipt};}provider.calls++;if(provider.fail)throw Error('unknown upstream result');provider.receipt=JSON.stringify({text:provider.output});if(provider.loseOnce){provider.loseOnce=false;throw Error('lost response after durable save');}return{text:provider.receipt};},
 }));
 vi.mock('@/server/preview/preview-usage-guard', () => ({
   createPreviewUsageGuard: () => ({}),
@@ -38,7 +38,7 @@ function fixture() {
   const input: CreativeTextOptimizeRequest = {
     requestId: crypto.randomUUID(), field: 'strategy', text: '模块：品牌首屏、核心卖点',
     expectedModules: ['品牌首屏', '核心卖点'], productContext: { facts: 'A100 陶瓷杯，容量 500毫升' },
-    billing: { version: '2026-10-12.1', totalMinor: 5 },
+    billing: { version: '2026-12-10.1', totalMinor: 11 },
   };
   const admin = { rpc } as unknown as SupabaseClient;
   const user = crypto.randomUUID();

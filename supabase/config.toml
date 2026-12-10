@@ -443,10 +443,8 @@ entrypoint = "./functions/cleanup-worker/index.ts"
 # The function enforces secret authentication via withSupabase.
 verify_jwt = false
 
-[functions.doubao-chat]
-verify_jwt = false
-
-[functions.doubao-text]
+[functions.openai-text]
+# The function enforces secret authentication via withSupabase.
 verify_jwt = false
 
 [functions.provider-diagnostics]

@@ -8,10 +8,10 @@ import {
   commerceBriefSchema,
 } from "../src/commerce";
 const settings = {
-  provider: "seedream",
-  model: "doubao-seedream-5.0-pro",
+  provider: "openai",
+  model: "gpt-image-2.6-flare",
   aspectRatio: "1:1" as const,
-  resolution: "2K" as const,
+  resolution: "1K" as const,
 };
 const brief = {
   name: "陶瓷杯",
@@ -106,7 +106,7 @@ describe("commerce planning", () => {
       validateCommercePlan(
         brief,
         "product-set",
-        slots.map((x) => ({ ...x, resolution: "1K" })),
+        slots.map((x) => ({ ...x, resolution: "2K" })),
       ),
     ).toThrow();
     expect(() =>

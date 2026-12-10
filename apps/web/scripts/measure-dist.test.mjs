@@ -19,8 +19,8 @@ function fixture() {
   // Release layout mirrors the assembled package: standalone keeps the
   // outputFileTracingRoot-relative apps/web/... paths, plus static and public.
   write('.next/standalone/apps/web/server.js', 1000);
-  write('.next/standalone/apps/web/server/apparel/fonts/NotoSansCJKsc-Bold.otf', 400);
-  write('.next/standalone/apps/web/server/apparel/fonts/NotoSansCJKsc-Regular.otf', 300);
+  write('.next/standalone/apps/web/server/apparel/fonts/sample-bold.otf', 400);
+  write('.next/standalone/apps/web/server/apparel/fonts/sample-regular.otf', 300);
   write('.next/standalone/node_modules/sharp/build/Release/sharp.node', 2000);
   write('.next/static/chunks/main.js', 500);
   write('public/commerce/example.png', 700);

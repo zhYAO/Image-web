@@ -70,14 +70,13 @@ describe('HTTP context belongs permanently to the initiating owner and mount', (
     expect(fetcher).toHaveBeenCalledOnce();
     a.dispose();
   });
-  it('blocks stale commerce/apparel calls through the same scoped transport', async () => {
+  it('blocks stale commerce calls through the same scoped transport', async () => {
     const fetcher = vi.fn<typeof fetch>();
     const base = new HttpWorkspaceGateway({ fetcher });
     let active = true;
     const scope = base.createOwnerScope(() => active);
     active = false;
     await expect(scope.gateway.commerce.create({} as Parameters<typeof scope.gateway.commerce.create>[0])).rejects.toMatchObject({ name: 'AbortError' });
-    await expect(scope.gateway.commerce.apparel.list(sessionId)).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetcher).not.toHaveBeenCalled();
     scope.dispose();
   });
@@ -101,15 +100,14 @@ describe('HTTP context belongs permanently to the initiating owner and mount', (
     expect(fetcher).toHaveBeenCalledOnce();
     scope.dispose();
   });
-  it.each(['commerce', 'apparel'] as const)('rejects a late %s download blob after owner invalidation', async kind => {
+  it('rejects a late commerce download blob after owner invalidation', async () => {
     const body = deferred<Blob>();
     const response = new Response('fixture');
     vi.spyOn(response, 'blob').mockReturnValue(body.promise);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(response);
     const base = new HttpWorkspaceGateway({ fetcher });
     const scope = base.createOwnerScope(() => true);
-    const result = kind === 'commerce' ? scope.gateway.commerce.downloadFile('task-fixture', {})
-      : scope.gateway.commerce.apparel.download('task-fixture', {} as Parameters<typeof scope.gateway.commerce.apparel.download>[1]);
+    const result = scope.gateway.commerce.downloadFile('task-fixture', {});
     const rejected = expect(result).rejects.toMatchObject({ name: 'AbortError' });
     await waitFor(() => expect(response.blob).toHaveBeenCalled());
     base.clearAssetCaches();

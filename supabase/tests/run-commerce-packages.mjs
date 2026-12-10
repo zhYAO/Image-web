@@ -122,7 +122,7 @@ create function public.finish() returns text language sql as $$select 'finished'
     "commerce_packages.test.sql", "chat_usage.test.sql", "chat_metering.test.sql", "provider_diagnostics.test.sql",
     "durable_generation_rejections.test.sql", "free_worker_recovery.test.sql",
     "openai_models.test.sql",
-    "openai_prices.test.sql", "openai_chat_relay.test.sql", "doubao_edge_relay.test.sql",
+    "openai_prices.test.sql", "openai_chat_relay.test.sql", "openai_text_relay.test.sql",
   ]) {
     phase = file;
     const sql = fs
@@ -178,62 +178,57 @@ create function public.finish() returns text language sql as $$select 'finished'
     if(!audit.consistent)throw Error('ledger does not match wallet');
     console.log('TWO_CONNECTION_PASS: duplicate accept, one provider claim, duplicate cancellation, competing wallet reservations, ledger conservation');
     // Same funded chat may be submitted twice by the Web transport after a lost response.
-    await client.query("insert into private.credit_price_versions select 'relay-race',prices||'[{\"operation\":\"chat\",\"provider\":\"gpt-6-astra\",\"model\":\"gpt-6-astra\",\"resolution\":\"\",\"unitMinor\":17,\"label\":\"Synthetic relay race\"}]',now()from private.credit_price_versions where version=(select version from private.credit_settings)");
-    await client.query("update private.credit_settings set version='relay-race';update private.provider_runtime_config set enabled=true where provider='gpt-6-astra'");
-    await client.query("insert into private.chat_usage_versions(version,tariff)values('race-token',$1)",[{model:'gpt-6-astra',requestModel:'gpt-6-astra',responseModels:['gpt-6-astra'],meteringVersion:2,serviceTier:'default',cacheTtl:'30m',cacheWritePerMillionNano:'14400000000',inputPerMillionNano:'14400000000',cachedInputPerMillionNano:'720000000',outputPerMillionNano:'72000000000',markupBps:10000,maxInputTokens:32000,maxOutputTokens:4000,evidence:'Synthetic offline concurrency tariff, never production'}]);
-    await client.query("update private.chat_usage_settings set enabled=true,version='race-token'where model='gpt-6-astra'");
+    await client.query("insert into private.credit_price_versions select 'relay-race',prices||'[{\"operation\":\"chat\",\"provider\":\"gpt-6.1-sol\",\"model\":\"gpt-6.1-sol\",\"resolution\":\"\",\"unitMinor\":17,\"label\":\"Synthetic relay race\"}]',now()from private.credit_price_versions where version=(select version from private.credit_settings)");
+    await client.query("update private.credit_settings set version='relay-race';update private.provider_runtime_config set enabled=true where provider='gpt-6.1-sol'");
+    await client.query("insert into private.chat_usage_versions(version,tariff)values('race-token',$1)",[{model:'gpt-6.1-sol',requestModel:'gpt-6.1-sol',responseModels:['gpt-6.1-sol'],meteringVersion:2,serviceTier:'default',cacheTtl:'30m',cacheWritePerMillionNano:'18000000000',inputPerMillionNano:'14400000000',cachedInputPerMillionNano:'720000000',outputPerMillionNano:'72000000000',markupBps:10000,maxInputTokens:32000,maxOutputTokens:4000,evidence:'Synthetic offline concurrency tariff, never production'}]);
+    await client.query("update private.chat_usage_settings set enabled=true,version='race-token'where model='gpt-6.1-sol'");
     const relayRequest=crypto.randomUUID();
-    const tokenStart={requestId:relayRequest,operation:'chat',model:'gpt-6-astra',billing:{version:'relay-race',rateVersion:'race-token',totalMinor:150},input:{message:'Offline funded relay race'}};
+    const tokenStart={requestId:relayRequest,operation:'chat',model:'gpt-6.1-sol',billing:{version:'relay-race',rateVersion:'race-token',totalMinor:150},input:{message:'Offline funded relay race'}};
     const tokenReservations=await Promise.all([client,second].map(c=>c.query("select public.credit_dispatch($1,'text_start',$2)as value",[uid,tokenStart])));
     if(tokenReservations[0].rows[0].value.id!==tokenReservations[1].rows[0].value.id)throw Error('Duplicate token reservation');
     await client.query("select public.credit_dispatch($1,'text_claim',$2)",[uid,{requestId:relayRequest}]);
-    const relayClaims=await Promise.allSettled([client,second].map(c=>c.query("select public.openai_chat_relay($1,$2,'gpt-6-astra','claim')",[uid,relayRequest])));
+    const relayClaims=await Promise.allSettled([client,second].map(c=>c.query("select public.openai_chat_relay($1,$2,'gpt-6.1-sol','claim')",[uid,relayRequest])));
     if(relayClaims.filter(r=>r.status==='fulfilled').length!==1||!relayClaims.some(r=>r.status==='rejected'&&r.reason.message==='relay_result_pending'))throw Error('Relay admitted duplicate provider attempts');
     console.log('RELAY_TWO_CONNECTION_PASS: exactly one funded provider attempt, competing replay stays pending');
-    await client.query("select public.openai_chat_relay($1,$2,'gpt-6-astra','usage_result',$3)",[uid,relayRequest,JSON.stringify({content:'Saved token reply',receipt:{providerRequestId:'race-usage',resolvedModel:'gpt-6-astra',finishReason:'stop',inputTokens:1000,outputTokens:500,cachedInputTokens:0,totalTokens:1500,meteringVersion:2,serviceTier:'default',cacheTtl:'30m',cacheWriteTokens:0}})]);
+    await client.query("select public.openai_chat_relay($1,$2,'gpt-6.1-sol','usage_result',$3)",[uid,relayRequest,JSON.stringify({content:'Saved token reply',receipt:{providerRequestId:'race-usage',resolvedModel:'gpt-6.1-sol',finishReason:'stop',inputTokens:1000,outputTokens:500,cachedInputTokens:0,totalTokens:1500,meteringVersion:2,serviceTier:'default',cacheTtl:'30m',cacheWriteTokens:0}})]);
     await Promise.all([client,second].map(c=>c.query("select public.chat_usage_dispatch($1,'complete',$2)",[uid,{requestId:relayRequest}])));
     const tokenWallet=(await client.query("select available_minor,frozen_minor,spent_minor from private.credit_wallets where user_id=$1",[uid])).rows[0];
     if(tokenWallet.available_minor!=='989'||tokenWallet.frozen_minor!=='0'||tokenWallet.spent_minor!=='11')throw Error('Token settlement double charge or refund');
     const stopRequest=crypto.randomUUID();await client.query("select public.chat_usage_dispatch($1,'start',$2)",[uid,{...tokenStart,requestId:stopRequest}]);await client.query("select public.credit_dispatch($1,'text_claim',$2)",[uid,{requestId:stopRequest}]);
-    const stopRace=await Promise.allSettled([client.query("select public.openai_chat_relay($1,$2,'gpt-6-astra','claim')",[uid,stopRequest]),second.query("select public.openai_chat_relay($1,$2,'gpt-6-astra','reject_not_started')",[uid,stopRequest])]);
+    const stopRace=await Promise.allSettled([client.query("select public.openai_chat_relay($1,$2,'gpt-6.1-sol','claim')",[uid,stopRequest]),second.query("select public.openai_chat_relay($1,$2,'gpt-6.1-sol','reject_not_started')",[uid,stopRequest])]);
     if(stopRace.filter(x=>x.status==='fulfilled').length!==1)throw Error('Token claim and preflight refund were not mutually exclusive');
     console.log('TOKEN_TWO_CONNECTION_PASS: one cap reservation, exactly-once partial capture/release, claim and no-attempt refund mutually exclusive');
 
-    await client.query("update private.provider_runtime_config set enabled=true where provider='doubao'");
-    const optimizePrice=(await client.query("select (j->>'unitMinor')::int amount from private.credit_price_versions p,jsonb_array_elements(p.prices)j where p.version='relay-race'and j->>'model'='doubao'and j->>'operation'='optimize'")).rows[0].amount;
+    const optimizePrice=(await client.query("select (j->>'unitMinor')::int amount from private.credit_price_versions p,jsonb_array_elements(p.prices)j where p.version='relay-race'and j->>'model'='gpt-6.1-sol'and j->>'operation'='optimize'")).rows[0].amount;
     const startOptimize=async()=>{
       const requestId=crypto.randomUUID(),input={field:'title',text:'Offline frozen input'};
-      await client.query("select public.credit_dispatch($1,'text_start',$2)",[uid,{requestId,operation:'optimize',model:'doubao',billing:{version:'relay-race',totalMinor:optimizePrice},input}]);
+      await client.query("select public.credit_dispatch($1,'text_start',$2)",[uid,{requestId,operation:'optimize',model:'gpt-6.1-sol',billing:{version:'relay-race',totalMinor:optimizePrice},input}]);
       await client.query("select public.credit_dispatch($1,'text_claim',$2)",[uid,{requestId}]);
       return{requestId,payload:{input,payloadHash:'a'.repeat(64)}};
     };
-    const textRelay=(connection,id,action,payload)=>connection.query("select public.doubao_text_relay($1,$2,'optimize',$3,$4)",[uid,id,action,payload]);
-    const da=await startOptimize();
-    const daRace=await Promise.allSettled([client,second].map(c=>textRelay(c,da.requestId,'claim',da.payload)));
-    if(daRace.filter(x=>x.status==='fulfilled').length!==1||!daRace.some(x=>x.status==='rejected'&&x.reason.message==='relay_result_pending'))throw Error('Doubao admitted duplicate attempts');
-    const db=await startOptimize();
-    const dbRace=await Promise.allSettled([textRelay(client,db.requestId,'claim',db.payload),textRelay(second,db.requestId,'reject_not_started',db.payload)]);
-    if(dbRace.filter(x=>x.status==='fulfilled').length!==1)throw Error('No-attempt rejection raced with provider claim unsafely');
+    const textRelay=(connection,id,action,payload)=>connection.query("select public.openai_text_relay($1,$2,'optimize',$3,$4)",[uid,id,action,payload]);
+    const oa=await startOptimize();
+    const oaRace=await Promise.allSettled([client,second].map(c=>textRelay(c,oa.requestId,'claim',oa.payload)));
+    if(oaRace.filter(x=>x.status==='fulfilled').length!==1||!oaRace.some(x=>x.status==='rejected'&&x.reason.message==='relay_result_pending'))throw Error('OpenAI stage relay admitted duplicate attempts');
+    const ob=await startOptimize();
+    const obRace=await Promise.allSettled([textRelay(client,ob.requestId,'claim',ob.payload),textRelay(second,ob.requestId,'reject_not_started',ob.payload)]);
+    if(obRace.filter(x=>x.status==='fulfilled').length!==1)throw Error('No-attempt rejection raced with provider claim unsafely');
     const conserved=(await client.query("select available_minor+frozen_minor+spent_minor total from private.credit_wallets where user_id=$1",[uid])).rows[0].total;
-    if(conserved!=='1000')throw Error('Doubao concurrency violated wallet conservation');
-    console.log('DOUBAO_TWO_CONNECTION_PASS: one attempt; claim and no-attempt refund mutually exclusive; wallet conserved');
+    if(conserved!=='1000')throw Error('OpenAI stage concurrency violated wallet conservation');
+    console.log('OPENAI_STAGE_TWO_CONNECTION_PASS: one attempt; claim and no-attempt refund mutually exclusive; wallet conserved');
 
     phase='two_connection_diagnostic_claim';
     const diagnosticCampaign=crypto.randomUUID();
     await client.query("insert into private.provider_diagnostic_campaigns(id,approval_ref,approved_at,expires_at,state)values($1,'synthetic concurrency approval',clock_timestamp(),clock_timestamp()+interval '10 minutes','armed')",[diagnosticCampaign]);
     const diagnostic=(connection,slot,action,result=null)=>connection.query('select public.provider_diagnostic($1,$2,$3,$4) as value',[diagnosticCampaign,slot,action,result]);
-    const diagnosticRace=await Promise.all([diagnostic(client,'astra','claim'),diagnostic(second,'astra','claim')]);
-    if(diagnosticRace.filter(x=>x.rows[0].value.action==='start').length!==1||!diagnosticRace.some(x=>x.rows[0].value.attemptState==='claimed'))throw Error('Diagnostic admitted duplicate provider attempts');
-    const diagnosticReceipt={outcome:'verified',receipt:{providerRequestId:'chatcmpl-concurrent',resolvedModel:'gpt-6-astra',serviceTier:'default',requestedCacheTtl:'30m',inputTokens:12,outputTokens:2,totalTokens:14,cachedInputTokens:0,cacheWriteTokens:0,finishReason:'stop'}};
-    await Promise.all([diagnostic(client,'astra','record',diagnosticReceipt),diagnostic(second,'astra','record',diagnosticReceipt)]);
-    const diagnosticReplay=await diagnostic(client,'astra','claim');
-    if(diagnosticReplay.rows[0].value.attemptState!=='verified')throw Error('Diagnostic lost durable receipt');
     const diagnosticSolRace=await Promise.all([diagnostic(client,'sol','claim'),diagnostic(second,'sol','claim')]);
-    if(diagnosticSolRace.filter(x=>x.rows[0].value.action==='start').length!==1)throw Error('Diagnostic second slot duplicated');
-    await diagnostic(client,'sol','record',{outcome:'uncertain',reason:'provider_evidence_unverified'});
-    if((await diagnostic(second,'sol','claim')).rows[0].value.attemptState!=='needs_review')throw Error('Unknown diagnostic result was retried');
-    if((await client.query('select count(*)::int n from private.provider_diagnostic_attempts where campaign_id=$1',[diagnosticCampaign])).rows[0].n!==2)throw Error('Diagnostic exceeded two attempts');
-    console.log('DIAGNOSTIC_TWO_CONNECTION_PASS: one attempt per slot; duplicate receipt idempotent; lost acknowledgement and unknown result never resend');
+    if(diagnosticSolRace.filter(x=>x.rows[0].value.action==='start').length!==1||!diagnosticSolRace.some(x=>x.rows[0].value.attemptState==='claimed'))throw Error('Diagnostic admitted duplicate provider attempts');
+    const diagnosticReceipt={outcome:'verified',receipt:{providerRequestId:'chatcmpl-concurrent',resolvedModel:'gpt-6.1-sol',serviceTier:'default',requestedCacheTtl:'30m',inputTokens:12,outputTokens:2,totalTokens:14,cachedInputTokens:0,cacheWriteTokens:0,finishReason:'stop'}};
+    await Promise.all([diagnostic(client,'sol','record',diagnosticReceipt),diagnostic(second,'sol','record',diagnosticReceipt)]);
+    const diagnosticReplay=await diagnostic(client,'sol','claim');
+    if(diagnosticReplay.rows[0].value.attemptState!=='verified')throw Error('Diagnostic lost durable receipt');
+    if((await client.query('select count(*)::int n from private.provider_diagnostic_attempts where campaign_id=$1',[diagnosticCampaign])).rows[0].n!==1)throw Error('Diagnostic exceeded one attempt');
+    console.log('DIAGNOSTIC_TWO_CONNECTION_PASS: one attempt per slot; duplicate receipt idempotent; lost acknowledgement never resends');
 
 
   }finally{await second.end();}

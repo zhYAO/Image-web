@@ -27,9 +27,9 @@ class VerifierTests(unittest.TestCase):
         if path == '/api/credits/pricing': headers['x-zimage-readonly-probe'] = 'catalog-v1'
         return 200, headers, body
     def catalog(self):
-        return {'version': '2026-10-12.1', 'enabled': False, 'prices': [
-            {'operation': 'image', 'provider': 'seedream', 'model': 'doubao-seedream-5.0-pro',
-             'resolution': '2K', 'unitMinor': 30, 'label': 'Seedream 5.0 Pro'}]}
+        return {'version': '2026-12-10.1', 'enabled': False, 'prices': [
+            {'operation': 'image', 'provider': 'openai', 'model': 'gpt-image-2.6-flare',
+             'resolution': '1K', 'unitMinor': 70, 'label': 'GPT Image 2.6 Flare'}]}
     def test_real_readonly_suite_binds_nonce_pid_version_without_private_data(self):
         result = verifier.verify(self.request, self.fetch, now=lambda: 1001)
         self.assertEqual(self.seen, [*verifier.PATHS, '/api/meta'])
@@ -137,7 +137,7 @@ class VerifierTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): verifier.verify(self.request, malformed, now=lambda: 1001)
 
     def token_catalog(self):
-        c = self.catalog(); c['prices'] = [dict(c['prices'][0], operation='chat',provider='doubao',model='doubao',resolution='',rateVersion='fixture-token-v1',billingMode='usage_capped',tokenTariff={'inputPerMillionNano':'600000000','cachedInputPerMillionNano':'600000000','outputPerMillionNano':'3600000000','maxInputTokens':1024,'maxOutputTokens':512})]
+        c = self.catalog(); c['prices'] = [dict(c['prices'][0], operation='chat',provider='gpt-6.1-sol',model='gpt-6.1-sol',resolution='',rateVersion='fixture-token-v1',billingMode='usage_capped',tokenTariff={'inputPerMillionNano':'14400000000','cachedInputPerMillionNano':'720000000','outputPerMillionNano':'72000000000','maxInputTokens':1024,'maxOutputTokens':512})]
         return c
 
     def test_token_catalog_from_current_domain_contract_is_accepted(self):

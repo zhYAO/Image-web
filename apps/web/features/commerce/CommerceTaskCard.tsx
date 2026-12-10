@@ -29,8 +29,8 @@ import {
   commerceItemNeedsReview,
 } from "./commerce-ui";
 import styles from "./commerce.module.css";
-import { commerceGenerationPreset, hasCommerceModel } from './commerce-presets';
-import { aPlusAspectRatio, COMMERCE_PRIMARY_SCENE_IDS } from '@zimage/domain';
+import { hasCommerceModel } from './commerce-presets';
+import { COMMERCE_PRIMARY_SCENE_IDS } from '@zimage/domain';
 import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
 import { canExportCommerceSafePng, COMMERCE_SAFE_EXPORT_NOTICE } from './commerce-safe-export';
 
@@ -486,18 +486,6 @@ export function CommerceTaskCard({
   );
   const pending = latest.some(unsettledCommerceItem);
   const unavailableModel = capabilities.length > 0 && task.slots.some(slot => !hasCommerceModel(capabilities, slot));
-  const resetModel = () => perform(async () => {
-    if (unknown || pending || edit || task.archived) return;
-    const preset = commerceGenerationPreset(capabilities);
-    const plan = { ...planOf(task), slots: task.slots.map(slot => ({ ...slot, ...preset,
-      ...(slot.outputSpec ? { aspectRatio: aPlusAspectRatio(slot.outputSpec) } : {}) })) };
-    const key = JSON.stringify({ revision: task.revision, plan });
-    if (saveRequest.current?.key !== key) saveRequest.current = { key, requestId: crypto.randomUUID() };
-    const updated = await gateway.save(task.id, { expectedRevision: task.revision, plan, requestId: saveRequest.current.requestId });
-    onTask(updated);
-    setSelected(updated.slots.map(slot => slot.id));
-    setMessage('新版本已保存，请核对重新计算的费用后确认生成。');
-  });
   const awaitingReview = latest.some(commerceItemNeedsReview);
   const generating = latest.some(
     (item) => unsettledCommerceItem(item) && !commerceItemNeedsReview(item),
@@ -548,7 +536,6 @@ export function CommerceTaskCard({
           {task.archived ? `已归档 · ${title}` : title}
         </strong>
       </header>
-      {unavailableModel && <p role="alert" className={styles.notice}>历史图片模型已停止新生成，请主动更新为 Seedream 5.0 Pro 并保存新版本。<button disabled={!canEdit || pending || Boolean(edit)} onClick={() => void resetModel()}>使用当前默认参数创建新版本</button></p>}
       <p className={styles.note}>
         新成功图默认采用，可手动切回旧图。请核对{task.brief.contentMode === "content" ? "内容与排版" : "商品外观与文字"}；改字需要重新生成。
       </p>

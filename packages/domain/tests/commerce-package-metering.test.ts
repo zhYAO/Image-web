@@ -71,3 +71,44 @@ it('separates the frozen-rate supplier estimate from customer sale settlement',a
 it('does not call a failed or unknown supplier attempt free during cost auditing',async()=>{
  const {estimatePackageSupplierCost}=await import('../src/commerce-package-metering');const o=order();o.stages[3]!.status='failed';expect(estimatePackageSupplierCost(o)).toMatchObject({reviewReason:'supplier_cost_outcome_unverified'});
 });
+
+it('meters disjoint ordinary, cached read, cache write and output tokens when OpenAI cache tariffs are configured',async()=>{
+ const {packageTextUsage}=await import('../src/commerce-package-metering');
+ const cfg={
+  ...config(),
+  costs:{
+   ...config().costs,
+   visionInputPerMillionNano:'14400000000',
+   visionCachedInputPerMillionNano:'720000000',
+   visionCacheWritePerMillionNano:'18000000000',
+   visionOutputPerMillionNano:'72000000000',
+   plannerInputPerMillionNano:'14400000000',
+   plannerCachedInputPerMillionNano:'720000000',
+   plannerCacheWritePerMillionNano:'18000000000',
+   plannerOutputPerMillionNano:'72000000000',
+  },
+ };
+ const q=buildCommercePackageQuote(cfg,{modules:['品牌首屏'],advanced:false,referenceCount:1});
+ // Cap reserves using cacheWrite rate (18e9) for vision (20000*18e9 + 4000*72e9)/1e6 = 648_000_000
+ expect(q.stages[0]!.costNano).toBe('648000000');
+ // Actual receipt: 1000 input = 500 ordinary + 200 cached + 300 write; 100 output
+ // (500*14.4e9 + 200*0.72e9 + 300*18e9 + 100*72e9)/1e6 = (7200 + 144 + 5400 + 7200)*1000 = 19_944_000
+ const usage=packageTextUsage(q,'analysis',{
+  model:q.costs.visionModel,resolvedModel:q.costs.visionModel,providerRequestId:'oai-1',serviceTier:'default',
+  usage:{inputTokens:1000,outputTokens:100,cachedInputTokens:200,cacheWriteTokens:300,totalTokens:1100},
+ });
+ expect(usage).toEqual({costNano:19944000n});
+ // Missing cacheWriteTokens or overflow holds conservatively
+ expect(packageTextUsage(q,'analysis',{
+  model:q.costs.visionModel,resolvedModel:q.costs.visionModel,providerRequestId:'oai-2',serviceTier:'default',
+  usage:{inputTokens:1000,outputTokens:100,cachedInputTokens:200,totalTokens:1100},
+ })).toEqual({reviewReason:'cache_usage_unverified'});
+ expect(packageTextUsage(q,'analysis',{
+  model:q.costs.visionModel,resolvedModel:q.costs.visionModel,providerRequestId:'oai-3',serviceTier:'default',
+  usage:{inputTokens:1000,outputTokens:100,cachedInputTokens:600,cacheWriteTokens:500,totalTokens:1100},
+ })).toEqual({reviewReason:'usage_unverified'});
+ // Incomplete cache tariff config fails closed
+ expect(()=>buildCommercePackageQuote({
+  ...cfg,costs:{...cfg.costs,visionCacheWritePerMillionNano:undefined},
+ },{modules:['品牌首屏'],advanced:false,referenceCount:1})).toThrow();
+});

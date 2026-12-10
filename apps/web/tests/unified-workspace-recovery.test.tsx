@@ -46,13 +46,13 @@ describe('workspace failure recovery', () => {
     const gateway = createTestGateway(RecoveringGateway);
     render(<UnifiedWorkspace gateway={gateway} />);
     await sendChat();
-    act(() => useWorkspaceStore.getState().setSelectedChatModel('doubao'));
+    act(() => useWorkspaceStore.getState().setSelectedChatModel('gpt-6.1-sol'));
     fireEvent.change(screen.getByRole('textbox', { name: '创作输入' }), { target: { value: '新的未发送内容' } });
     const retry = screen.getByRole('button', { name: /^重\s*试$/ });
     fireEvent.click(retry);
     fireEvent.click(retry);
     await waitFor(() => expect(gateway.requests).toHaveLength(2));
-    expect(gateway.requests[1]).toMatchObject({ message: '解释陶瓷杯的构图', chatModel: 'doubao', sessionId: gateway.requests[0]?.sessionId, imageToolEnabled: false });
+    expect(gateway.requests[1]).toMatchObject({ message: '解释陶瓷杯的构图', chatModel: 'gpt-6.1-sol', sessionId: gateway.requests[0]?.sessionId, imageToolEnabled: false });
     expect(screen.getByRole('textbox', { name: '创作输入' })).toHaveValue('新的未发送内容');
     await act(async () => gateway.release?.());
     expect(await screen.findByText(/建议突出主体材质/)).toBeInTheDocument();
@@ -67,7 +67,7 @@ describe('workspace failure recovery', () => {
   it('refreshes authoritative quota after a successful recreation without reloading', async () => {
     const gateway = createTestGateway(CapturingGateway);
     const [session] = await gateway.listSessions();
-    const batch = await gateway.submitImage({ sessionId: session!.id, prompt: '额度回归图', count: 1, aspectRatio: '1:1', resolution: '2K' });
+    const batch = await gateway.submitImage({ sessionId: session!.id, prompt: '额度回归图', count: 1, aspectRatio: '1:1', resolution: '1K' });
     await waitFor(async () => expect((await gateway.getGenerationBatch(batch.id)).status).toBe('succeeded'));
     render(<UnifiedWorkspace gateway={gateway} />);
     await screen.findByText('✦ 29 张');
@@ -90,7 +90,7 @@ describe('workspace failure recovery', () => {
     }
     const gateway = createTestGateway(DelayedQuotaGateway);
     const [session] = await gateway.listSessions();
-    const batch = await gateway.submitImage({ sessionId: session!.id, prompt: '终态额度', count: 1, aspectRatio: '1:1', resolution: '2K' });
+    const batch = await gateway.submitImage({ sessionId: session!.id, prompt: '终态额度', count: 1, aspectRatio: '1:1', resolution: '1K' });
     await waitFor(async () => expect((await gateway.getGenerationBatch(batch.id)).status).toBe('succeeded'));
     render(<UnifiedWorkspace gateway={gateway} />);
     await screen.findByText('✦ 29 张');

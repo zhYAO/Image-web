@@ -11,10 +11,10 @@ import { CommerceWizard } from "@/features/commerce/CommerceWizard";
 import { createTestGateway } from "./workspace-test-fixtures";
 
 const settings = {
-  provider: "seedream",
-  model: "doubao-seedream-5.0-pro",
+  provider: "openai",
+  model: "gpt-image-2.6-flare",
   aspectRatio: "1:1" as const,
-  resolution: "2K" as const,
+  resolution: "1K" as const,
 };
 
 beforeEach(() => sessionStorage.clear());

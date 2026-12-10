@@ -6,8 +6,8 @@ const brief = {
   platform: 'taobao' as const, placement: '商品展示',
   productReferenceIds: [crypto.randomUUID()], styleReferenceIds: [],
 };
-const settings = { provider: 'seedream', model: 'doubao-seedream-5.0-pro',
-  aspectRatio: '3:4' as const, resolution: '2K' as const };
+const settings = { provider: 'openai', model: 'gpt-image-2.6-flare',
+  aspectRatio: '3:4' as const, resolution: '1K' as const };
 
 describe('commerce composition constraints', () => {
   it('gives an explicit knee framing priority over a studio template subject size', () => {

@@ -34,14 +34,15 @@ export function loadComposer(sessionId: string): Partial<ComposerState> | undefi
       || !['1:1', '3:4', '4:3', '9:16', '16:9'].includes(draft.aspectRatio)
       || !['1K', '2K'].includes(draft.resolution)
       || !Number.isInteger(draft.count) || draft.count < 1 || draft.count > 4
-      || !(draft.selectedChatModel==='minimax'||isActiveChatModel(draft.selectedChatModel))) return;
+      || !(draft.selectedChatModel === 'minimax' || draft.selectedChatModel === 'doubao' || draft.selectedChatModel === 'gpt-6-astra' || isActiveChatModel(draft.selectedChatModel))) return;
     // Whitelist fields: stored data cannot introduce actions or attachment URLs.
+    const openaiProvider = draft.selectedProvider === 'openai' ? draft.selectedProvider : undefined;
     return {
       draft: draft.draft, explicitImageToolEnabled: draft.explicitImageToolEnabled,
-      aspectRatio: draft.aspectRatio, resolution: draft.resolution, count: 1,
-      selectedChatModel: isActiveChatModel(draft.selectedChatModel)?draft.selectedChatModel:'doubao',
-      selectedProvider: typeof draft.selectedProvider === 'string' ? draft.selectedProvider : undefined,
-      selectedModelId: typeof draft.selectedModelId === 'string' ? draft.selectedModelId : undefined,
+      aspectRatio: draft.aspectRatio, resolution: '1K', count: 1,
+      selectedChatModel: isActiveChatModel(draft.selectedChatModel) ? draft.selectedChatModel : 'gpt-6.1-sol',
+      selectedProvider: openaiProvider,
+      selectedModelId: openaiProvider && typeof draft.selectedModelId === 'string' ? draft.selectedModelId : undefined,
     };
   } catch { return; }
 }

@@ -162,7 +162,6 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     const commerce = this.state.commerce
       ? (JSON.parse(this.state.commerce) as {
           tasks?: Record<string, CommerceTask>;
-          apparel?: { tasks: Record<string, {sessionId:string}> };
         })
       : {};
     const tasks = Object.values(commerce.tasks ?? {});
@@ -179,7 +178,6 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     for (const batch of Object.values(this.state.batches)) {
       if (!childIds.has(batch.id)) add(batch.sessionId, 'image');
     }
-    for (const task of Object.values(commerce.apparel?.tasks ?? {})) add(task.sessionId, 'commerce');
     for (const task of tasks)
       add(
         task.sessionId,
@@ -284,7 +282,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
     if(request.billing && request.imageToolEnabled && !request.skillId && hasExplicitImageIntent(request.message)) {
       const session=request.sessionId?this.requireSession(request.sessionId):await this.createSession(this.titleFrom(request.message));
       const previous=this.state.creditImageRequests?.[request.requestId!];
-      const batch=await this.submitImage({requestId:request.requestId,billing:request.billing,aspectRatio:'1:1',count:1,resolution:'2K',provider:request.imageProvider,prompt:request.message,sessionId:session.id,scenario:request.scenario});
+      const batch=await this.submitImage({requestId:request.requestId,billing:request.billing,aspectRatio:'1:1',count:1,resolution:'1K',provider:request.imageProvider,prompt:request.message,sessionId:session.id,scenario:request.scenario});
       const content='已创建图片生成任务，你可以继续聊天或提交下一批。';
       const messageId=request.requestId!;
       if(!previous)await this.serializeMutation(()=>{this.appendTimeline(session.id,{content:request.message,createdAt:this.timestamp(),id:this.id('message'),role:'user',sessionId:session.id,type:'message'});this.appendTimeline(session.id,{content,createdAt:this.timestamp(),id:messageId,role:'assistant',sessionId:session.id,type:'message'});const stored=this.state.batches[batch.id];if(stored)stored.source='chat_tool';this.persist();});
@@ -296,7 +294,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
       const replay=await this.serializeMutation(()=>{
         if(request.sessionId)this.requireSession(request.sessionId);
 
-      const model = request.chatModel ?? "doubao";
+      const model = request.chatModel ?? "gpt-6.1-sol";
       const item = {
         operation: "chat" as const,
         provider: model,
@@ -412,7 +410,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
         aspectRatio: '1:1',
         count: 2,
         prompt: request.message,
-        resolution: '2K',
+        resolution: '1K',
         scenario: request.scenario,
         sessionId: session.id,
         skillId: request.skillId,
@@ -481,8 +479,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
   }
 
   private async commerceTransaction<T>(work: () => Promise<T>): Promise<T> {
-    // Another tab may have recovered an expired apparel lease while this tab
-    // awaited rendering. Read the committed envelope before fencing writes.
+    // Read the committed envelope before fencing writes.
     this.state = this.load();
     this.state.credits ??= initialMockCredits();
     const before = clone(this.state);
@@ -743,7 +740,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
       if(!/[。！？.!?]$/.test(text)&&text.length<(input.maxLength??6000))text+="。";
       const result: CreativeTextOptimizeResponse = { text, mock: false };
       if (input.billing) {
-        const model = input.chatModel ?? "doubao";
+        const model = input.chatModel ?? "gpt-6.1-sol";
         const item = {
           operation: "optimize" as const,
           provider: model,

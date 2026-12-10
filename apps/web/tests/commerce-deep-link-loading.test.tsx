@@ -17,7 +17,7 @@ describe('commerce deep-link loading', () => {
     const gateway = createTestGateway().commerce;
     const brief = { name: '杯子', facts: '', sellingPoints: '', platform: 'taobao' as const,
       placement: '商品展示', productReferenceIds: [], styleReferenceIds: [] };
-    const settings = { provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1' as const, resolution: '2K' as const };
+    const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
     const slots = buildCommerceSlots(brief, 'product-set', 1, settings);
     const task: CommerceTask = { id: crypto.randomUUID(), sessionId, revision: 1, brief, slots,
       scene: 'product-set', templateId: 'soft-studio', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),

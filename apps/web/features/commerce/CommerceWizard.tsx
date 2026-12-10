@@ -4,9 +4,9 @@ import {packageOrderViewSchema,formatCredits,type PackageOrderView}from'@zimage/
 import { CommerceAnalysisPanel } from './CommerceAnalysisPanel';
 import { PreviewImage } from '@/features/controls/PreviewImage';
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
-import { imageCreditItem, IMAGE_MODEL_UPGRADE_MESSAGE } from "@zimage/domain";
+import { imageCreditItem } from "@zimage/domain";
 import { CommerceEditor } from "./CommerceEditor";
-import { commerceGenerationPreset, hasCommerceModel, commerceProviderCapabilities } from "./commerce-presets";
+import { commerceGenerationPreset, hasCommerceModel } from "./commerce-presets";
 import { CommerceSelect } from "./CommerceSelect";
 import {
   buildCommerceSlots,
@@ -38,7 +38,7 @@ import {
 } from "@zimage/domain";
 
 import { Layers3 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CommercePlanFields } from "./CommercePlanFields";
 import { defaultTemplate } from "./commerce-ui";
 import styles from "./commerce.module.css";
@@ -103,7 +103,7 @@ export function CommerceWizard({
   gateway,
   references,
   referencesPreparing = false,
-  capabilities:providedCapabilities,
+  capabilities,
   settings,
   onReferenceAdd,
   onReferenceRemove,
@@ -111,7 +111,6 @@ export function CommerceWizard({
   onSaved,
   onClose,
 }: CommerceWizardProps) {
-  const capabilities=useMemo(()=>commerceProviderCapabilities(providedCapabilities),[providedCapabilities]);
   const definition = COMMERCE_SCENES.find((item) => item.id === scene)!;
   const isPoster = scene === "xhs-poster";
   const credits = useCredits();
@@ -130,10 +129,10 @@ export function CommerceWizard({
   });
   const defaultsReady = useRef(Boolean(restored || seedPlan) || capabilities.length > 0);
   useEffect(() => {
-    if (!simplified || defaultsReady.current || !capabilities.length) return;
+    if (defaultsReady.current || !capabilities.length) return;
     defaultsReady.current = true;
     setGenerationSettings(commerceGenerationPreset(capabilities));
-  }, [capabilities, simplified]);
+  }, [capabilities]);
   const [step, setStep] = useState(1);
   const [brief, setBrief] = useState<CommerceBrief>(
     restored?.brief ?? seedPlan?.brief ?? {
@@ -281,7 +280,7 @@ export function CommerceWizard({
     const regionValue=(review?.region??brief.region)as CommerceBrief['region'];
     const languageValue=(review?.language??brief.language)as CommerceBrief['language'];
     setDetailModules(order.quote.selection.modules);setAdvancedAplus(order.quote.selection.advanced);
-    setGenerationSettings(current=>({...current,provider:'seedream',model:order.quote.imageModel,resolution:'2K'}));
+    setGenerationSettings(current=>({...current,provider:'openai',model:order.quote.imageModel,resolution:order.quote.imageResolution === '2K' ? '2K' : '1K'}));
     remoteSession.current=order.sessionId;
     setBrief(current=>({...current,...(review?{name:review.name,facts:review.facts,visualStrategy:review.styleSummary,analysisReview:{referenceSignature,facts:review.facts,styleSummary:review.styleSummary}}:{}),platform:platformValue,region:regionValue,language:languageValue,productReferenceIds:order.references.filter(r=>r.role==='product').map(r=>r.id),styleReferenceIds:order.references.filter(r=>r.role==='style').map(r=>r.id)}));
     writePackageRecovery({...r,resumeFingerprint:packageKey(order.quote.selection.modules,order.quote.selection.advanced,order.quote.imageModel,platformValue,regionValue,languageValue)});
@@ -347,14 +346,6 @@ export function CommerceWizard({
     }
   };
   const unavailableModel = capabilities.length > 0 && (!hasCommerceModel(capabilities, generationSettings) || Boolean(plan?.slots.some(slot => !hasCommerceModel(capabilities, slot))));
-  const resetModel = () => {
-    if (creation.current) return;
-    const preset = commerceGenerationPreset(capabilities);
-    setGenerationSettings(preset);
-    setPlan(current => current ? { ...current, slots: current.slots.map(slot => ({ ...slot, ...preset, ...(slot.outputSpec ? { aspectRatio: aPlusAspectRatio(slot.outputSpec) } : {}) })) } : current);
-    setError(undefined);
-    setStep(1);
-  };
   const preparePlan = async (previewOnly = false): Promise<CommercePlan> => {
       if (!gateway) throw new Error("电商服务暂未连接，请稍后重试。");
       if (creation.current) {
@@ -362,7 +353,7 @@ export function CommerceWizard({
         return creation.current.plan;
       }
       assertAnalysisReviewCurrent(brief.analysisReview,referenceSignature,brief.facts);
-      if (unavailableModel) throw new Error(IMAGE_MODEL_UPGRADE_MESSAGE);
+      if (unavailableModel) throw new Error("所选图片模型暂不可用，请重新选择图片模型。");
       if (!(packageFlow&&packageRecoveryRef.current?.resumeFingerprint) && !contentOnly && scene !== 'clone' && !references.some(reference => roleOf(reference) === 'product'))
         throw new Error("请上传至少一张清晰的真实商品图。");
       const description = brief.description?.trim() || [brief.name, brief.facts, brief.sellingPoints].filter(Boolean).join('\n');
@@ -452,7 +443,7 @@ export function CommerceWizard({
       scene,
       targetCount,
       isPoster
-        ? { ...generationSettings, aspectRatio: "3:4", resolution: "2K" }
+        ? { ...generationSettings, aspectRatio: "3:4" }
         : generationSettings,
     ).map((slot, index) => {
 
@@ -500,7 +491,7 @@ export function CommerceWizard({
               ? previous.instruction
               : instruction,
           referenceIds: scene === 'clone' ? [...preparedBrief.productReferenceIds, preparedBrief.styleReferenceIds[index]!]
-            : [...preparedBrief.productReferenceIds, ...preparedBrief.styleReferenceIds].slice(0, 14),
+            : [...preparedBrief.productReferenceIds, ...preparedBrief.styleReferenceIds].slice(0, 10),
         };
     });
     const nextPlan = { scene, brief: preparedBrief, templateId, slots };
@@ -562,7 +553,7 @@ export function CommerceWizard({
     const nextPlan = await preparePlan();
     await savePlan(nextPlan, generate);
   });
-  const textBilling = () => credits.confirm([{ operation: 'optimize', provider: 'doubao', model: 'doubao', resolution: '', count: 1 }]);
+  const textBilling = () => credits.confirm([{ operation: 'optimize', provider: 'gpt-6.1-sol', model: 'gpt-6.1-sol', resolution: '', count: 1 }]);
   const analyzeImages = async () => {
     if (!gateway) throw new Error('电商服务暂未连接。');
     if (!references.some(ref => roleOf(ref) === 'product')) throw new Error('请先上传真实商品图。');
@@ -582,7 +573,7 @@ export function CommerceWizard({
       if(latestPackageFingerprint.current!==fingerprint)throw Error('策划已保存在原订单，当前资料已变化，请恢复原设置。');
       if(!updated.planning)throw Error('原订单策划待核对，请勿重复购买。');return updated.planning;
     })():await(async()=>{
-    const response = await requestCreativeTextOptimization({ field: 'strategy', text: `为这些模块制定视觉策略与简短文案。\n模块：${detailModules.join('、')}`, expectedModules: detailModules, productContext, chatModel: 'doubao', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 4000 });
+    const response = await requestCreativeTextOptimization({ field: 'strategy', text: `为这些模块制定视觉策略与简短文案。\n模块：${detailModules.join('、')}`, expectedModules: detailModules, productContext, chatModel: 'gpt-6.1-sol', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 4000 });
     notifyCreditsChanged();
     return parseCreativeStrategy(JSON.parse(response.text), detailModules);
     })();
@@ -599,7 +590,7 @@ export function CommerceWizard({
     if(packageFlow&&packageOrderRef.current)throw Error('整套预算已包含 A+ 策划，请先完成或取消原订单，再单独生成其他文案。');
     assertAnalysisReviewCurrent(brief.analysisReview,referenceSignature,brief.facts);
     if (!brief.name.trim() && !brief.description?.trim()) throw new Error('请先填写商品资料。');
-    const response = await requestCreativeTextOptimization({ field: 'listingCopy', text: '依据 productContext 中已确认的商品资料生成上架文案。', productContext, chatModel: 'doubao', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 6000 });
+    const response = await requestCreativeTextOptimization({ field: 'listingCopy', text: '依据 productContext 中已确认的商品资料生成上架文案。', productContext, chatModel: 'gpt-6.1-sol', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 6000 });
     notifyCreditsChanged();
     patch({ listingCopy: creativeListingCopySchema.parse(JSON.parse(response.text)) });
   });
@@ -638,12 +629,11 @@ export function CommerceWizard({
     stage={editorStage} setStage={setEditorStage} instruction={instruction} setInstruction={value => { invalidatePreview(); setInstruction(value); }}
     plan={plan} setPlan={setPlan} showPlan={Boolean(showPlan)} selectedSlotId={selectedSlotId} selectSlot={setSelectedSlotId}
     prepare={prepare} save={save} close={onClose} importUrl={importReferenceUrl} generateStrategy={generateStrategy} generateListing={generateListingCopy}
-    textFee={packageFlow?<span>已包含在整套预算中</span>:<CreditFee items={[{ operation: 'optimize', provider: 'doubao', model: 'doubao', resolution: '', count: 1 }]} />}
+    textFee={packageFlow?<span>已包含在整套预算中</span>:<CreditFee items={[{ operation: 'optimize', provider: 'gpt-6.1-sol', model: 'gpt-6.1-sol', resolution: '', count: 1 }]} />}
     fee={packageFlow?<span>{packageOrder?'最高冻结 '+formatCredits(packageOrder.quote.totalMinor)+' 积分':'请先确认整套预算'}</span>:<CreditFee items={feeSlots.map(slot => imageCreditItem({ ...slot, count: 1 }))} />}
-    productContext={productContext} chatModel={'doubao'} setChatModel={setSelectedChatModel}
+    productContext={productContext} chatModel={'gpt-6.1-sol'} setChatModel={setSelectedChatModel}
     busy={busy} recovering={recoveringCreate} active={active} error={error} total={plannedCount}
     unavailableModel={unavailableModel}
-    resetModel={resetModel}
   />;
   return (
     <section
@@ -756,8 +746,8 @@ export function CommerceWizard({
                   <details className={styles.advancedOptions} open={contentOnly || undefined}>
                     <summary>高级设置 · 平台、风格、数量与分图</summary>
                   <label>文字优化模型<CommerceSelect aria-label="文字优化模型" disabled={busy || recoveringCreate}
-                    value={'doubao'} onChange={setSelectedChatModel}>
-                    <option value="doubao">豆包</option>
+                    value={'gpt-6.1-sol'} onChange={setSelectedChatModel}>
+                    <option value="gpt-6.1-sol">GPT-6.1 Sol</option>
                   </CommerceSelect></label>
                   <CreativeTextField productContext={productContext} field={contentOnly ? "title" : "name"} label={contentOnly ? "海报标题" : "商品名称"} maxLength={160} value={brief.name} onChange={(name) => patch({ name })} />
                   <div className={styles.twoColumns}>
@@ -930,7 +920,6 @@ export function CommerceWizard({
               </fieldset>
             </div>
             {error && <p role="alert">{error}</p>}
-            {unavailableModel && !recoveringCreate && <p role="alert">{IMAGE_MODEL_UPGRADE_MESSAGE}<button type="button" disabled={busy} onClick={resetModel}>使用当前默认参数创建新版本</button></p>}
             {recoveringCreate && !busy && <p className={styles.note}>已保留本次方案，点击生成或保存将恢复同一任务。</p>}
             <div className={`${styles.actions} ${styles.wizardControls}`}>
               <div className={styles.generationSummary}><p className={styles.note}>

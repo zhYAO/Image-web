@@ -8,14 +8,14 @@ describe('explicit creation modes', () => {
   setupWorkspaceTest();
   afterEach(() => window.history.replaceState({}, '', '/'));
 
-  it('submits a descriptive prompt to Seedream when image creation is selected', async () => {
+  it('submits a descriptive prompt to OpenAI when image creation is selected', async () => {
     const gateway = createTestGateway(CapturingGateway);
     render(<UnifiedWorkspace gateway={gateway} />);
     await screen.findByText('你好，想创作什么？');
     act(() => {
       const store = useWorkspaceStore.getState();
-      store.setSelectedProvider('seedream');
-      store.setSelectedModelId('doubao-seedream-5.0-pro');
+      store.setSelectedProvider('openai');
+      store.setSelectedModelId('gpt-image-2.6-flare');
       store.setCount(1);
       store.setAspectRatio('4:3');
     });
@@ -27,7 +27,7 @@ describe('explicit creation modes', () => {
     await waitFor(() => expect(gateway.lastImageRequest ?? gateway.lastChatRequest).toBeDefined());
     expect(gateway.lastImageRequest).toMatchObject({
       prompt: '一只橘猫坐在窗边，午后阳光，写实摄影',
-      provider: 'seedream', model: 'doubao-seedream-5.0-pro', count: 1, aspectRatio: '4:3', resolution: '2K',
+      provider: 'openai', model: 'gpt-image-2.6-flare', count: 1, aspectRatio: '4:3', resolution: '1K',
     });
     expect(gateway.lastChatRequest).toBeUndefined();
   });

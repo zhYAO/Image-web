@@ -385,14 +385,18 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       setHealth(nextHealth);
       setModelsError(undefined);
       const available = nextCapabilities.filter(capability => nextHealth.find(item => item.provider === capability.provider)?.status !== 'unavailable');
-      const defaults = normalizeGenerationSelection(available.length ? available : nextCapabilities, { aspectRatio: '1:1', count: 1, resolution: '2K' });
+      const defaults = normalizeGenerationSelection(available.length ? available : nextCapabilities, { aspectRatio: '1:1', count: 1, resolution: '1K' });
       composerDefaults.current = { aspectRatio: defaults.aspectRatio, count: defaults.count, resolution: defaults.resolution,
         selectedProvider: defaults.provider, selectedModelId: defaults.model };
-      // Only fill missing defaults. A late response must not overwrite a restored draft or user choice.
+      // Fill missing defaults or normalize drafts whose model/params are no longer in current capabilities.
       const current = useWorkspaceStore.getState();
-      if (!current.selectedProvider || !current.selectedModelId) {
+      const currentCapability = findModelCapability(nextCapabilities, current.selectedProvider, current.selectedModelId);
+      if (!current.selectedProvider || !current.selectedModelId || !currentCapability
+        || !currentCapability.model.aspectRatios.includes(current.aspectRatio)
+        || !currentCapability.model.resolutions.includes(current.resolution)) {
         const initial = normalizeGenerationSelection(available.length ? available : nextCapabilities, {
           aspectRatio: current.aspectRatio, count: 1, resolution: current.resolution,
+          ...(currentCapability ? { provider: currentCapability.provider, model: currentCapability.model.id } : {}),
         });
         setSelectedProvider(initial.provider);
         setSelectedModelId(initial.model);
@@ -461,7 +465,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     const stillHere = current.activeComposerSessionId === sourceId && routeRef.current?.kind !== 'outside' && routeRef.current?.kind !== 'catalogue';
     if (isLocalCommerceDraft(sourceId)) current.transferComposer(sourceId, task.sessionId);
     updateSessions([{ ...sessionsRef.current.find(item => item.id === task.sessionId)!, id: task.sessionId,
-      title: sessionsRef.current.find(item => item.id === task.sessionId)?.title ?? ('engine' in task ? task.plan.brief.name : task.brief.name),
+      title: sessionsRef.current.find(item => item.id === task.sessionId)?.title ?? task.brief.name,
       status: 'active', createdAt: task.createdAt, updatedAt: task.updatedAt, activityTypes: ['commerce'] },
       ...sessionsRef.current.filter(item => item.id !== task.sessionId)]);
     if (stillHere) {
@@ -872,7 +876,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     // The image switch is explicit generation intent; descriptions need no command prefix.
     const generate = imageCreationEnabled && !isCommerceDiscussion(prompt) && !hasTextOnlyImageIntent(prompt);
     if (generate && !findModelCapability(capabilities, selectedProvider, selectedModelId)) {
-      setFeedback({ message: '所选图片模型已停止新生成，请主动更新为 Seedream 5.0 Pro。' });
+      setFeedback({ message: '所选图片模型暂不可用，请重新选择模型。' });
       return;
     }
     const activeProvider = generate ? selectedProvider : selectedChatModel;
@@ -1238,7 +1242,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
               items={activeRuntime?.timeline ?? []} references={references} capabilities={commerceCapabilities}
               timelineLoading={(initializing && (!route || route.kind === 'session')) || activeRuntime?.loadStatus === 'loading'
                 || (route?.kind === 'session' && activeSessionId !== route.sessionId)}
-              settings={{ provider: selectedProvider ?? 'seedream', model: selectedModelId ?? 'doubao-seedream-5.0-pro', aspectRatio, resolution }}
+              settings={{ provider: selectedProvider ?? 'openai', model: selectedModelId ?? 'gpt-image-2.6-flare', aspectRatio, resolution }}
               onPrepareApparelModelPrompt={(prompt, apparelReferences) => {
                 if (!isOwnerCurrent() || preparingReferences || apparelReferences.length > MAX_REFERENCES) return false;
                 const current = useWorkspaceStore.getState();
@@ -1295,10 +1299,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
           </div>
           {!legacyCommercePending && !commerceActive && !(commerceLaunch?.sessionId === activeSessionId && commerceMode?.sessionId !== activeSessionId) && <div className={styles.composerDock}>
             {showScrollToBottom && <ActionButton aria-label="回到底部" className={styles.scrollToBottom} icon={<ArrowDown size={17} />} onClick={() => scrollToBottom('smooth')} shape="circle" />}
-            {imageCreationEnabled && !modelsLoading && capabilities.length > 0 && !selectedModel && <p role="alert">
-              当前草稿的图片模型已停止新生成，请主动更新模型后发送。
-              <ActionButton onClick={() => { const current = capabilities[0]; const model = current?.models[0]; if (current && model) selectModel(current.provider, model.id); }}>更新为 Seedream 5.0 Pro</ActionButton>
-            </p>}
             <UnifiedComposer
               activePopover={activePopover}
               aspectRatio={aspectRatio}

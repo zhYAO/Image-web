@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { commerceExportSchema, apparelExportSchema, apparelExportResultSchema, type CommerceTask } from '@zimage/domain';
+import { commerceExportSchema, type CommerceTask } from '@zimage/domain';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
 import { createCommerceService } from '@/server/commerce/commerce-service';
 import { renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream, type ExportImage } from '@/server/commerce/commerce-export';
-import { createApparelService } from '@/server/apparel/apparel-service';
 import { ApiRouteError } from '@/server/api-error';
 import { canExportCommerceSafePng } from '@/features/commerce/commerce-safe-export';
 import { downloadExportSource } from '@/server/commerce/export-source';
@@ -32,18 +31,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const { id } = await context.params;
     const raw = await readJson(request);
     const admin: SupabaseClient = createSupabaseAdminClient();
-    if (new URL(request.url).searchParams.get('engine') === 'apparel-catalog') {
-      if (raw && typeof raw === 'object' && 'safeExport' in raw) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '服装固定排版不支持此安全导出。' });
-      const input = apparelExportSchema.parse(raw), service = createApparelService(admin);
-      const manifest = apparelExportResultSchema.parse(await service.dispatch(userId,'export',id,input,correlationId));
-      async function* files() {
-        for (const item of manifest.items) {
-          const asset = await service.asset(userId,id,item.id,correlationId);
-          yield { name: item.name, bytes: asset.bytes };
-        }
-      }
-      return new Response(zipCommerceStream(files()), { headers: { 'content-type':'application/zip','content-disposition':'attachment; filename="apparel-catalog.zip"','cache-control':'private, no-store' } });
-    }
     const input = requestSchema.parse(raw);
     const service = createCommerceService(admin);
     const task = await service.dispatch(userId, 'get', id, {}, correlationId) as CommerceTask;
