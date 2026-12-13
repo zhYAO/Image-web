@@ -462,7 +462,7 @@ export function CommerceWorkspace({
   );
   if (activeScene === 'apparel-catalog' && sessionId) return <section className={styles.commerceRoot}>
     <header className={styles.workbenchHeader}><Link href="/create"><ArrowLeft size={15}/>创作方式</Link><span>服装商品图片</span></header>
-    <Suspense fallback={<p role="status">正在载入服装商品图片…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:new`} ownerKey={ownerKey} sessionId={sessionId} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>
+    <Suspense fallback={<p role="status">正在载入服装商品图片…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:new`} ownerKey={ownerKey} sessionId={sessionId} gateway={gateway} ensureSession={ensureSession} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>
   </section>;
   return (
     <section className={hasCommerce ? styles.commerceRoot : undefined}>
@@ -697,22 +697,13 @@ export function CommerceWorkspace({
       {hasCommerce && visible.length > 0 && !coordinatedLoading && (
         <details className={styles.relatedConversation}>
           <summary>查看此会话的聊天与其他图片（{visible.length}）</summary>
-          {visible.map((item) => (
-            <div key={item.id}>
-              {renderTimeline([item], false, hasCommerce, false)}
-            </div>
-          ))}
+          {renderTimeline(visible, false, true, false)}
         </details>
       )}
-      {!hasCommerce &&
-        !coordinatedLoading &&
-        visible.map((item) => (
-          <div key={item.id}>{renderTimeline([item], false, false, false)}</div>
-        ))}
       {renderTimeline(
-        [],
+        hasCommerce || coordinatedLoading ? [] : visible,
         true,
-        hasCommerce || Boolean(visible.length),
+        hasCommerce,
         coordinatedLoading,
       )}
     </section>

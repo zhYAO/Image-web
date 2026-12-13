@@ -29,6 +29,19 @@ function sse(frames: string[]): Response {
 }
 
 describe('HttpWorkspaceGateway', () => {
+  it('shares an in-flight status request but refreshes after activation', async () => {
+    const status = (state: string) => json({
+      registryVersion: 'v1', capabilities: [],
+      health: [{ provider: 'openai', checkedAt: '2026-12-13T01:02:03Z', status: state }],
+    });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(status('unavailable')).mockResolvedValueOnce(status('healthy'));
+    const gateway = new HttpWorkspaceGateway({ fetcher });
+    const [, health] = await Promise.all([gateway.getProviderCapabilities(), gateway.getProviderHealth()]);
+    expect(health[0]?.status).toBe('unavailable');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await gateway.getProviderHealth())[0]?.status).toBe('healthy');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it('normalizes the upload copy used by direct images while retaining the original reference', async () => {
     const file = new File([referencePng], 'reference.jpg', { type: 'image/jpeg' });
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {

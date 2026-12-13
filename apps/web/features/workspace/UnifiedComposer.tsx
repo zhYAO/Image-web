@@ -263,30 +263,12 @@ export function UnifiedComposer({
           />
         </div>
         <div className={styles.submitGroup}>
-          <CreditFee
-            items={
-              imageCreationEnabled
-                ? [
-                    imageCreditItem({
-                      provider: selectedProvider,
-                      model: selectedModel?.id,
-                      resolution,
-                      count: 1,
-                    }),
-                  ]
-                : [
-                    {
-                      operation: "chat",
-                      provider: selectedChatModel,
-                      model: selectedChatModel,
-                      resolution: "",
-                      count: 1,
-                    },
-                  ]
-            }
-          />
-
-          {quota && (
+          {imageCreationEnabled && (
+            <CreditFee items={[imageCreditItem({
+              provider: selectedProvider, model: selectedModel?.id, resolution, count: 1,
+            })]} />
+          )}
+          {imageCreationEnabled && quota && (
             <span className={styles.quotaText}>
               ✦ {Math.max(0, quota.limit - quota.used)} 张
             </span>

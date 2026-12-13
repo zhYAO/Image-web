@@ -34,9 +34,10 @@ function setup(){
 }
 beforeEach(()=>{sessionStorage.clear();});
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs();sessionStorage.clear();});
-it('keeps separately billed field optimization out of the package flow',async()=>{
+it('offers optional field optimization without automatically billing it',async()=>{
  const t=setup();render(<CommerceWizard {...t.props}/>);await screen.findByRole('button',{name:'查看整套最高费用'});
- expect(screen.queryByRole('button',{name:'AI 优化当前内容'})).toBeNull();
+ expect(screen.getAllByRole('button',{name:'AI 优化当前内容'}).length).toBeGreaterThan(0);
+ expect(t.posts).toHaveLength(0);
 });
 it('uses one package from analysis to output without the legacy text or image billing path',async()=>{
  const t=setup();render(<CommerceWizard {...t.props}/>);const quoteButton=await screen.findByRole('button',{name:'查看整套最高费用'});await waitFor(()=>expect(quoteButton).toBeEnabled());fireEvent.click(quoteButton);await screen.findByText(/最高冻结 2.50/);fireEvent.click(screen.getByRole('button',{name:'确认预算并分析'}));

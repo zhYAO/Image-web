@@ -10,4 +10,21 @@ select throws_ok($$select public.credit_admin(input||jsonb_build_object('request
 select throws_ok($$select public.credit_admin(jsonb_set(input||jsonb_build_object('requestId',gen_random_uuid(),'version','large-price'),'{prices,0,unitMinor}','1000001'))from openai_admin_fixture$$,'P0001','invalid_credit_prices','out-of-range price is rejected');
 select throws_ok($$select public.credit_admin(jsonb_set(input||jsonb_build_object('requestId',gen_random_uuid(),'version','string-price'),'{prices,0,unitMinor}','"100"'))from openai_admin_fixture$$,'P0001','invalid_credit_prices','string amount cannot corrupt numeric catalog');
 select is(public.assert_chat_provider_available('openai'),false,'price publication never enables provider execution');
+select ok((select current_prices.prices @> old_prices.prices
+  from private.credit_price_versions current_prices, private.credit_price_versions old_prices
+  where current_prices.version='2026-12-13.1' and old_prices.version='2026-10-12.1'),
+  'shared catalog retains every price used by the previous website');
+update private.credit_settings set version='2026-12-13.1' where singleton;
+update private.chat_usage_settings set enabled=true,version='2026-12-13.1' where model='gpt-6.1-sol';
+select is((select jsonb_object_agg((p->>'operation') || '/' || (p->>'model'),p->'unitMinor')
+  from jsonb_array_elements(public.credit_dispatch(null,'catalog','{}')->'prices') p
+  where p->>'provider' in ('gpt-6.1-sol','openai')),
+  '{"chat/gpt-6.1-sol":162,"optimize/gpt-6.1-sol":20,"image/gpt-image-2.6-flare":100,"image/gpt-image-2.6-sunburst":100}'::jsonb,
+  'the workspace receives both image prices, text optimization and the chat reserve cap');
+select ok(private.chat_usage_amount(private.chat_usage_config('gpt-6.1-sol'),162,
+  '{"providerRequestId":"quote-only","finishReason":"stop","resolvedModel":"gpt-6.1-sol","meteringVersion":2,
+    "serviceTier":"default","cacheTtl":"30m","inputTokens":1000,"outputTokens":500,
+    "cachedInputTokens":0,"cacheWriteTokens":0,"totalTokens":1500}')
+  @> '{"captureMinor":10,"releaseMinor":152,"pendingMinor":0}'::jsonb,
+  'standard usage settles once and releases the rest of the cap');
 select finish();rollback;

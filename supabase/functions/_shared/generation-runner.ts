@@ -1,6 +1,10 @@
 import {
+  generateGeminiImage,
   generateOpenAiImage,
+  generateSeedreamImage,
   ImageProviderError,
+  SEEDREAM_PLAN_IMAGE_ENDPOINT,
+  SEEDREAM_STANDARD_IMAGE_ENDPOINT,
   type ImageAspectRatio,
   type ImageResolution,
   type ProviderImageResult,
@@ -38,7 +42,7 @@ export interface ClaimedGeneration {
   model: string;
   params: { aspectRatio: ImageAspectRatio; referenceIds?: string[]; resolution: ImageResolution; targetWidth?: number; targetHeight?: number };
   prompt: string;
-  provider: 'openai';
+  provider: 'gemini' | 'seedream' | 'openai';
   readCount: number;
   references: QueueReference[];
   sessionId: string;
@@ -90,14 +94,14 @@ export function parseClaim(value: unknown): ClaimedGeneration | QueueAction | nu
     || !Number.isSafeInteger(claim.readCount)
     || !isUuid(claim.sessionId)
     || !isUuid(claim.userId)
-    || claim.provider !== 'openai'
+    || (claim.provider !== 'gemini' && claim.provider !== 'seedream' && claim.provider !== 'openai')
     || typeof claim.model !== 'string'
     || typeof claim.prompt !== 'string'
     || !params
     || !['1:1', '3:4', '4:3', '9:16', '16:9'].includes(String(params.aspectRatio))
     || !['1K', '2K'].includes(String(params.resolution))
     || !referenceIds.every(isUuid)
-    || referenceIds.length > 10
+    || referenceIds.length > (claim.provider === 'openai' ? 10 : 14)
     || ((params.targetWidth !== undefined || params.targetHeight !== undefined) &&
       (!Number.isInteger(params.targetWidth) || !Number.isInteger(params.targetHeight) || Number(params.targetWidth) < 1 || Number(params.targetHeight) < 1 || Number(params.targetWidth) > 8192 || Number(params.targetHeight) > 8192))
   ) throw new Error('invalid_queue_claim');
@@ -177,6 +181,7 @@ function preparationDiagnostic(stage: PreparationStage, error: unknown) {
   const reason = error instanceof ReferenceDownloadFailure ? 'storage_download_failed'
     : error instanceof StageDeadline ? 'preparation_deadline'
       : error instanceof TypeError ? 'runtime_type_error'
+      : error instanceof Error && error.message === 'invalid_seedream_plan_endpoint' ? 'invalid_endpoint'
         : error instanceof Error && error.message.startsWith('missing_env:') ? 'missing_environment'
           : error instanceof Error && error.message === 'reference_count_mismatch' ? 'reference_count_mismatch'
             : error instanceof Error && error.message === 'reference_download_invalid' ? 'reference_bytes_invalid'
@@ -208,14 +213,28 @@ async function downloadReferences(admin: AdminClient, references: QueueReference
 }
 
 export function providerConfiguration(provider: ClaimedGeneration['provider'], model: string) {
-  if (
-    provider !== 'openai'
-    || Deno.env.get('ZIMAGE_OPENAI_ENABLED') !== 'true'
-    || !['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'].includes(model)
-  ) {
-    throw new Error('provider_unavailable');
+  if(provider==='openai'){
+    // processClaim checks the database before reading the provider configuration.
+    const override = Deno.env.get('ZIMAGE_OPENAI_ENABLED');
+    if((override !== undefined && override !== 'true')||!['gpt-image-2.6-sunburst','gpt-image-2.6-flare'].includes(model))throw new Error('provider_unavailable');
+    return {apiKey:env('OPENAI_API_KEY'),model};
   }
-  return { apiKey: env('OPENAI_API_KEY'), model };
+  // This persisted ID distinguishes new Plan jobs from already queued Pro jobs.
+  // Never reuse the shared Ark credential or reroute an old model to Plan.
+  if (provider === 'seedream' && model === 'doubao-seedream-5.0-pro') {
+    // This model is admitted only through the approved Plan route. Pin it rather
+    // than letting a legacy optional endpoint setting block reference preparation.
+    return { apiKey: env('ZIMAGE_SEEDREAM_PLAN_API_KEY'), model, endpoint: SEEDREAM_PLAN_IMAGE_ENDPOINT };
+  }
+  const seedreamEnvironment: Record<string, string> = {
+    'seedream-5.0-flash': 'ZIMAGE_SEEDREAM_FLASH_IMAGE_MODEL',
+    'seedream-5.0-pro': 'ZIMAGE_SEEDREAM_PRO_IMAGE_MODEL',
+    'seedream-4.5': 'ZIMAGE_SEEDREAM_IMAGE_MODEL',
+  };
+  if (provider === 'seedream' && !seedreamEnvironment[model]) throw new Error('unsupported_seedream_model');
+  return provider === 'gemini'
+    ? { apiKey: env('GEMINI_API_KEY'), model: env('ZIMAGE_GEMINI_IMAGE_MODEL') }
+    : { apiKey: env('ARK_API_KEY'), model: env(seedreamEnvironment[model]!), endpoint: SEEDREAM_STANDARD_IMAGE_ENDPOINT };
 }
 
 async function callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal) {
@@ -226,18 +245,17 @@ async function callProvider(claim: ClaimedGeneration, references: ProviderRefere
     const input = {
       aspectRatio: claim.params.aspectRatio,
       model: configuration.model,
+      legacySeedream: claim.model === 'seedream-4.5',
       prompt: claim.prompt,
       references,
       targetWidth: claim.params.targetWidth,
       targetHeight: claim.params.targetHeight,
       resolution: claim.params.resolution,
     };
-    return await generateOpenAiImage(
-      input,
-      configuration.apiKey,
-      fetch,
-      signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
-    );
+    if(claim.provider==='openai')return await generateOpenAiImage(input,configuration.apiKey,fetch,signal?AbortSignal.any([signal,controller.signal]):controller.signal);
+    return claim.provider === 'gemini'
+      ? await generateGeminiImage(input, configuration.apiKey, fetch, signal ? AbortSignal.any([signal, controller.signal]) : controller.signal)
+      : await generateSeedreamImage(input, configuration.apiKey, fetch, signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, configuration.endpoint);
   } finally {
     clearTimeout(timeout);
   }

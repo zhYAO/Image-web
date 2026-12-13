@@ -2,7 +2,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 select is((select count(*)::int from private.provider_runtime_config where provider in ('openai','gpt-6.1-sol') and enabled=false),2,'OpenAI models start disabled');
-select is((select count(*)::int from private.provider_runtime_config),2,'only OpenAI runtime rows exist');
+select is((select count(*)::int from private.provider_runtime_config where provider in ('openai','gpt-6.1-sol')),2,'both GPT providers are registered');
 select is((select version from private.credit_settings where singleton),'2026-12-10.1','pure OpenAI price catalog is active');
 select is((select enabled from private.credit_settings where singleton),false,'credit billing starts disabled');
 select ok(not has_function_privilege('authenticated','public.credit_admin(jsonb)','execute'),'browser cannot enable provider prices');

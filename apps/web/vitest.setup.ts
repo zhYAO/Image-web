@@ -13,11 +13,9 @@ HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); 
 // load SLA; retain the existing 10s deadline for local tests.
 configure({ asyncUtilTimeout: process.env.CI ? 30000 : 10000 });
 
-// Node 26 exposes an unavailable experimental localStorage as `undefined` when
-// no --localstorage-file is supplied. Vitest then keeps that Node global instead
-// of copying jsdom's browser storage into the test window.
+// Node may expose an empty Web Storage stub instead of jsdom storage.
 const jsdomWindow = (globalThis as typeof globalThis & { jsdom?: { window: Window } }).jsdom?.window;
-if (typeof window.localStorage === 'undefined' && jsdomWindow) {
+if (typeof window.localStorage?.getItem !== 'function' && jsdomWindow) {
   Object.defineProperty(window, 'localStorage', {
     configurable: true,
     value: jsdomWindow.localStorage,

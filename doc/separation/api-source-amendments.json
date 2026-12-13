@@ -19,8 +19,8 @@
       "path": "/api/uploads",
       "source": "apps/web/app/api/uploads/route.ts",
       "beforeSha256": "66ad3c251ab5adc663ccd1ecd948d8ea1ce416d5ca05d97e07bf9793cdab0c66",
-      "afterSha256": "488b9ace5a963671cc067cda87ab40ea6ef935f60bd6de1add35606566631b5b",
-      "reason": "Bound upload ingestion before parsing and retain route-owned identity/cookie checks, GET/POST DTOs and durable reference intents."
+      "afterSha256": "aa3746a2396fe26ea2ae4159f6e6d8eb7ffe93330e0883082f2c952e52e96242",
+      "reason": "Bound upload ingestion before parsing and retain route-owned identity/cookie checks, GET/POST DTOs and durable reference intents. Distinguish upload timeouts from finalization failures, retaining compensation and safe diagnostics."
     },
     {
       "path": "/api/creative-tasks/mock-apparel-render",

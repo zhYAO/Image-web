@@ -105,3 +105,16 @@ describe('field optimization safeguards', () => {
     expect(unchanged.changeType).toBe('unchanged');
   });
 });
+
+it('distinguishes product and style references for image-only copy and rejects invented quantities', async () => {
+  const imageContext = {sessionId:crypto.randomUUID(), references:[{id:crypto.randomUUID(),role:'product' as const}]};
+  const input = {field:'description' as const, text:'', imageContext};
+  const result = await optimizeCreativeText(input, async function* (prompt) {
+    expect(prompt).toContain('product 是真实商品');
+    expect(prompt).toContain('style 只提供构图');
+    expect(prompt).not.toContain(imageContext.sessionId);
+    yield JSON.stringify({text:'浅色衬衫，翻领搭配直筒轮廓。'});
+  });
+  expect(result.text).toContain('衬衫');
+  expect(() => validateOptimizedText(input,'轻薄衬衫，100%纯棉')).toThrow();
+});

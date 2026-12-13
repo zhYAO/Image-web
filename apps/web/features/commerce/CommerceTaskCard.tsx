@@ -19,6 +19,7 @@ import {
 } from "@zimage/domain";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CopyImages, savedCopyImages } from "./copy-images";
 import { CommercePlanFields } from "./CommercePlanFields";
 import { CommerceDetailPreview } from "./CommerceDetailPreview";
 import {
@@ -878,6 +879,7 @@ export function CommerceTaskCard({
             影响：{edit.indexes.map((index) => `第 ${index + 1} 张`).join("、")}
             。保存后还需确认生成；仅重新生成选中的图片。
           </p>
+          <CopyImages.Provider value={savedCopyImages(task.sessionId, task.brief.productReferenceIds, task.brief.styleReferenceIds)}>
           <CommercePlanFields
             hideGeneration={COMMERCE_PRIMARY_SCENE_IDS.some(scene => scene === task.scene)}
             disabled={busy}
@@ -902,6 +904,7 @@ export function CommerceTaskCard({
               })
             }
           />
+          </CopyImages.Provider>
           <div className={styles.actions}>
             <button
               className={styles.primary}

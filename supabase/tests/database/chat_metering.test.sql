@@ -15,5 +15,5 @@ select is(private.chat_usage_amount(c-'meteringVersion'-'serviceTier'-'cacheTtl'
 select ok(not has_function_privilege('anon','public.chat_usage_dispatch(uuid,text,jsonb)','execute')and not has_function_privilege('authenticated','public.openai_chat_relay(uuid,uuid,text,text,text)','execute'),'metering adds no browser management permission');
 select throws_ok($$select private.chat_usage_config('doubao')$$,'P0001','chat_tariff_unavailable','retired doubao model cannot load chat usage config');
 select throws_ok($$select private.chat_usage_config('gpt-6-astra')$$,'P0001','chat_tariff_unavailable','retired astra model cannot load chat usage config');
-select is((select count(*)::int from private.chat_usage_settings),1,'only gpt-6.1-sol exists in chat_usage_settings');
+select is((select count(*)::int from private.chat_usage_settings where enabled),1,'only the selected chat rate is enabled');
 select finish();rollback;

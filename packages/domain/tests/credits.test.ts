@@ -10,7 +10,7 @@ import {
 describe("credit pricing", () => {
   it("validates the OpenAI-only trial credit catalog", () => {
     const parsed = creditCatalogSchema.parse(TRIAL_CREDIT_CATALOG);
-    expect(parsed.version).toBe("2026-12-10.1");
+    expect(parsed.version).toBe("2026-12-13.1");
     expect(parsed.prices.map((p) => `${p.operation}:${p.provider}:${p.model}:${p.resolution}`)).toEqual([
       "image:openai:gpt-image-2.6-flare:1K",
       "image:openai:gpt-image-2.6-sunburst:1K",
@@ -34,7 +34,7 @@ describe("credit pricing", () => {
         imageCreditItem({ resolution: "1K", count: 2 }),
         { operation: "chat", provider: "gpt-6.1-sol", model: "gpt-6.1-sol", resolution: "", count: 1 },
       ]).totalMinor,
-    ).toBe(313);
+    ).toBe(362);
   });
   it("does not silently quote unsupported selections as free", () => {
     expect(() =>

@@ -125,6 +125,20 @@ describe('UnifiedWorkspace', () => {
     expect(screen.getAllByText('生成需要重试的商品图')).toHaveLength(1);
   });
 
+  it.each([
+    ['尚无近期运行样本，请在提交前确认。', '已启用'],
+    ['近期错误率升高，提交前请确认。', '服务降级'],
+  ])('presents image health for %s', async (message, label) => {
+    const gateway = createTestGateway(OpenAiDegradedGateway);
+    const health = await gateway.getProviderHealth();
+    gateway.getProviderHealth = async () => health.map(item => ({ ...item, message }));
+    render(<UnifiedWorkspace gateway={gateway} />);
+    await screen.findByText('你好，想创作什么？');
+    fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /^生成模型/ }));
+    expect(screen.getByRole('option', { name: /GPT Image 2\.6 Flare/ })).toHaveTextContent(label);
+  });
+
   it('uses the first available image provider for the initial image request', async () => {
     const gateway = createTestGateway(OpenAiDegradedGateway);
     render(<UnifiedWorkspace gateway={gateway} />);
@@ -151,8 +165,15 @@ describe('UnifiedWorkspace', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
 
-    expect(await screen.findByText('所选服务暂时不可用，请选择其他 provider。')).toBeInTheDocument();
+    expect(await screen.findByText('生图服务暂未启用，已保留你的输入。')).toBeInTheDocument();
     expect(gateway.lastImageRequest).toBeUndefined();
+    gateway.getProviderHealth = () => createTestGateway(OpenAiDegradedGateway).getProviderHealth();
+    fireEvent.click(screen.getByRole('button', { name: '刷新模型状态' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送创作请求' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: '创作输入' })).toHaveValue('请生成一张白底马克杯商品图');
+    expect(gateway.lastImageRequest).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
+    await waitFor(() => expect(gateway.lastImageRequest?.provider).toBe('openai'));
   });
 
   it('allows ordinary chat when only the selected image provider is unavailable', async () => {

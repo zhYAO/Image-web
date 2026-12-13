@@ -58,7 +58,7 @@ export async function handleOpenAiText(request: Request, d: Dependencies): Promi
       if (typeof b.prompt !== 'string' || b.prompt.length < 1 || b.prompt.length > 40000) throw Error();
       if (b.operation === 'optimize' && (!b.input || typeof b.input !== 'object')) throw Error();
       const images = b.images ?? [];
-      if (!Array.isArray(images) || images.length > 10 || (b.operation !== 'analysis' && images.length)) throw Error();
+      if (!Array.isArray(images) || images.length > 10 || (b.operation === 'planning' && images.length) || (b.operation === 'optimize' && images.length > 3)) throw Error();
       for (const i of images) {
         if (
           !i
@@ -150,7 +150,11 @@ export async function handleOpenAiText(request: Request, d: Dependencies): Promi
       ?.trim();
     if (b.operation === 'optimize' && !c.model) c.model = expected ?? '';
     if (expected !== 'gpt-6.1-sol' || c.model !== expected) return notStarted();
-    if (b.operation === 'analysis' && JSON.stringify(c.references) !== JSON.stringify(payload.references)) throw Error();
+    if (b.operation === 'analysis' || images.length) {
+      const refs = c.references;
+      if (!Array.isArray(refs) || refs.length !== images.length ||
+        images.some((image, i) => refs[i]?.id !== image.id || refs[i]?.role !== image.role)) return notStarted();
+    }
     const claimed = await call('claim');
     if (claimed.action === 'replay' && claimed.receipt) {
       return Response.json(claimed.receipt, { headers: { 'cache-control': 'no-store' } });

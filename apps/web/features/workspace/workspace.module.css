@@ -749,7 +749,12 @@
   font-size: inherit;
 }
 
+.assistantBubble:has(.streamCursor) { position: relative; }
 .streamCursor {
+  position: absolute;
+  right: 5px;
+  bottom: 14px;
+  pointer-events: none;
   display: inline-block;
   margin-inline-start: 3px;
   color: var(--z-muted);
@@ -1314,7 +1319,6 @@
   border-radius: 50%;
   border: 1px solid var(--z-border);
 }
-.message,
 .statusFeedback {
   animation: surfaceFade var(--z-duration-overlay) ease both;
 }

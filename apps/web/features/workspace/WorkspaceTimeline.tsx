@@ -31,6 +31,8 @@ interface WorkspaceTimelineProps {
   loading?: boolean;
   optimisticImages?: OptimisticImageTurnView[];
   streamingText: string;
+  streamingMessageId?: string;
+  assistantKeys?: Record<string, string>;
   onDownloadBatch: (batch: GenerationBatch) => void;
   onRecreate: (batch: GenerationBatch, scope: RecreateScope, generationId?: string) => void;
   onRetryImage?: (turnId: string) => void;
@@ -275,6 +277,8 @@ export function WorkspaceTimeline({
   loading = false,
   optimisticImages = [],
   streamingText,
+  streamingMessageId,
+  assistantKeys,
   onDownloadBatch,
   onRecreate,
   onRetryImage,
@@ -316,15 +320,20 @@ export function WorkspaceTimeline({
     );
   }
 
+  // Keep the same keyed article and Markdown tree when the last delta is committed.
+  const live = streamingText ? {
+    id: streamingMessageId ?? 'streaming', role: 'assistant', content: streamingText, type: 'message',
+  } as const : undefined;
+  const rows = live ? [...items.filter(item => item.id !== live.id), live] : items;
   return (
     <div className={styles.timeline}>
-      {items.map((item) => {
+      {rows.map((item) => {
         if (item.type === 'message') {
           return (
-            <article className={`${styles.message} ${item.role === 'user' ? styles.messageUser : ''}`} key={item.id}>
+            <article className={`${styles.message} ${item.role === 'user' ? styles.messageUser : ''}`} key={assistantKeys?.[item.id] ?? item.id}>
               <div className={styles.avatar}>{item.role === 'user' ? <UserRound size={15} /> : <Bot size={16} />}</div>
               <div className={`${styles.bubble} ${item.role === 'assistant' ? styles.assistantBubble : ''}`}>
-                {item.role === 'assistant' ? <AssistantMessageContent content={item.content} /> : item.content}
+                {item.role === 'assistant' ? <AssistantMessageContent content={item.content} streaming={item === live && isChatStreaming} /> : item.content}
               </div>
             </article>
           );
@@ -347,27 +356,21 @@ export function WorkspaceTimeline({
           optimistic
         />
       ))}
-      {(streamingText || awaitingFirstDelta) && (
+      {!streamingText && awaitingFirstDelta && (
         <article className={styles.message}>
           <div className={styles.avatar}><Bot size={16} /></div>
-          {streamingText ? (
-            <div className={`${styles.bubble} ${styles.assistantBubble}`}>
-              <AssistantMessageContent content={streamingText} streaming={isChatStreaming} />
-            </div>
-          ) : (
-            <div className={`${styles.bubble} ${styles.bubbleLoading}`}>
-              <span
-                aria-label={zhCN.timeline.thinking}
-                className={styles.typingIndicator}
-                data-testid="chat-typing-indicator"
-                role="status"
-              >
-                <span className={styles.typingDot} />
-                <span className={styles.typingDot} />
-                <span className={styles.typingDot} />
-              </span>
-            </div>
-          )}
+          <div className={`${styles.bubble} ${styles.bubbleLoading}`}>
+            <span
+              aria-label={zhCN.timeline.thinking}
+              className={styles.typingIndicator}
+              data-testid="chat-typing-indicator"
+              role="status"
+            >
+              <span className={styles.typingDot} />
+              <span className={styles.typingDot} />
+              <span className={styles.typingDot} />
+            </span>
+          </div>
         </article>
       )}
     </div>

@@ -72,7 +72,7 @@ describe('openai text stage relay', () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('runs multimodal analysis through OpenAI Chat Completions with 30m cache & saves receipt before response', async () => {
+  it.each(['analysis', 'optimize'])('sends verified %s images and saves a receipt', async operation => {
     const actions: string[] = [];
     const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
       expect(name).toBe('openai_text_relay');
@@ -111,7 +111,9 @@ describe('openai text stage relay', () => {
       ]);
       return openAiOk();
     });
-    const r = await handleOpenAiText(request({}), { authorized: true, admin: { rpc }, env, fetcher });
+    const r = await handleOpenAiText(request(operation === 'optimize'
+      ? { operation, input: { imageContext: { sessionId: claimId, references: [{ id: claimId, role: 'product' }] } } }
+      : {}), { authorized: true, admin: { rpc }, env, fetcher });
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({
       text: '{"ok":true}',
@@ -234,4 +236,19 @@ describe('openai text stage relay', () => {
       expect(fetcher).not.toHaveBeenCalled();
     }
   });
+});
+
+it('does not send an optimization image when the inspected reference has a different role', async () => {
+  const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
+    data: args.p_action === 'inspect'
+      ? { action:'ready', model: 'gpt-6.1-sol', references:[{id:claimId,role:'style'}] }
+      : { notStarted: true },
+    error: null,
+  }));
+  const fetcher = vi.fn();
+  const r = await handleOpenAiText(request({ operation:'optimize', input:{ text:'文案' } }),
+    { authorized:true, admin:{rpc}, env, fetcher });
+  expect(r.status).toBe(503);
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(rpc.mock.calls.map(([,args]) => args.p_action)).toEqual(['inspect','reject_not_started']);
 });

@@ -508,15 +508,18 @@ describe('workspace presentation components', () => {
         items={[]}
         onDownloadBatch={vi.fn()}
         onRecreate={vi.fn()}
+        streamingMessageId="provisional-id"
         streamingText="已生成的回复文本"
       />,
     );
     expect(screen.getByTestId('chat-stream-cursor')).toBeInTheDocument();
 
+    const paragraph = await screen.findByText("已生成的回复文本");
     // Simulate the post-stream render where the parent promotes the
     // streaming text into the timeline items and clears streamingText.
     rerender(
       <WorkspaceTimeline
+        assistantKeys={{"m-assistant":"provisional-id"}}
         items={[
           {
             content: '给我一些配色建议',
@@ -545,7 +548,7 @@ describe('workspace presentation components', () => {
 
     // Cursor must be gone and only one assistant bubble may remain.
     expect(screen.queryByTestId('chat-stream-cursor')).not.toBeInTheDocument();
-    expect(await screen.findAllByText('已生成的回复文本')).toHaveLength(1);
+    expect(screen.getByText('已生成的回复文本')).toBe(paragraph);
   });
 
   it('renders completed assistant messages as standard chat Markdown with image preview', async () => {

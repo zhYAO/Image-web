@@ -2,7 +2,7 @@ import {CommercePackagePanel}from'./CommercePackagePanel';
 import {defaultPackageClient,type PackageRecovery}from'@/gateways/commerce-package-gateway';
 import {packageOrderViewSchema,formatCredits,type PackageOrderView}from'@zimage/domain';
 import { CommerceAnalysisPanel } from './CommerceAnalysisPanel';
-import { PreviewImage } from '@/features/controls/PreviewImage';
+import { ReferenceThumbnail } from './ReferenceThumbnail';
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
 import { imageCreditItem } from "@zimage/domain";
 import { CommerceEditor } from "./CommerceEditor";
@@ -48,6 +48,7 @@ import { submitCommerceOnce } from "./commerce-submission";
 import { isLocalCommerceDraft } from "@/features/workspace/workspace-route";
 import { notifyCreditsChanged } from "@/gateways/credit-events";
 import { requestCreativeTextOptimization } from '@/gateways/creative-text-gateway';
+import { CopyImages, useCopyImages, savedCopyImages } from "./copy-images";
 import { CreativeTextField } from "./CreativeTextField";
 import { useWorkspaceStore } from "@/store/workspace-store";
 
@@ -255,6 +256,20 @@ export function CommerceWizard({
   const referenceSignature = JSON.stringify(
     references.map((reference) => [referenceKey(reference), roleOf(reference)]),
   );
+  const copyImages = useCopyImages({
+    references, sessionId, gateway, roleOf, keyOf: referenceKey,
+    target: async () => {
+      const target = remoteSession.current ?? sessionId;
+      if (!isLocalCommerceDraft(target)) return target;
+      if (!ensureSession) throw Error('暂时无法创建会话。');
+      const id = await ensureSession(brief.name.trim() || definition.name, sessionRequest.current);
+      remoteSession.current = id;
+      saveCommerceDraft(storageKey, draftSnapshot());
+      return id;
+    },
+  }) ?? (packageOrder ? savedCopyImages(packageOrder.sessionId,
+    packageOrder.references.filter(r => r.role === 'product').map(r => r.id),
+    packageOrder.references.filter(r => r.role === 'style').map(r => r.id)) : undefined);
   const packageKey=(modules=detailModules,advanced=advancedAplus,model=generationSettings.model,platform=brief.platform,region=brief.region,language=brief.language)=>JSON.stringify({references:referenceSignature,modules,advanced,model,platform,region:region??'',language:language??''});
   const packageFingerprint=packageKey();
   const latestPackageFingerprint=useRef(packageFingerprint);useEffect(()=>{latestPackageFingerprint.current=packageFingerprint;},[packageFingerprint]);
@@ -566,14 +581,14 @@ export function CommerceWizard({
   };
   const generateStrategy = () => act(async () => {
     assertAnalysisReviewCurrent(brief.analysisReview,referenceSignature,brief.facts);
-    if (!brief.name.trim() && !brief.description?.trim()) throw new Error('请先填写商品资料。');
+    if (!copyImages && !brief.name.trim() && !brief.description?.trim()) throw new Error('请先填写商品资料。');
     const output=packageFlow?await(async()=>{
       const order=assertPackageCurrent();const fingerprint=latestPackageFingerprint.current;
       const updated=packageOrderViewSchema.parse(await defaultPackageClient.post({action:'plan',orderId:order.id,references:order.references}));receivePackageOrder(updated);notifyCreditsChanged();
       if(latestPackageFingerprint.current!==fingerprint)throw Error('策划已保存在原订单，当前资料已变化，请恢复原设置。');
       if(!updated.planning)throw Error('原订单策划待核对，请勿重复购买。');return updated.planning;
     })():await(async()=>{
-    const response = await requestCreativeTextOptimization({ field: 'strategy', text: `为这些模块制定视觉策略与简短文案。\n模块：${detailModules.join('、')}`, expectedModules: detailModules, productContext, chatModel: 'gpt-6.1-sol', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 4000 });
+    const response = await requestCreativeTextOptimization({ field: 'strategy', imageContext: await copyImages?.prepare(), text: `为这些模块制定视觉策略与简短文案。\n模块：${detailModules.join('、')}`, expectedModules: detailModules, productContext, chatModel: 'gpt-6.1-sol', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 4000 });
     notifyCreditsChanged();
     return parseCreativeStrategy(JSON.parse(response.text), detailModules);
     })();
@@ -589,14 +604,15 @@ export function CommerceWizard({
   const generateListingCopy = () => act(async () => {
     if(packageFlow&&packageOrderRef.current)throw Error('整套预算已包含 A+ 策划，请先完成或取消原订单，再单独生成其他文案。');
     assertAnalysisReviewCurrent(brief.analysisReview,referenceSignature,brief.facts);
-    if (!brief.name.trim() && !brief.description?.trim()) throw new Error('请先填写商品资料。');
-    const response = await requestCreativeTextOptimization({ field: 'listingCopy', text: '依据 productContext 中已确认的商品资料生成上架文案。', productContext, chatModel: 'gpt-6.1-sol', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 6000 });
+    if (!copyImages && !brief.name.trim() && !brief.description?.trim()) throw new Error('请先填写商品资料。');
+    const response = await requestCreativeTextOptimization({ field: 'listingCopy', imageContext: await copyImages?.prepare(), text: '依据 productContext 中已确认的商品资料生成上架文案。', productContext, chatModel: 'gpt-6.1-sol', requestId: crypto.randomUUID(), billing: textBilling(), maxLength: 6000 });
     notifyCreditsChanged();
     patch({ listingCopy: creativeListingCopySchema.parse(JSON.parse(response.text)) });
   });
   const plannedCount = scene === 'product-set' ? Object.values(categoryCounts).reduce((sum, value) => sum + value, 0) : scene === 'detail' ? detailModules.length * (advancedAplus ? 2 : 1) : scene === 'clone' ? references.filter(reference => roleOf(reference) === 'style').length : count;
   const feeSlots = Array.from({ length: plannedCount }, (_, index) => plan?.slots[index] ?? generationSettings);
-  if (['product-set', 'detail', 'clone', 'product-main'].includes(scene)) return <CommerceEditor
+  if (['product-set', 'detail', 'clone', 'product-main'].includes(scene)) return <CopyImages.Provider value={copyImages}><CommerceEditor
+    gateway={gateway}
     packageFlow={packageFlow}
     analysisPanel={packageFlow?<CommercePackagePanel fingerprint={packageFingerprint} recovery={packageRecovery} order={packageOrder} reviewMatches={!packageOrder?.review||(brief.facts===packageOrder.review.facts&&brief.name===packageOrder.review.name)} initialName={brief.name} prepare={preparePackageInput} onRecovery={writePackageRecovery} onOrder={receivePackageOrder} context={{platform:brief.platform,region:brief.region,language:brief.language}} onResume={resumePackage} onConfirmed={(facts,style,name)=>patch({name,facts,visualStrategy:style,analysisReview:{referenceSignature,facts,styleSummary:style}})}/>:scene==='detail'?<CommerceAnalysisPanel onManual={()=>patch({analysisReview:undefined})} signature={referenceSignature} onAnalyze={analyzeImages} onConfirm={(facts,style,signature)=>{if(signature===referenceSignature)patch({facts,visualStrategy:style,analysisReview:{referenceSignature:signature,facts,styleSummary:style}});}}/>:undefined}
     referenceSource={referenceSource} setReferenceSource={setReferenceSource} sceneTab={sceneTab} setSceneTab={setSceneTab}
@@ -634,8 +650,9 @@ export function CommerceWizard({
     productContext={productContext} chatModel={'gpt-6.1-sol'} setChatModel={setSelectedChatModel}
     busy={busy} recovering={recoveringCreate} active={active} error={error} total={plannedCount}
     unavailableModel={unavailableModel}
-  />;
+  /></CopyImages.Provider>;
   return (
+    <CopyImages.Provider value={copyImages}>
     <section
       aria-label={`${definition.name}向导`}
       className={`${styles.wizard} ${styles.wizardWorkbench} ${embedded ? styles.wizardEmbedded : ""}`}
@@ -696,14 +713,7 @@ export function CommerceWizard({
                   <div className={styles.references}>
                     {references.map((reference, index) => (
                       <div key={referenceKey(reference)}>
-                        {reference.previewUrl && (
-                          <PreviewImage
-                            width={80}
-                            height={80}
-                            src={reference.previewUrl}
-                            alt={reference.name}
-                          />
-                        )}
+                        <ReferenceThumbnail reference={reference} gateway={gateway} />
                         <span>{reference.name}</span>
                         <details className={styles.referenceRole}><summary>{roleOf(reference) === "product" ? "商品图" : "风格图"}</summary><label>
                           素材用途
@@ -1011,5 +1021,6 @@ export function CommerceWizard({
         </div>
       )}
     </section>
+    </CopyImages.Provider>
   );
 }

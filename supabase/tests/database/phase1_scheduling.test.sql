@@ -35,7 +35,7 @@ begin
 end;
 $$;
 update private.runtime_flags set enabled = false where flag = 'generation_enabled';
-update private.provider_runtime_config set enabled = false where provider = 'openai';
+update private.provider_runtime_config set enabled = false where provider in ('openai','seedream');
 
 select throws_ok(
   'select private.schedule_generation_worker()',

@@ -21,17 +21,17 @@ describe("credit accounting boundaries", () => {
     reserveMockCredits(state, "second", "second", item);
     reserveMockCredits(state, "first", "first", item);
     expect(state.wallet).toEqual({
-      availableMinor: 860,
-      frozenMinor: 140,
+      availableMinor: 800,
+      frozenMinor: 200,
       spentMinor: 0,
     });
     settleMockCredits(state, "first", true);
     settleMockCredits(state, "second", false);
     settleMockCredits(state, "second", false);
     expect(state.wallet).toEqual({
-      availableMinor: 930,
+      availableMinor: 900,
       frozenMinor: 0,
-      spentMinor: 70,
+      spentMinor: 100,
     });
     expect(state.ledger.filter((l) => l.kind === "release")).toHaveLength(1);
   });
@@ -160,7 +160,7 @@ describe("mock billing transactions", () => {
         sessionId: session.id,
         message: "hello",
         chatModel: "gpt-6.1-sol",
-        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 173 },
+        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 162 },
       })
       [Symbol.asyncIterator]();
     const first = stream.next();
@@ -169,9 +169,9 @@ describe("mock billing transactions", () => {
     await first;
     while (!(await stream.next()).done) {}
     expect(await gateway.getCreditWallet()).toEqual({
-      availableMinor: 827,
+      availableMinor: 838,
       frozenMinor: 0,
-      spentMinor: 173,
+      spentMinor: 162,
     });
   });
   it("never charges a chat against a missing session", async () => {
@@ -187,7 +187,7 @@ describe("mock billing transactions", () => {
         requestId: crypto.randomUUID(),
         sessionId: crypto.randomUUID(),
         message: "hello",
-        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 173 },
+        billing: { version: TRIAL_CREDIT_CATALOG.version, totalMinor: 162 },
       })
       [Symbol.asyncIterator]();
     await expect(stream.next()).rejects.toThrow();

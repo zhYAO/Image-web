@@ -29,7 +29,7 @@ function submissionFailure(error: { code?: string; message?: string } | null) {
   if (diagnostic.includes('provider_unavailable')) {
     return new ApiRouteError({
       code: 'provider_error',
-      message: '所选图片服务暂时不可用，请选择其他 provider。',
+      message: '生图服务暂时不可用，请稍后重试。',
       retryable: true,
       status: 503,
     });

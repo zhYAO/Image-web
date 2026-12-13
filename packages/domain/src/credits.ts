@@ -56,7 +56,7 @@ export const creditLedgerSchema = z.object({
 });
 export type CreditLedger = z.infer<typeof creditLedgerSchema>;
 export const TRIAL_CREDIT_CATALOG: CreditCatalog = {
-  version: "2026-12-10.1",
+  version: "2026-12-13.1",
   enabled: true,
   prices: [
     {
@@ -64,7 +64,7 @@ export const TRIAL_CREDIT_CATALOG: CreditCatalog = {
       provider: "openai",
       model: "gpt-image-2.6-flare",
       resolution: "1K",
-      unitMinor: 70,
+      unitMinor: 100,
       label: "GPT Image 2.6 Flare",
     },
     {
@@ -72,7 +72,7 @@ export const TRIAL_CREDIT_CATALOG: CreditCatalog = {
       provider: "openai",
       model: "gpt-image-2.6-sunburst",
       resolution: "1K",
-      unitMinor: 70,
+      unitMinor: 100,
       label: "GPT Image 2.6 Sunburst",
     },
     {
@@ -80,15 +80,15 @@ export const TRIAL_CREDIT_CATALOG: CreditCatalog = {
       provider: "gpt-6.1-sol",
       model: "gpt-6.1-sol",
       resolution: "",
-      unitMinor: 173,
+      unitMinor: 162,
       label: "GPT-6.1 Sol",
-      rateVersion: "2026-12-10.1",
+      rateVersion: "2026-12-13.1",
       billingMode: "usage_capped",
       tokenTariff: {
-        inputPerMillionNano: "14400000000",
-        cachedInputPerMillionNano: "720000000",
-        cacheWritePerMillionNano: "18000000000",
-        outputPerMillionNano: "72000000000",
+        inputPerMillionNano: "26835200000",
+        cachedInputPerMillionNano: "1341760000",
+        cacheWritePerMillionNano: "33544000000",
+        outputPerMillionNano: "134176000000",
         serviceTier: "default",
         cacheTtl: "30m",
         maxInputTokens: 32000,
@@ -100,7 +100,7 @@ export const TRIAL_CREDIT_CATALOG: CreditCatalog = {
       provider: "gpt-6.1-sol",
       model: "gpt-6.1-sol",
       resolution: "",
-      unitMinor: 11,
+      unitMinor: 20,
       label: "GPT-6.1 Sol 文字优化",
     },
   ],

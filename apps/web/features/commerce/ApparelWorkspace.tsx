@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { CopyImages, useCopyImages } from './copy-images';
+import type { CommerceWizardProps } from './CommerceWizard';
+import { CreativeTextField } from './CreativeTextField';
+import { isLocalCommerceDraft } from '@/features/workspace/workspace-route';
 
 import { PreviewImage, ImageGallery } from '@/features/controls/PreviewImage';
 
@@ -52,7 +56,7 @@ const keyOf = (ref: UploadReference) =>
     ? `${ref.name}:${ref.size}:${ref.file.lastModified}`
     : (ref.id ?? ref.name);
 
-interface Props {
+interface Props extends Partial<Pick<CommerceWizardProps, 'gateway' | 'ensureSession'>> {
   sessionId: string;
   ownerKey: string;
   references: UploadReference[];
@@ -62,6 +66,7 @@ interface Props {
 }
 
 export function ApparelWorkspace({
+  gateway, ensureSession,
   sessionId,
   ownerKey,
   references,
@@ -218,6 +223,17 @@ export function ApparelWorkspace({
       </label>
     </div>
   );
+  const copySession = useRef(crypto.randomUUID());
+  const copyImages = useCopyImages({
+    sessionId, gateway, keyOf,
+    references: materials.filter(r => roleOf(r).startsWith('main-') || roleOf(r) === 'display'),
+    roleOf: () => 'product',
+    target: async () => {
+      if (!isLocalCommerceDraft(sessionId)) return sessionId;
+      if (!ensureSession) throw Error('暂时无法创建会话。');
+      return ensureSession(draft.brief.name || '服装商品图片', copySession.current);
+    },
+  });
   const fields: Array<
     [keyof Omit<ApparelBrief, "measurements">, string, boolean?]
   > = [
@@ -254,25 +270,23 @@ export function ApparelWorkspace({
         </fieldset>
         <fieldset>
           <legend>商品资料</legend>
+          <CopyImages.Provider value={copyImages}>
           <div className={styles.fields}>
             {fields.map(([field, title, long]) => (
               <label key={field} className={long ? styles.wide : undefined}>
                 {title}
-                {long ? (
-                  <textarea
-                    aria-label={title}
-                    rows={3}
-                    maxLength={2000}
-                    value={draft.brief[field]}
-                    onChange={(event) => patch(field, event.target.value)}
+                {long || field === 'name' || field === 'color' ? (
+                  <CreativeTextField
+                    field={field === 'design' || field === 'fabric' ? 'description' : 'facts'}
+                    context={field === 'design' ? '服装设计细节' : field === 'fabric' ? '面料可见纹理，不推断成分' : title}
+                    productContext={{ name: draft.brief.name.slice(0, 160), facts: draft.brief.composition, scene: 'apparel-catalog' }}
+                    aria-label={title} multiline={long} rows={3} maxLength={field === 'name' ? 160 : field === 'composition' ? 1000 : long ? 2000 : 200}
+                    allowOptimization={Boolean(draft.brief[field].trim()) || !['composition','care'].includes(field)}
+                    value={draft.brief[field]} onChange={text => patch(field, text)}
                   />
                 ) : (
-                  <input
-                    aria-label={title}
-                    value={draft.brief[field]}
-                    maxLength={200}
-                    onChange={(event) => patch(field, event.target.value)}
-                  />
+                  <input aria-label={title} value={draft.brief[field]} maxLength={200}
+                    onChange={(event) => patch(field, event.target.value)} />
                 )}
               </label>
             ))}
@@ -300,6 +314,7 @@ export function ApparelWorkspace({
               ),
             )}
           </div>
+          </CopyImages.Provider>
         </fieldset>
         </div>
         <footer className={styles.actionBar}>

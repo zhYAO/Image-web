@@ -1,3 +1,4 @@
+import { loadOwnedAnalysisReferences } from '../commerce-analysis/owned-references';
 import { requestOpenAiStage, openaiEdgeConfiguration } from '@/server/commerce-package/package-providers';
 import { trackFinalizer } from '@/server/lifecycle/request-lifecycle';
 import {
@@ -337,9 +338,18 @@ export async function billedOptimize(
     });
   const recovering=op.status==='processing'||op.status==='needs_review';
   if (op.status !== 'reserved'&&!recovering) throw pendingCreditError();
+  let images: Awaited<ReturnType<typeof loadOwnedAnalysisReferences>> | undefined;
   if(!recovering)try {
     openaiEdgeConfiguration();
     await health.assertProviderAvailable(model);
+    if (input.imageContext) {
+      try {
+        images = await loadOwnedAnalysisReferences(admin, user, input.imageContext, 896);
+      } catch {
+        throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false,
+          message: '无法读取参考图，请检查图片或重新上传。' });
+      }
+    }
   }catch(error){await cancelUnclaimed(admin,user,requestId);throw error;}
   if (request.signal.aborted) {
     await cancelUnclaimed(admin, user, requestId);
@@ -355,7 +365,7 @@ export async function billedOptimize(
   let outputValidated = false;
   try {
     const result = await optimizeCreativeText(input, async function* (message) {
-      const receipt = await requestOpenAiStage({ userId: user, requestId, operation: 'optimize', ...(recovering ? { recoverOnly: true } : { prompt: message, input: { ...input, billing: undefined } }) });
+      const receipt = await requestOpenAiStage({ userId: user, requestId, operation: 'optimize', ...(recovering ? { recoverOnly: true } : { prompt: message, images, input: { ...input, billing: undefined } }) });
       yield receipt.text;
       upstreamDone = true;
     });

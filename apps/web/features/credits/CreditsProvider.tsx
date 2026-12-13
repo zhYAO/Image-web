@@ -17,6 +17,8 @@ import Link from "next/link";
 
 import { Coins } from "lucide-react";
 import {
+  IMAGE_PROVIDER_CAPABILITIES,
+  isActiveChatModel,
   formatCredits,
   quoteCredits,
   type CreditCatalog,
@@ -238,7 +240,7 @@ function useCreditDisplay(): Pick<CreditState, 'present' | 'catalog' | 'wallet' 
 function Prices({ catalog }: { catalog?: CreditCatalog }) {
   return (
     <>
-      <p>项目试行价。预览与保存方案免费；成功的文字优化即使撤销也会计费。</p>
+      <p>预览与保存方案免费。文字优化成功后计费，撤销修改不会退回积分。</p>
       <table className="credit-table">
         <thead>
           <tr>
@@ -247,7 +249,9 @@ function Prices({ catalog }: { catalog?: CreditCatalog }) {
           </tr>
         </thead>
         <tbody>
-          {catalog?.prices.map((p) => (
+          {catalog?.prices.filter(p => p.operation === 'image'
+            ? IMAGE_PROVIDER_CAPABILITIES.some(c => c.provider === p.provider && c.models.some(m => m.id === p.model))
+            : isActiveChatModel(p.model)).map((p) => (
             <tr key={`${p.operation}:${p.model}:${p.resolution}`}>
               <td>
                 {p.label} ·{" "}

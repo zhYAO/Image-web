@@ -1,12 +1,14 @@
 "use client";
 
-import { useLayoutEffect, useId, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { useContext, useLayoutEffect, useId, useRef, useState } from "react";
+import { CopyImages } from "./copy-images";
+import { LoaderCircle, Sparkles } from "lucide-react";
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
 import { creativeTextChange } from "@zimage/domain";
 import type {
   CreativeTextOptimizeRequest,
   CreativeTextFieldName,
+  UploadReference,
 } from "@zimage/domain";
 import { requestCreativeTextOptimization } from '@/gateways/creative-text-gateway';
 import styles from "./creative-text-field.module.css";
@@ -15,6 +17,7 @@ export interface CreativeTextFieldProps {
   value: string;
   onChange: (value: string) => void;
   field: CreativeTextFieldName;
+  focusImage?: UploadReference;
   context?: string;
   productContext?: CreativeTextOptimizeRequest['productContext'];
   chatModel?: 'gpt-6.1-sol';
@@ -31,15 +34,17 @@ export interface CreativeTextFieldProps {
 }
 
 export function CreativeTextField(props: CreativeTextFieldProps) {
+  const source = useContext(CopyImages);
   // Field identity owns its request, suggestion and undo. Changing meaning must
   // not transfer a title rewrite into a factual product-name editor.
-  return <CreativeTextFieldEditor key={props.field} {...props} />;
+  return <CreativeTextFieldEditor key={JSON.stringify([props.field, props.context, source?.signature])} {...props} />;
 }
 
 function CreativeTextFieldEditor({
   value,
   onChange,
   field,
+  focusImage,
   context,
   productContext,
   chatModel,
@@ -55,14 +60,17 @@ function CreativeTextFieldEditor({
   "aria-label": ariaLabel,
 }: CreativeTextFieldProps) {
   const credits = useCredits();
-  const formatOnly = ["name", "facts"].includes(field);
-  const actionLabel = formatOnly ? "AI 整理格式" : "AI 优化当前内容";
+  const source = useContext(CopyImages);
+  const formatOnly = Boolean(value.trim()) && ["name", "facts"].includes(field);
+  const actionLabel = !value.trim() && source ? "AI 看图写文案" : formatOnly ? "AI 整理格式" : "AI 优化当前内容";
   const lastRequest = useRef<
     { key: string; input: CreativeTextOptimizeRequest } | undefined
   >(undefined);
   const optimizationModel = chatModel ?? ('gpt-6.1-sol');
   const generatedId = useId();
   const inputId = id ?? generatedId;
+  const latestChange = useRef(onChange);
+  useLayoutEffect(() => { latestChange.current = onChange; }, [onChange]);
   const current = useRef(value);
   const revision = useRef(0);
   const active = useRef<AbortController | null>(null);
@@ -90,21 +98,25 @@ function CreativeTextFieldEditor({
     }
     setUndo({ before: current.current, after: text });
     current.current = text;
-    onChange(text);
+    latestChange.current(text);
     setSuggestion(undefined);
   }
   async function optimize() {
-    if (!allowOptimization || active.current || disabled || !value.trim()) return;
+    if (!allowOptimization || active.current || disabled || (!value.trim() && !source)) return;
     const controller = new AbortController();
     active.current = controller;
     const submitted = value;
     const startedRevision = revision.current;
     setPending(true);
     setFailed(false);
-    setStatus("正在优化…");
+    setStatus(source ? "正在准备参考图…" : "正在优化…");
     setSuggestion(undefined);
     try {
+      const imageContext = source ? await source.prepare(focusImage, controller.signal, setStatus) : undefined;
+      if (controller.signal.aborted) return;
+      if (imageContext) setStatus("正在看图撰写…");
       const key = JSON.stringify({
+        imageContext,
         field,
         text: submitted,
         context,
@@ -116,6 +128,7 @@ function CreativeTextFieldEditor({
         lastRequest.current = {
           key,
           input: {
+            imageContext,
             field,
             text: submitted,
             context,
@@ -153,14 +166,14 @@ function CreativeTextFieldEditor({
         setStatus('你已编辑内容，请确认后应用建议。');
       } else {
         apply(result.text);
-        setStatus(change === 'formatted' ? '仅调整格式。' : '已润色，请核对商品事实。');
+        setStatus(!submitted.trim() ? '已根据图片生成，请核对商品信息。' : change === 'formatted' ? '仅调整格式。' : '已润色，请核对商品事实。');
       }
     } catch (error) {
       if(error instanceof Error && "newRequest" in error && error.newRequest)lastRequest.current=undefined;
       if (active.current !== controller || controller.signal.aborted) return;
       setFailed(true);
       setStatus(
-        error instanceof Error && ("userMessage" in error || /积分|报价|费用/.test(error.message))
+        error instanceof Error && ("userMessage" in error || /积分|报价|费用|图片|参考图|上传|会话/.test(error.message))
           ? `${error.message} 原内容已保留。`
           : "优化失败，原内容已保留，请稍后重试。",
       );
@@ -188,7 +201,12 @@ function CreativeTextFieldEditor({
       {label && <label htmlFor={inputId}>{label}</label>}
       <div className={styles.editor}>
       {multiline ? <textarea {...props} rows={rows} /> : <input {...props} />}
-      {allowOptimization&&<button className={styles.sparkle} type="button" title={actionLabel} aria-label={actionLabel} disabled={disabled || pending || !value.trim()} onClick={() => void optimize()}><Sparkles size={16} aria-hidden="true" /></button>}
+      {allowOptimization && (
+        <button className={styles.sparkle} type="button" title={actionLabel} aria-label={actionLabel}
+          aria-busy={pending} disabled={disabled || pending || (!value.trim() && !source)} onClick={() => void optimize()}>
+          {pending ? <LoaderCircle className={styles.spin} size={17} aria-hidden /> : <Sparkles size={16} aria-hidden />}
+        </button>
+      )}
     </div>
       {allowOptimization&&<CreditFee
         items={[

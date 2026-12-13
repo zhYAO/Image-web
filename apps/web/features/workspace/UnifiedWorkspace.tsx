@@ -92,6 +92,8 @@ interface SessionRuntime {
   loadStatus: 'error' | 'idle' | 'loading' | 'ready';
   optimisticImages: OptimisticImageTurn[];
   streamingText: string;
+  streamingMessageId?: string;
+  assistantKeys?: Record<string, string>;
   timeline: TimelineItem[];
   retainedItems: TimelineItem[];
   chatFailures: FailedChatAttempt[];
@@ -775,7 +777,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
         if (event.type === 'message.delta') {
           assistantMessageId = event.messageId;
           finalText += event.delta;
-          updateRuntime(sessionId, (runtime) => ({ ...runtime, awaitingFirstDelta: false, streamingText: finalText }));
+          updateRuntime(sessionId, (runtime) => ({ ...runtime, awaitingFirstDelta: false, streamingMessageId: event.messageId, streamingText: finalText }));
         } else if (event.type === 'message.completed') {
           assistantMessageId = event.messageId;
           completed = true;
@@ -818,6 +820,10 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       if (failure) additions.push(failure.error);
       return {
         ...runtime, awaitingFirstDelta: false, chatBusy: false, isChatStreaming: false, streamingText: '',
+        // The database assigns a different ID when the streamed reply is saved.
+        assistantKeys: runtime.streamingMessageId && additions[0]?.type === 'message'
+          ? { ...runtime.assistantKeys, [additions[0].id]: runtime.streamingMessageId }
+          : runtime.assistantKeys,
         timeline: [...runtime.timeline, ...additions],
         retainedItems: failure ? [...runtime.retainedItems, user, ...additions] : runtime.retainedItems,
         chatFailures: failure ? [...runtime.chatFailures, failure] : runtime.chatFailures,
@@ -840,7 +846,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     updateRuntime(sessionId, (runtime) => ({
       ...runtime, awaitingFirstDelta: true, chatBusy: true, isChatStreaming: true,
       loadStatus: runtime.loadStatus === 'idle' ? 'ready' : runtime.loadStatus,
-      streamingText: '', timeline: [...runtime.timeline, user],
+      streamingMessageId: undefined, streamingText: '', timeline: [...runtime.timeline, user],
     }));
     void renameIfDefaultTitle(sessionId, prompt);
     void runChat(sessionId, request, user, knownItemIds);
@@ -867,6 +873,13 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     beginChatTurn(activeSessionId, action.prompt, action.attempt.request);
   };
 
+  const refreshModels = () => {
+    setFeedback(undefined);
+    setModelsLoading(true);
+    setModelsAttempt(value => value + 1);
+    credits.refresh();
+  };
+
   const submit = () => {
     const currentOwner = captureOwner();
     if (!currentOwner()) return;
@@ -881,7 +894,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     }
     const activeProvider = generate ? selectedProvider : selectedChatModel;
     if (health.find((item) => item.provider === activeProvider)?.status === 'unavailable') {
-      const error: SafeError = { code: 'PROVIDER_UNAVAILABLE', message: '所选服务暂时不可用，请选择其他 provider。', retryable: true };
+      const error: SafeError = { code: 'PROVIDER_UNAVAILABLE', message: generate ? '生图服务暂未启用，已保留你的输入。' : '聊天服务暂未启用，已保留你的输入。', retryable: true };
       setFeedback({ error, message: error.message });
       return;
     }
@@ -1215,10 +1228,12 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       }>
         {catalogueActive && <CommerceCatalogue />}
         {assetsActive && <SessionAssets key={ownerKey} gateway={gateway} sessions={sessions} ownerKey={ownerKey} loading={initializing} error={initializationError} onRetry={() => { setInitializationError(undefined); setInitializing(true); setInitializationAttempt(value => value + 1); }} />}
-        {feedback && <div className={styles.statusFeedback}><InlineNotice action={feedback.retrySessionId ? <ActionButton onClick={() => void deleteSession(feedback.retrySessionId!)} size="small">重试清理</ActionButton> : undefined} dismissible onDismiss={() => setFeedback(undefined)} role="alert"  title={feedback.message} tone={feedback.error ? 'error' : 'info'} /></div>}
+        {feedback && <div className={styles.statusFeedback}><InlineNotice action={feedback.error?.code === 'PROVIDER_UNAVAILABLE'
+          ? <ActionButton onClick={refreshModels} size="small">刷新模型状态</ActionButton>
+          : feedback.retrySessionId ? <ActionButton onClick={() => void deleteSession(feedback.retrySessionId!)} size="small">重试清理</ActionButton> : undefined} dismissible onDismiss={() => setFeedback(undefined)} role="alert"  title={feedback.message} tone={feedback.error ? 'error' : 'info'} /></div>}
         {(quotaError || modelsError || !quota || modelsLoading) && <div className={styles.bootstrapStatus} role="status">
           {quotaError ? <span>额度暂不可用 <button type="button" onClick={() => setQuotaAttempt(value => value + 1)}>重试额度</button></span> : !quota ? <span>正在加载额度…</span> : null}
-          {modelsError ? <span>模型状态暂不可用 <button type="button" onClick={() => { setModelsLoading(true); setModelsAttempt(value => value + 1); }}>重试模型</button></span> : modelsLoading ? <span>正在加载模型配置…</span> : null}
+          {modelsError ? <span>模型状态暂不可用 <button type="button" onClick={refreshModels}>重试模型</button></span> : modelsLoading ? <span>正在加载模型配置…</span> : null}
         </div>}
         {routeError && <div className={styles.statusFeedback} role="alert">{routeError} <Link href="/create">返回创作目录</Link></div>}
         <div className={styles.workspaceBody} hidden={Boolean(routeError) || catalogueActive || assetsActive}>
@@ -1291,6 +1306,8 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
                     onRetryLoad={() => activeSessionId && void refreshTimeline(activeSessionId, true)}
                     onInspiration={(prompt) => { setDraft(prompt); setExplicitImageToolEnabled(true); document.getElementById('creation-prompt')?.focus(); }}
                     optimisticImages={tail ? activeRuntime?.optimisticImages ?? [] : []}
+                    assistantKeys={activeRuntime?.assistantKeys}
+                    streamingMessageId={tail ? activeRuntime?.streamingMessageId : undefined}
                     streamingText={tail ? activeRuntime?.streamingText ?? '' : ''}
                   />
                 );

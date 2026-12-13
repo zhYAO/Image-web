@@ -55,26 +55,6 @@ vi.mock("@/features/credits/CreditsProvider", () => ({
   }),
   CreditFee: () => <span>费用预览</span>,
 }));
-vi.mock("@/features/commerce/CreativeTextField", () => ({
-  CreativeTextField: ({
-    label,
-    value,
-    onChange,
-  }: {
-    label: string;
-    value: string;
-    onChange: (value: string) => void;
-  }) => (
-    <label>
-      {label}
-      <textarea
-        aria-label={label}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  ),
-}));
 const settings = {
   provider: "openai",
   model: "gpt-image-2.6-flare",

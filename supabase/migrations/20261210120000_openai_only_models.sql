@@ -1,235 +1,5 @@
--- OpenAI-only refactor & historical Sharp apparel cleanup.
--- Preserves all historical user tables and immutable historical price versions.
--- All runtime switches (provider_runtime_config, chat_usage_settings, credit_settings, commerce_package_settings) remain disabled.
-
--- 1. Drop deprecated Doubao and MiniMax relay objects.
-drop trigger if exists doubao_chat_history_closed on public.sessions;
-drop trigger if exists doubao_chat_history_deleted on public.sessions;
-drop trigger if exists doubao_stage_content_closed on public.sessions;
-drop trigger if exists doubao_stage_content_deleted on public.sessions;
-drop trigger if exists doubao_optimized_receipt_terminal on private.credit_operations;
-
-drop function if exists public.doubao_chat_relay(uuid, uuid, text, text, text);
-drop function if exists private.doubao_chat_relay_before_token(uuid, uuid, text, text, text);
-drop function if exists public.doubao_text_relay(uuid, uuid, text, text, jsonb);
-drop function if exists private.clear_doubao_chat_history();
-drop function if exists private.clear_doubao_stage_content();
-drop function if exists private.clear_doubao_optimized_receipt();
-drop function if exists public.recover_retired_text_operation(uuid, jsonb);
-
-drop table if exists private.doubao_chat_calls;
-drop table if exists private.doubao_stage_calls;
-
--- 2. Restore cleanup RPCs without Sharp apparel queries and drop apparel-only tables/functions.
-create or replace function public.claim_cleanup_work()
-returns jsonb
-language sql
-security definer
-set search_path = ''
-as $$
-  select private.claim_cleanup_work_before_apparel();
-$$;
-
-create or replace function public.cleanup_worker_step(
-  p_job_id uuid,
-  p_job_type text,
-  p_claim_token uuid,
-  p_operation text,
-  p_error_code text default null
-)
-returns jsonb
-language sql
-security definer
-set search_path = ''
-as $$
-  select private.cleanup_worker_step_before_apparel(p_job_id, p_job_type, p_claim_token, p_operation, p_error_code);
-$$;
-
-revoke all on function public.claim_cleanup_work(), public.cleanup_worker_step(uuid, text, uuid, text, text)
-from public, anon, authenticated;
-grant execute on function public.claim_cleanup_work(), public.cleanup_worker_step(uuid, text, uuid, text, text)
-to service_role;
-
-delete from private.cleanup_jobs where job_type = 'apparel_expiry';
-alter table private.cleanup_jobs drop constraint cleanup_jobs_type_check;
-alter table private.cleanup_jobs add constraint cleanup_jobs_type_check
-  check (job_type in ('session_delete', 'generation_expiry', 'reference_expiry'));
-
-create or replace function private.claim_cleanup_job()
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  target private.cleanup_jobs%rowtype;
-  objects jsonb;
-begin
-  insert into private.cleanup_jobs (job_type, target_id)
-  select 'generation_expiry', id from public.generations
-  where asset_status = 'active' and asset_expires_at <= timezone('utc', now())
-  on conflict (job_type, target_id) do nothing;
-
-  insert into private.cleanup_jobs (job_type, target_id)
-  select 'reference_expiry', id from public.reference_uploads
-  where status = 'active' and upload_expires_at <= timezone('utc', now())
-  on conflict (job_type, target_id) do nothing;
-
-  select * into target
-  from private.cleanup_jobs
-  where (
-      status in ('pending', 'failed')
-      or (status = 'processing' and updated_at <= timezone('utc', now()) - interval '5 minutes')
-    )
-    and attempts < 5
-    and next_run_at <= timezone('utc', now())
-  order by next_run_at, created_at
-  for update skip locked
-  limit 1;
-  if target.id is null then return null; end if;
-
-  update private.cleanup_jobs
-  set status = 'processing', attempts = attempts + 1, error_code = null
-  where id = target.id
-  returning * into target;
-
-  if target.job_type = 'session_delete' then
-    select coalesce(jsonb_agg(item), '[]'::jsonb) into objects
-    from (
-      select jsonb_build_object('bucket', storage_bucket, 'path', storage_path) item
-      from public.reference_uploads where session_id = target.target_id and status <> 'deleted'
-      union all
-      select jsonb_build_object('bucket', generations.storage_bucket, 'path', generations.storage_path)
-      from public.generations
-      join public.generation_batches on generation_batches.id = generations.batch_id
-      where generation_batches.session_id = target.target_id and generations.storage_path is not null
-    ) paths;
-  elsif target.job_type = 'generation_expiry' then
-    select coalesce(jsonb_agg(jsonb_build_object('bucket', storage_bucket, 'path', storage_path)), '[]'::jsonb)
-    into objects from public.generations where id = target.target_id and storage_path is not null;
-  else
-    select coalesce(jsonb_agg(jsonb_build_object('bucket', storage_bucket, 'path', storage_path)), '[]'::jsonb)
-    into objects from public.reference_uploads where id = target.target_id and status = 'active';
-  end if;
-
-  return jsonb_build_object(
-    'attempt', target.attempts,
-    'jobId', target.id,
-    'jobType', target.job_type,
-    'objects', objects,
-    'targetId', target.target_id
-  );
-end;
-$$;
-
-create or replace function private.complete_cleanup_job(p_job_id uuid)
-returns boolean
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  target private.cleanup_jobs%rowtype;
-begin
-  perform 1 from private.cleanup_jobs where id = p_job_id for update;
-  if exists(
-    select 1 from private.cleanup_jobs
-    where id = p_job_id and claim_token is not null
-      and (claim_token::text is distinct from current_setting('zimage.cleanup_token', true) or lease_until <= clock_timestamp())
-  ) then
-    raise exception 'cleanup_lease_lost';
-  end if;
-  select * into target from private.cleanup_jobs where id = p_job_id and status = 'processing' for update;
-  if target.id is null then return false; end if;
-
-  if target.job_type = 'session_delete' then
-    if to_regclass('langgraph.checkpoints') is not null then
-      execute 'delete from langgraph.checkpoint_writes where thread_id = $1' using target.target_id::text;
-      execute 'delete from langgraph.checkpoint_blobs where thread_id = $1' using target.target_id::text;
-      execute 'delete from langgraph.checkpoints where thread_id = $1' using target.target_id::text;
-    end if;
-    delete from public.sessions where id = target.target_id and status = 'deleting';
-  elsif target.job_type = 'generation_expiry' then
-    update public.generations
-    set asset_status = 'expired', storage_bucket = null, storage_path = null
-    where id = target.target_id and asset_status = 'active';
-  else
-    update public.reference_uploads set status = 'expired'
-    where id = target.target_id and status = 'active';
-  end if;
-
-  update private.cleanup_jobs set status = 'completed', error_code = null where id = target.id;
-  return true;
-end;
-$$;
-
-create or replace function public.claim_account_cleanup_job()
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  target private.account_cleanup_jobs%rowtype;
-  objects jsonb;
-begin
-  update private.account_cleanup_jobs
-  set status = 'failed', error_code = 'cleanup_lease_exhausted', updated_at = clock_timestamp()
-  where status = 'processing' and attempts >= 5
-    and coalesce(lease_until, updated_at + interval '5 minutes') <= clock_timestamp();
-
-  select * into target
-  from private.account_cleanup_jobs
-  where (status in ('pending', 'failed')
-      or (status = 'processing' and coalesce(lease_until, updated_at + interval '5 minutes') <= clock_timestamp()))
-    and attempts < 5 and next_run_at <= clock_timestamp()
-  order by next_run_at
-  for update skip locked
-  limit 1;
-  if target.user_id is null then return null; end if;
-
-  update private.account_cleanup_jobs
-  set status = 'processing', attempts = attempts + 1, updated_at = clock_timestamp(),
-    claim_token = gen_random_uuid(), lease_until = clock_timestamp() + interval '120 seconds', error_code = null
-  where user_id = target.user_id
-  returning * into target;
-
-  select coalesce(jsonb_agg(item), '[]'::jsonb) into objects from (
-    select jsonb_build_object('bucket', storage_bucket, 'path', storage_path) item
-    from public.reference_uploads where user_id = target.user_id and status <> 'deleted'
-    union all
-    select jsonb_build_object('bucket', g.storage_bucket, 'path', g.storage_path)
-    from public.generations g join public.generation_batches b on b.id = g.batch_id
-    where b.user_id = target.user_id and g.storage_path is not null
-    union all
-    select jsonb_build_object('bucket', 'generated', 'path', storage_path)
-    from private.generation_work where user_id = target.user_id and storage_path is not null
-  ) paths;
-
-  return jsonb_build_object(
-    'attempt', target.attempts,
-    'jobId', target.user_id,
-    'jobType', 'account_delete',
-    'objects', objects,
-    'targetId', target.user_id,
-    'claimToken', target.claim_token
-  );
-end;
-$$;
-
-drop trigger if exists apparel_asset_retain_intent on public.apparel_assets;
-drop function if exists public.apparel_dispatch(uuid, text, uuid, jsonb, text, uuid);
-drop function if exists private.apparel_validate(jsonb);
-drop function if exists private.apparel_task_json(uuid);
-drop function if exists private.apparel_assets_json(uuid);
-drop function if exists private.apparel_intent_live(uuid);
-drop function if exists private.retain_apparel_storage_intent();
-drop table if exists private.apparel_selections;
-drop table if exists private.apparel_access_usage;
-drop table if exists private.apparel_storage_intents;
-drop table if exists public.apparel_assets;
-drop table if exists public.apparel_runs;
-
+-- Add GPT support without removing legacy data or changing the active paid catalog.
+-- Preserve old clients and queued jobs during rollout and rollback.
 -- 3. Add OpenAI non-streaming stage/optimize relay table, RPC, and cleanup triggers.
 create table private.openai_stage_calls (
   operation_id uuid not null references private.credit_operations(id) on delete cascade,
@@ -459,283 +229,6 @@ $$;
 revoke all on function private.clear_openai_optimized_receipt() from public, anon, authenticated, service_role;
 create trigger openai_optimized_receipt_terminal after update of status, result on private.credit_operations for each row execute function private.clear_openai_optimized_receipt();
 
--- 4. Narrow OpenAI chat relay & provider diagnostics to gpt-6.1-sol only.
-create or replace function private.openai_chat_relay_before_token(
-  p_user_id uuid,
-  p_request_id uuid,
-  p_model text,
-  p_action text,
-  p_content text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  op private.credit_operations%rowtype;
-  c private.openai_chat_calls%rowtype;
-  messages jsonb;
-begin
-  perform 1 from public.account_profiles a join auth.users u on u.id = a.user_id
-  where a.user_id = p_user_id and a.status = 'active' and u.email_confirmed_at is not null
-    and not u.is_anonymous and u.deleted_at is null and (u.banned_until is null or u.banned_until <= now())
-  for update of a;
-  if not found then raise exception 'unauthorized'; end if;
-
-  select * into op from private.credit_operations
-  where user_id = p_user_id and business_key = 'text:' || p_request_id for update;
-  if not found or op.operation <> 'chat' or op.model is distinct from p_model or p_model <> 'gpt-6.1-sol' then
-    raise exception 'relay_not_authorized';
-  end if;
-
-  if p_action = 'claim' then
-    if op.result is not null and op.status in ('result', 'succeeded', 'needs_review') then
-      return jsonb_build_object('action', 'replay', 'content', op.result->>'content');
-    end if;
-    if op.status <> 'processing' or not public.assert_chat_provider_available(p_model)
-      or not exists(select 1 from private.credit_ledger where operation_id = op.id and kind = 'reserve' and amount_minor = op.amount_minor) then
-      raise exception 'relay_not_authorized';
-    end if;
-    perform 1 from public.sessions where id = op.session_id and user_id = p_user_id and status = 'active' for update;
-    if not found then raise exception 'session_not_found'; end if;
-    if exists(select 1 from private.openai_chat_calls where operation_id = op.id) then
-      raise exception 'relay_result_pending';
-    end if;
-    select coalesce(jsonb_agg(jsonb_build_object('role', x.role, 'content', x.text) order by x.sequence), '[]') into messages
-    from (
-      select role, text, sequence from public.timeline_items
-      where session_id = op.session_id
-        and sequence <= (select sequence from public.timeline_items where id = (op.started->>'userMessageId')::uuid and session_id = op.session_id)
-        and kind = 'message' and role in ('user', 'assistant')
-      order by sequence desc limit 20
-    ) x;
-    if jsonb_array_length(messages) = 0 then raise exception 'relay_history_missing'; end if;
-    insert into private.openai_chat_calls values (op.id, 'claimed', messages, now());
-    return jsonb_build_object('action', 'start', 'model', op.model, 'messages', messages);
-  elsif p_action = 'result' then
-    select * into c from private.openai_chat_calls where operation_id = op.id for update;
-    if not found or length(coalesce(p_content, '')) not between 1 and 64000 then
-      raise exception 'relay_result_invalid';
-    end if;
-    if c.status = 'result' then
-      if op.result->>'content' is distinct from p_content then raise exception 'idempotency_conflict'; end if;
-      return jsonb_build_object('saved', true);
-    end if;
-    if op.status not in ('processing', 'needs_review') then raise exception 'relay_result_pending'; end if;
-    perform public.credit_dispatch(p_user_id, 'text_result', jsonb_build_object('requestId', p_request_id, 'result', jsonb_build_object('content', p_content)));
-    update private.openai_chat_calls set status = 'result', messages = '[]' where operation_id = op.id;
-    return jsonb_build_object('saved', true);
-  end if;
-  raise exception 'invalid_relay_action';
-end;
-$$;
-revoke all on function private.openai_chat_relay_before_token(uuid, uuid, text, text, text) from public, anon, authenticated, service_role;
-
-create or replace function public.openai_chat_relay(
-  p_user_id uuid,
-  p_request_id uuid,
-  p_model text,
-  p_action text,
-  p_content text default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  r jsonb;
-  u private.chat_usage_operations%rowtype;
-  op private.credit_operations%rowtype;
-  payload jsonb;
-begin
-  perform 1 from public.account_profiles a join auth.users b on b.id = a.user_id
-  where a.user_id = p_user_id and a.status = 'active' and b.email_confirmed_at is not null
-    and not b.is_anonymous and b.deleted_at is null and (b.banned_until is null or b.banned_until <= now())
-  for update of a;
-  if not found then raise exception 'unauthorized'; end if;
-
-  select * into op from private.credit_operations
-  where user_id = p_user_id and business_key = 'text:' || p_request_id for update;
-  if op.id is null or op.operation <> 'chat' or op.model is distinct from p_model or p_model <> 'gpt-6.1-sol' then
-    raise exception 'relay_not_authorized';
-  end if;
-  select * into u from private.chat_usage_operations where operation_id = op.id for update;
-
-  if p_action = 'inspect' then
-    if u.operation_id is null then return jsonb_build_object('action', 'legacy'); end if;
-    if op.status <> 'processing' or not public.assert_chat_provider_available(p_model)
-      or exists(select 1 from private.openai_chat_calls where operation_id = op.id) then
-      return jsonb_build_object('action', 'claimed');
-    end if;
-    perform 1 from public.sessions where id = op.session_id and user_id = p_user_id and status = 'active' for update;
-    if not found then raise exception 'session_not_found'; end if;
-    select coalesce(jsonb_agg(jsonb_build_object('role', x.role, 'content', x.text) order by x.sequence), '[]') into r
-    from (
-      select role, text, sequence from public.timeline_items
-      where session_id = op.session_id
-        and sequence <= (select sequence from public.timeline_items where id = (op.started->>'userMessageId')::uuid and session_id = op.session_id)
-        and kind = 'message' and role in ('user', 'assistant')
-      order by sequence desc limit 20
-    ) x;
-    return jsonb_build_object(
-      'action', 'ready', 'messages', r, 'physicalModel', u.tariff->>'requestModel',
-      'billingMode', 'usage_capped', 'maxInputTokens', (u.tariff->>'maxInputTokens')::integer,
-      'maxOutputTokens', (u.tariff->>'maxOutputTokens')::integer, 'meteringVersion', u.tariff->'meteringVersion',
-      'serviceTier', u.tariff->'serviceTier', 'cacheTtl', u.tariff->'cacheTtl'
-    );
-  end if;
-
-  if p_action = 'reject_not_started' and u.operation_id is not null then
-    if op.status <> 'processing' or exists(select 1 from private.openai_chat_calls where operation_id = op.id) then
-      raise exception 'relay_result_pending';
-    end if;
-    perform public.credit_dispatch(p_user_id, 'text_refund', jsonb_build_object('requestId', p_request_id, 'reason', 'Verified rejection before supplier attempt'));
-    return jsonb_build_object('notStarted', true);
-  end if;
-
-  if p_action = 'usage_result' then
-    payload := p_content::jsonb;
-    if u.operation_id is null then
-      return private.openai_chat_relay_before_token(p_user_id, p_request_id, p_model, 'result', payload->>'content');
-    end if;
-    if u.receipt is not null and u.receipt is distinct from payload->'receipt' then
-      raise exception 'idempotency_conflict';
-    end if;
-    r := private.openai_chat_relay_before_token(p_user_id, p_request_id, p_model, 'result', payload->>'content');
-    update private.chat_usage_operations set receipt = payload->'receipt' where operation_id = op.id;
-    return r;
-  end if;
-
-  if p_action = 'result' and u.operation_id is not null then
-    raise exception 'token_receipt_required';
-  end if;
-
-  r := private.openai_chat_relay_before_token(p_user_id, p_request_id, p_model, p_action, p_content);
-  if p_action = 'claim' and r->>'action' = 'start' and u.operation_id is not null then
-    return r || jsonb_build_object(
-      'billingMode', 'usage_capped', 'physicalModel', u.tariff->>'requestModel',
-      'maxInputTokens', (u.tariff->>'maxInputTokens')::integer, 'maxOutputTokens', (u.tariff->>'maxOutputTokens')::integer,
-      'meteringVersion', u.tariff->'meteringVersion', 'serviceTier', u.tariff->'serviceTier', 'cacheTtl', u.tariff->'cacheTtl'
-    );
-  end if;
-  return r;
-end;
-$$;
-
-delete from private.provider_diagnostic_attempts where slot <> 'sol';
-alter table private.provider_diagnostic_attempts drop constraint provider_diagnostic_attempts_slot_check;
-alter table private.provider_diagnostic_attempts add constraint provider_diagnostic_attempts_slot_check check (slot in ('sol'));
-
-create or replace function public.provider_diagnostic(
-  p_campaign_id uuid,
-  p_slot text,
-  p_action text,
-  p_result jsonb default null
-)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  c private.provider_diagnostic_campaigns%rowtype;
-  a private.provider_diagnostic_attempts%rowtype;
-  model text := 'gpt-6.1-sol';
-  r jsonb;
-  valid boolean := true;
-  k text;
-  input_n bigint;
-  output_n bigint;
-  cached_n bigint;
-  write_n bigint;
-  total_n bigint;
-  cost_n bigint;
-begin
-  if p_campaign_id is null or p_slot is distinct from 'sol' or p_action is null or p_action not in ('claim', 'status', 'record') then
-    raise exception 'invalid_diagnostic_request';
-  end if;
-  select * into c from private.provider_diagnostic_campaigns where id = p_campaign_id for update;
-  if not found then raise exception 'diagnostic_not_approved'; end if;
-  select * into a from private.provider_diagnostic_attempts where campaign_id = p_campaign_id and slot = p_slot;
-
-  if p_action = 'claim' and a.campaign_id is null then
-    if c.state <> 'armed' or c.approved_at > clock_timestamp() or c.expires_at <= clock_timestamp() then
-      raise exception 'diagnostic_not_approved';
-    end if;
-    insert into private.provider_diagnostic_attempts (campaign_id, slot, state) values (p_campaign_id, p_slot, 'claimed');
-    return jsonb_build_object(
-      'action', 'start', 'profile', 'openai-small-v1', 'model', model,
-      'maxInputTokens', 2048, 'maxOutputTokens', 128,
-      'requestSha256', 'f3fc239e3c8ebbd11da567e991db1dfb8e0308a38d5d7e421562ed79662fa478'
-    );
-  end if;
-
-  if p_action = 'record' then
-    if a.campaign_id is null then raise exception 'diagnostic_not_started'; end if;
-    if a.state <> 'claimed' then
-      if not (a.state = 'verified' and p_result = jsonb_build_object('outcome', 'verified', 'receipt', a.receipt))
-        and not (a.state = 'needs_review' and p_result = jsonb_build_object('outcome', 'uncertain', 'reason', a.reason)) then
-        raise exception 'diagnostic_terminal_conflict';
-      end if;
-    else
-      r := p_result->'receipt';
-      valid := coalesce(jsonb_typeof(p_result) = 'object' and p_result->>'outcome' = 'verified' and jsonb_typeof(r) = 'object', false);
-      if valid then
-        valid := (select count(*) = 10 and bool_and(key in ('providerRequestId', 'resolvedModel', 'serviceTier', 'requestedCacheTtl', 'inputTokens', 'outputTokens', 'totalTokens', 'cachedInputTokens', 'cacheWriteTokens', 'finishReason')) from jsonb_object_keys(r) key)
-          and (select count(*) = 2 and bool_and(key in ('outcome', 'receipt')) from jsonb_object_keys(p_result) key);
-        valid := valid and jsonb_typeof(r->'providerRequestId') = 'string'
-          and (r->>'providerRequestId') ~ '^[a-zA-Z0-9_.:-]{1,200}$'
-          and r->>'resolvedModel' = model and r->>'serviceTier' = 'default'
-          and r->>'requestedCacheTtl' = '30m' and r->>'finishReason' in ('stop', 'length');
-        foreach k in array array['inputTokens', 'outputTokens', 'totalTokens', 'cachedInputTokens', 'cacheWriteTokens'] loop
-          if coalesce(jsonb_typeof(r->k) <> 'number' or (r->>k) !~ '^(0|[1-9][0-9]{0,6})$', true) then valid := false; end if;
-        end loop;
-      end if;
-      if coalesce(valid, false) then
-        input_n := (r->>'inputTokens')::bigint;
-        output_n := (r->>'outputTokens')::bigint;
-        cached_n := (r->>'cachedInputTokens')::bigint;
-        write_n := (r->>'cacheWriteTokens')::bigint;
-        total_n := (r->>'totalTokens')::bigint;
-        valid := input_n <= 2048 and output_n <= 128 and cached_n + write_n <= input_n and total_n = input_n + output_n;
-      end if;
-      if coalesce(valid, false) then
-        cost_n := ceil((input_n - cached_n - write_n) * 2 + cached_n * 0.1 + write_n * 2.5 + output_n * 10);
-        update private.provider_diagnostic_attempts
-        set state = 'verified', finished_at = clock_timestamp(), receipt = r, estimated_usd_micros = cost_n
-        where campaign_id = p_campaign_id and slot = p_slot;
-        update private.provider_diagnostic_campaigns set state = 'complete' where id = p_campaign_id;
-      else
-        update private.provider_diagnostic_attempts
-        set state = 'needs_review', finished_at = clock_timestamp(),
-          reason = case
-            when p_result = jsonb_build_object('outcome', 'uncertain', 'reason', 'profile_mismatch') then 'profile_mismatch'
-            when p_result = jsonb_build_object('outcome', 'uncertain', 'reason', 'provider_evidence_unverified') then 'provider_evidence_unverified'
-            else 'invalid_receipt'
-          end
-        where campaign_id = p_campaign_id and slot = p_slot;
-        update private.provider_diagnostic_campaigns set state = 'halted' where id = p_campaign_id;
-      end if;
-    end if;
-  end if;
-
-  select * into c from private.provider_diagnostic_campaigns where id = p_campaign_id;
-  select * into a from private.provider_diagnostic_attempts where campaign_id = p_campaign_id and slot = p_slot;
-  return jsonb_build_object(
-    'action', 'status', 'campaignId', p_campaign_id, 'slot', p_slot, 'state', c.state,
-    'attemptState', coalesce(a.state, 'not_started'), 'receipt', a.receipt, 'estimatedUsdMicros', a.estimated_usd_micros
-  );
-end;
-$$;
-
--- 5. Restrict provider_runtime_config to OpenAI providers & update generation worker scheduling.
-delete from private.provider_runtime_config where provider not in ('openai', 'gpt-6.1-sol');
-alter table private.provider_runtime_config drop constraint provider_runtime_config_provider_check;
-alter table private.provider_runtime_config add constraint provider_runtime_config_provider_check
-  check (provider in ('openai', 'gpt-6.1-sol'));
-
 create or replace function private.schedule_generation_worker()
 returns bigint
 language plpgsql
@@ -758,7 +251,7 @@ begin
 
   select count(*) into enabled_image_provider_count
   from private.provider_runtime_config
-  where provider = 'openai' and enabled;
+  where provider in ('openai','seedream') and enabled;
   if enabled_image_provider_count < 1 then
     raise exception using errcode = 'P0001', message = 'generation_schedule_provider_missing';
   end if;
@@ -801,7 +294,7 @@ begin
 end;
 $$;
 
--- 6. Update image, commerce, and A+ package admission RPCs to OpenAI-only (5 ratios, 1K, <=10 refs, A+ dimensions).
+-- Support GPT in image, commerce, and A+ package admission RPCs (5 ratios, 1K, <=10 refs, A+ dimensions).
 create or replace function private.submit_image_generation(
   p_user_id uuid,
   p_session_id uuid,
@@ -879,7 +372,8 @@ begin
 
   -- Check only new work: committed submissions above keep their original IDs.
   if (
-    p_provider = 'openai'
+    (p_provider = 'seedream' and p_model = 'doubao-seedream-5.0-pro' and p_config->>'resolution' = '2K')
+    or p_provider = 'openai'
     and p_model in ('gpt-image-2.6-flare', 'gpt-image-2.6-sunburst')
     and p_config->>'resolution' = '1K'
     and p_config->>'aspectRatio' in ('1:1', '3:4', '4:3', '9:16', '16:9')
@@ -1058,9 +552,10 @@ begin
           or (slot->>'outputSpec' = 'desktop' and (slot->>'targetWidth')::integer = 1464 and (slot->>'targetHeight')::integer = 600)
           or (slot->>'outputSpec' = 'mobile' and (slot->>'targetWidth')::integer = 600 and (slot->>'targetHeight')::integer = 450))))
       and slot->>'aspectRatio' in ('1:1', '3:4', '4:3', '9:16', '16:9')
-      and slot->>'provider' = 'openai'
+      and ((slot->>'provider' = 'seedream' and slot->>'model' = 'doubao-seedream-5.0-pro' and slot->>'resolution' = '2K')
+        or (slot->>'provider' = 'openai'
       and slot->>'model' in ('gpt-image-2.6-flare', 'gpt-image-2.6-sunburst')
-      and slot->>'resolution' = '1K') is distinct from true then
+      and slot->>'resolution' = '1K'))) is distinct from true then
       raise exception using errcode = '22023', message = 'invalid_commerce_slot';
     end if;
     if jsonb_array_length(slot->'referenceIds') > 10 then
@@ -1612,112 +1107,6 @@ begin
 end;
 $$;
 
--- 7. Restrict chat_usage_settings to gpt-6.1-sol (V2 only) and seed dev/test disabled tariff.
-delete from private.chat_usage_settings where model <> 'gpt-6.1-sol';
-alter table private.chat_usage_settings drop constraint chat_usage_settings_model_check;
-alter table private.chat_usage_settings add constraint chat_usage_settings_model_check check (model in ('gpt-6.1-sol'));
-
-create or replace function private.chat_usage_config(m text)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  c jsonb;
-  k text;
-begin
-  if m is distinct from 'gpt-6.1-sol' then raise exception 'chat_tariff_unavailable'; end if;
-  select v.tariff || jsonb_build_object('version', v.version) into c
-  from private.chat_usage_settings s join private.chat_usage_versions v on v.version = s.version
-  where s.model = m and s.enabled;
-  if c is null or c->>'model' is distinct from m
-    or coalesce(length(c->>'requestModel'), 0) not between 1 and 100
-    or coalesce(length(c->>'evidence'), 0) not between 10 and 2000
-    or jsonb_typeof(c->'responseModels') is distinct from 'array'
-    or jsonb_array_length(c->'responseModels') not between 1 and 10 then
-    raise exception 'chat_tariff_unavailable';
-  end if;
-  foreach k in array array['inputPerMillionNano', 'cachedInputPerMillionNano', 'outputPerMillionNano'] loop
-    if coalesce(c->>k, '') !~ '^(0|[1-9][0-9]{0,18})$' then raise exception 'invalid_token_tariff'; end if;
-  end loop;
-  if (c->>'cachedInputPerMillionNano')::numeric > (c->>'inputPerMillionNano')::numeric
-    or (c->>'inputPerMillionNano')::numeric + (c->>'outputPerMillionNano')::numeric <= 0 then
-    raise exception 'invalid_token_tariff';
-  end if;
-  if coalesce(c->>'markupBps', '') !~ '^[0-9]{1,7}$' or (c->>'markupBps')::integer > 1000000
-    or coalesce(c->>'maxInputTokens', '') !~ '^[0-9]{1,6}$' or (c->>'maxInputTokens')::integer not between 1024 and 256000
-    or coalesce(c->>'maxOutputTokens', '') !~ '^[0-9]{1,5}$' or (c->>'maxOutputTokens')::integer not between 1 and 16000 then
-    raise exception 'invalid_token_tariff';
-  end if;
-  if jsonb_typeof(c->'meteringVersion') is distinct from 'number'
-    or c->>'meteringVersion' is distinct from '2'
-    or c->>'serviceTier' is distinct from 'default'
-    or c->>'cacheTtl' is distinct from '30m'
-    or coalesce(c->>'cacheWritePerMillionNano', '') !~ '^(0|[1-9][0-9]{0,18})$'
-    or (c->>'cacheWritePerMillionNano')::numeric < (c->>'inputPerMillionNano')::numeric then
-    raise exception 'invalid_metering_profile';
-  end if;
-  return c;
-end;
-$$;
-
-create or replace function private.chat_usage_amount(c jsonb, cap bigint, r jsonb)
-returns jsonb
-language plpgsql
-set search_path = ''
-as $$
-declare
-  k text;
-  i bigint;
-  o bigint;
-  cache bigint;
-  w bigint := 0;
-  cost numeric;
-  capture bigint;
-begin
-  if jsonb_typeof(r) is distinct from 'object'
-    or coalesce(length(r->>'providerRequestId'), 0) not between 1 and 200
-    or coalesce(r->>'finishReason', '') not in ('stop', 'length', 'cancelled')
-    or not exists(select 1 from jsonb_array_elements_text(c->'responseModels') x where x = r->>'resolvedModel') then
-    return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'usage_unverified');
-  end if;
-  foreach k in array array['inputTokens', 'outputTokens', 'cachedInputTokens', 'totalTokens'] loop
-    if coalesce(r->>k, '') !~ '^(0|[1-9][0-9]{0,6})$' then
-      return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'usage_unverified');
-    end if;
-  end loop;
-  i := (r->>'inputTokens')::bigint;
-  o := (r->>'outputTokens')::bigint;
-  cache := (r->>'cachedInputTokens')::bigint;
-  if cache > i or i + o <> (r->>'totalTokens')::bigint then
-    return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'usage_unverified');
-  end if;
-  if c->>'meteringVersion' = '2' then
-    if jsonb_typeof(r->'meteringVersion') is distinct from 'number'
-      or r->>'meteringVersion' is distinct from '2'
-      or r->>'serviceTier' is distinct from c->>'serviceTier'
-      or r->>'cacheTtl' is distinct from c->>'cacheTtl'
-      or coalesce(r->>'cacheWriteTokens', '') !~ '^(0|[1-9][0-9]{0,6})$' then
-      return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'usage_unverified');
-    end if;
-    w := (r->>'cacheWriteTokens')::bigint;
-    if cache + w > i then
-      return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'usage_unverified');
-    end if;
-  end if;
-  if i > (c->>'maxInputTokens')::integer or o > (c->>'maxOutputTokens')::integer then
-    return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'usage_budget_exceeded');
-  end if;
-  cost := ceil(((i - cache - w) * (c->>'inputPerMillionNano')::numeric + w * coalesce((c->>'cacheWritePerMillionNano')::numeric, 0) + cache * (c->>'cachedInputPerMillionNano')::numeric + o * (c->>'outputPerMillionNano')::numeric) / 1000000);
-  capture := ceil(cost * (10000 + (c->>'markupBps')::numeric) / 100000000000)::bigint;
-  if capture > cap then
-    return jsonb_build_object('pendingMinor', cap, 'reviewReason', 'cost_exceeds_authorized_cap');
-  end if;
-  return jsonb_build_object('captureMinor', capture, 'releaseMinor', cap - capture, 'pendingMinor', 0, 'costNano', cost::text);
-end;
-$$;
-
 insert into private.chat_usage_versions (version, tariff)
 values (
   '2026-12-10.1',
@@ -1738,9 +1127,9 @@ values (
     "evidence": "Dev/test estimate from doc/model-activation-readiness-2026-11-06.md (USD/CNY 7.2, 100% markup); disabled by default."
   }'::jsonb
 );
-update private.chat_usage_settings set enabled = false, version = '2026-12-10.1' where model = 'gpt-6.1-sol';
+update private.chat_usage_settings set enabled = false, version = '2026-12-10.1' where model = 'gpt-6.1-sol' and not enabled and version is null;
 
--- 8. Seed pure OpenAI credit catalog version '2026-12-10.1' (disabled) & update credit_admin whitelist.
+-- Seed historical catalog version '2026-12-10.1' (disabled) & update credit_admin whitelist.
 insert into private.credit_price_versions (version, prices)
 values (
   '2026-12-10.1',
@@ -1750,7 +1139,8 @@ values (
     {"operation":"optimize","provider":"gpt-6.1-sol","model":"gpt-6.1-sol","resolution":"","unitMinor":11,"label":"GPT-6.1 Sol 文字优化"}
   ]'::jsonb
 );
-update private.credit_settings set version = '2026-12-10.1' where singleton = true;
+-- Initialize only fresh, unbilled installations. Live switch is an explicit operation.
+update private.credit_settings set version = '2026-12-10.1' where singleton and not enabled and version='2026-10-12.1';
 
 create or replace function public.credit_admin(p_input jsonb)
 returns jsonb
@@ -1808,7 +1198,7 @@ begin
       or jsonb_typeof(item->'unitMinor') is distinct from 'number'
       or coalesce(item->>'unitMinor', '') !~ '^[0-9]{1,7}$'
       or (item->>'unitMinor')::bigint not between 1 and 1000000
-      or not exists(select 1 from jsonb_array_elements(allowed) p where p - 'unitMinor' - 'label' = item - 'unitMinor' - 'label') then
+      or not exists(select 1 from jsonb_array_elements(old_prices || allowed) p where p - 'unitMinor' - 'label' = item - 'unitMinor' - 'label') then
       raise exception 'invalid_credit_prices';
     end if;
   end loop;

@@ -70,6 +70,8 @@ describe('workspace failure recovery', () => {
     const batch = await gateway.submitImage({ sessionId: session!.id, prompt: '额度回归图', count: 1, aspectRatio: '1:1', resolution: '1K' });
     await waitFor(async () => expect((await gateway.getGenerationBatch(batch.id)).status).toBe('succeeded'));
     render(<UnifiedWorkspace gateway={gateway} />);
+    const tool = await screen.findByRole('button', { name: '创建图片' });
+    if (tool.getAttribute('aria-pressed') !== 'true') fireEvent.click(tool);
     await screen.findByText('✦ 29 张');
     fireEvent.click(await screen.findByRole('button', { name: '重新生成第 1 张' }));
     await waitFor(() => expect(screen.getAllByRole('article', { name: '图片生成结果' })).toHaveLength(2));
@@ -93,6 +95,8 @@ describe('workspace failure recovery', () => {
     const batch = await gateway.submitImage({ sessionId: session!.id, prompt: '终态额度', count: 1, aspectRatio: '1:1', resolution: '1K' });
     await waitFor(async () => expect((await gateway.getGenerationBatch(batch.id)).status).toBe('succeeded'));
     render(<UnifiedWorkspace gateway={gateway} />);
+    const tool = await screen.findByRole('button', { name: '创建图片' });
+    if (tool.getAttribute('aria-pressed') !== 'true') fireEvent.click(tool);
     await screen.findByText('✦ 29 张');
     fireEvent.click(await screen.findByRole('button', { name: '重新生成第 1 张' }));
     // Wait for terminal polling to supersede the deliberately held admission response.

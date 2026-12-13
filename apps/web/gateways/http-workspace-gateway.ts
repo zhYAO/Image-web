@@ -499,10 +499,11 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
     this.providerStatusPromise ??= this.json(
       "/api/health/providers",
       providerStatusResponseSchema,
-    ).catch((error: unknown) => {
-        this.providerStatusPromise = undefined;
-        throw error;
-      });
+      { cache: 'no-store' },
+    ).finally(() => {
+      // Coalesce concurrent reads, but let the next refresh see operator changes.
+      this.providerStatusPromise = undefined;
+    });
     return this.providerStatusPromise;
   }
 

@@ -508,9 +508,9 @@ describe("commerce UI", () => {
     const wizard = await screen.findByRole("region", { name: "商品套图向导" });
     expect(within(wizard).getByLabelText("商品描述")).toHaveValue("陶瓷杯\n白色陶瓷");
     expect(
-      within(wizard).getByLabelText("参考图 2 用途").closest(".glide-select"),
+      within(wizard).getByLabelText("参考图 2 用途"),
     ).toHaveTextContent("风格参考图");
-    expect(within(wizard).getByLabelText("参考图 2 用途")).toBeDisabled();
+    expect(within(wizard).queryByRole("combobox", { name: "参考图 2 用途" })).toBeNull();
     expect(promote.mock.calls[0]?.[1].generationId).toBe(
       ready.selections[0]!.generationId,
     );
@@ -583,7 +583,7 @@ describe("commerce UI", () => {
     await waitFor(() => expect(promote).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(
-        within(wizard).getByLabelText("参考图 4 用途").closest(".glide-select"),
+        within(wizard).getByLabelText("参考图 4 用途"),
       ).toHaveTextContent("风格参考图"),
     );
     expect(useWorkspaceStore.getState().references).toHaveLength(4);
