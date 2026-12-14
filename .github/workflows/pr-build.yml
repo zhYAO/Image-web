@@ -32,6 +32,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # The deep suite compares prior release formats against their Git sources.
+      - name: Reject local state and credential markers in tracked sources
+        run: python3 -B -m unittest ops.aliyun.test_linux_handoff.IndexGuards
       - uses: ./.github/actions/build-production-pair
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
