@@ -239,6 +239,9 @@ test('requires an explicit font source instead of silently using repository font
   const result = spawnSync(process.execPath, [script, '--project', f.project, '--output', f.output], {encoding:'utf8'});
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /font-source/);
+  for (const name of ['NotoSansCJKsc-Bold.otf', 'NotoSansCJKsc-Regular.otf', 'LICENSE.txt', 'README.md']) {
+    assert.ok(result.stderr.includes(name), name);
+  }
   await missing(f.output);
 });
 test('rejects altered original font or license bytes', async t => {

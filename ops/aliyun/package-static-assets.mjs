@@ -187,7 +187,7 @@ function argumentsFor(argv) {
   const modelOnly = options.get('--runtime-profile') === 'model-only-jsquash';
   if (options.has('--runtime-profile') && !modelOnly) throw new Error('Unsupported asset runtime profile');
   if (modelOnly && (options.has('--font-source') || options.has('--fonts-only'))) throw new Error('Model-only assets cannot include fonts');
-  if (!modelOnly && !options.has('--font-source')) throw new Error('--font-source ORIGINAL_FONT_DIRECTORY is required; see ops/aliyun/FONTS.md');
+  if (!modelOnly && !options.has('--font-source')) throw new Error(`--font-source must point to a directory containing ${fontNames.join(', ')}`);
   if (!options.has('--output')) throw new Error('--output NEW_DIRECTORY is required');
   if (options.has('--fonts-only') && options.get('--fonts-only') !== 'true') throw new Error('--fonts-only accepts true only');
   return { modelOnly, fontsOnly: options.has('--fonts-only'), fontRoot: options.has('--font-source') ? path.resolve(options.get('--font-source')) : null, project: path.resolve(options.get('--project') ?? fileURLToPath(new URL('../../', import.meta.url))), output: path.resolve(options.get('--output')) };
