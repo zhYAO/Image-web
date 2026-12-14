@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import kit
+import kit_impact
 import receive
 
 
@@ -23,6 +24,18 @@ def bash(script, cwd, env):
 
 
 class ReceiverKitTests(unittest.TestCase):
+    def test_pr_impact_uses_the_entire_receiver_manifest_and_sender_digest(self):
+        with patch.object(kit_impact.subprocess, 'check_output', return_value=b'') as diff:
+            with self.assertRaises(ValueError):
+                kit_impact.impact('HEAD')
+            diff.assert_not_called()
+            self.assertIsNone(kit_impact.impact('a'*40))
+            command = diff.call_args.args[0]
+            self.assertEqual(command[command.index('--')-2:command.index('--')], ['a'*40, 'HEAD'])
+            self.assertCountEqual(command[command.index('--')+1:], ['ops/aliyun/'+p for p in kit.FILES.values()])
+            diff.return_value = b'ops/aliyun/release.py\0'
+            self.assertEqual(kit_impact.impact('a'*40), kit.identity(kit.source_contents()))
+
     def test_exclusive_stage_and_content_identity(self):
         contents = kit.source_contents()
         expected = kit.identity(contents)
