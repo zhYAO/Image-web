@@ -47,7 +47,7 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm --filter @zimage/domain test:coverage
-          pnpm --filter @zimage/frontend test:run
+          pnpm --filter @zimage/frontend test:coverage
       - name: Run regressions selected for this change (all on manual dispatch)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

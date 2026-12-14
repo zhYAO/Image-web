@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ afterEach(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); await Promise
 const candidate = { schemaVersion: 1, namespace: 'images-fixture', apiRequirements: { major: 1, minMinor: 0, capabilities: [] }, allowedBackendReleases: ['offline'], sourceIdentity: { sourceSHA: 'a'.repeat(40), treeFingerprint: 'b'.repeat(64), lockfileSha256: 'd'.repeat(64), dirty: false }, buildToolchainFingerprint: 'c'.repeat(64) };
 
 it.each(['legacy', 'all62', 'missing', 'unknown', 'foreign', 'query', 'relative-origin', 'font', 'changed-hash', 'renamed', 'conflict'])('JS and Python use the same formal closure (%s)', async kind => {
-  const root = await mkdtemp(join(tmpdir(), 'zimage-shared-images-')); temporary.push(root);
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'zimage-shared-images-')); temporary.push(root);
   await mkdir(join(root, '.release'));
   await writeFile(join(root, '.release/candidate.json'), JSON.stringify(candidate));
   let html = '<h1>Offline fixture</h1>';

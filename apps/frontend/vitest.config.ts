@@ -11,5 +11,12 @@ export default defineConfig({
     include: ['tests/**/*.test.{ts,tsx}'],
     maxWorkers: 1,
     reporters: ['verbose'],
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['**/*.d.ts'],
+      reporter: ['text', 'json-summary'],
+      thresholds: { branches: 70, functions: 70, lines: 70, statements: 70 },
+    },
   },
 });

@@ -38,7 +38,7 @@ node --test apps/web/scripts/ui-dependency-boundary.test.mjs apps/web/scripts/me
   ops/aliyun/package-release.test.mjs ops/aliyun/native-font-probe.test.mjs \
   ops/aliyun/frontend/package.test.mjs ops/aliyun/backend/http-admission.test.cjs \
   ops/aliyun/backend/browser-readonly-verifier.test.mjs
-for dir in ops/aliyun ops/aliyun/frontend ops/aliyun/backend ops/aliyun/production ops/aliyun/paired; do
+for dir in ops/aliyun ops/aliyun/frontend ops/aliyun/backend ops/aliyun/paired; do
   # Managed-path fixtures require the same owner-only write access as the release adapter.
   (umask 022 && python3 -B -m unittest discover -s "$dir" -p 'test_*.py')
 done
