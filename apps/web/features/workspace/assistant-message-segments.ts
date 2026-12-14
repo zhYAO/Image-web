@@ -35,7 +35,7 @@ const tagTypes: Record<SupportedTag, StructuredSegment['type']> = {
 };
 
 const supportedTags = Object.keys(tagTypes) as SupportedTag[];
-const tagPattern = /<\s*(\/)?\s*(think|reasoning|tool|tool_call|tool_result|observation)\b([^>]*)>/gi;
+const tagPattern = /<\s*(\/)?\s*(think|reasoning|tool|tool_call|tool_result|observation)\b([^<>]*)>/gi;
 const attributePattern = /\b(name|tool|status)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 
 function createCodeMask(content: string) {
@@ -117,10 +117,10 @@ export function parseAssistantMessageSegments(
   tagPattern.lastIndex = 0;
   for (const match of content.matchAll(tagPattern)) {
     const index = match.index ?? 0;
-    if (codeMask[index]) continue;
+    const rawTag = match[0];
+    if (codeMask[index] || codeMask.subarray(index, index + rawTag.length).includes(1)) continue;
     appendMarkdown(currentTarget(), content.slice(cursor, index));
 
-    const rawTag = match[0];
     const closing = Boolean(match[1]);
     const tag = match[2]?.toLowerCase() as SupportedTag;
     if (closing) {

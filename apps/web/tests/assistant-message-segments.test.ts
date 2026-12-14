@@ -146,6 +146,19 @@ describe('streamed Markdown in assistant messages', () => {
     ]);
   });
 
+  it('does not let an incomplete example consume the next real tag', () => {
+    for (const mark of ['~~~', '```']) {
+      const code = mark + '\n<tool name="unfinished\n' + mark + '\n';
+      for (const streaming of [true, false]) {
+        expect(parseAssistantMessageSegments(code + '<think>正文</think>', streaming)).toMatchObject([
+          { type: 'markdown', content: code },
+          { type: 'reasoning', complete: true, children: [{ content: '正文' }] },
+        ]);
+        literal('<tool\n' + mark + '\nx => y\n' + mark + '\n', streaming);
+      }
+    }
+  });
+
   it('keeps long alternating examples and an unfinished tail literal', () => {
     const code = '   ~~~~xml\n~~~\n<think>示例</think>\n~~~~text\n<tool>内文</tool>\n~~~~~\n'.repeat(2400);
     literal(code + '~~~\n' + '<tool_call>示例</tool_call>'.repeat(5000) + '<tool_');
