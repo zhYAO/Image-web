@@ -1,5 +1,5 @@
 /* React Bits Pill Nav adaptation; copyright 2026 David Haz.
- * MIT + Commons Clause; see docs/pill-nav-cta.md and licenses/pill-nav-LICENSE.md.
+ * MIT + Commons Clause; see public/licenses/pill-nav-NOTICE.txt and public/licenses/pill-nav-LICENSE.md.
  * Preserve landing button geometry; all three homepage CTA links get the fill/roll. */
 .zl-root :is(.zl-button, .zl-nav-cta).zl-pill-cta,
 .zl-root :is(.zl-button, .zl-nav-cta).zl-pill-cta:hover {
