@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import nextVitals from 'eslint-config-next/core-web-vitals';
 import nextTypescript from 'eslint-config-next/typescript';
@@ -28,6 +29,7 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-imports': ['error', {
+        paths: builtinModules.filter(name => !name.startsWith('node:')),
         patterns: [{
           group: ['node:*', 'server-only', 'next/server', 'next/headers', '@supabase/*',
             '**/server/**', '**/lib/supabase/**'],

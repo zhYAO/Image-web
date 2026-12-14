@@ -27,8 +27,15 @@ test('every application and its tests are checked with strict indexed access', (
     assert.equal(config.options.noUncheckedIndexedAccess, true, project);
     assert.notEqual(config.options.strictNullChecks, false, project);
     assert.notEqual(config.options.noCheck, true, project);
-    const dir = resolve(project, 'tests').replaceAll('\\', '/') + '/';
-    assert.ok(config.fileNames.some(path => path.startsWith(dir)), project);
+    const dir = resolve(project, 'tests');
+    const checked = new Set(config.fileNames);
+    const tests = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .filter(name => /\.[cm]?tsx?$/.test(name));
+    assert.ok(tests.length, project);
+    for (const name of tests) {
+      const path = resolve(dir, name).replaceAll('\\', '/');
+      assert.ok(checked.has(path), `Missing from typecheck: ${path}`);
+    }
   }
 });
 
@@ -48,6 +55,9 @@ test('client and domain imports cannot reach privileged modules', async () => {
     ['apps/web/store/a.ts', '../server/api-error'],
     ['apps/web/gateways/a.ts', '@supabase/supabase-js'],
     ['packages/domain/src/a.ts', 'node:fs'],
+    ['packages/domain/src/a.ts', 'fs'],
+    ['apps/frontend/src/a.ts', 'fs/promises'],
+    ['apps/web/features/a.ts', 'path'],
   ]) {
     const [result] = await eslint.lintText(`import '${source}';`, { filePath });
     assert.ok(result.messages.some(m => m.ruleId === 'no-restricted-imports'), filePath);
