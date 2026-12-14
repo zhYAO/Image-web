@@ -32,6 +32,12 @@ for (const arm of Object.values(protocol.conditions)) {
 const tracked = git('ls-tree', '-rz', '--name-only', index.revision).toString().split('\0');
 const texts = tracked.filter(path => /\.(md|mdc|markdown|mdx|txt)$/i.test(path) || /(^|\/)\.cursorrules$/.test(path));
 assert.deepEqual(index.files.map(f => f.path).sort(), texts.sort());
+assert.equal(index.sourceFiles, texts.length);
+assert.equal(index.bytes, index.files.reduce((sum, f) => sum + f.size, 0));
+assert.equal(index.eligible, eligible.size);
+assert.equal(index.eligibleBytes, protocol.conditions.A.eligibleBytes);
+assert.equal(index.files.filter(f => f.action === 'removed').length, outcome.decisions.removedFiles);
+assert.equal(index.eligibleBytes - protocol.conditions.C.rootBytes, outcome.decisions.removedBytes);
 assert.deepEqual(tracked.filter(p => /(^|\/)SKILL\.md$/i.test(p)), index.repoSkills);
 assert.deepEqual(tracked.filter(p => /^\.cursor\/rules\//.test(p)), index.cursorRules);
 assert.deepEqual(tracked.filter(p => /^\.codex\//.test(p)), index.codexRules);
@@ -72,6 +78,7 @@ for (const doc of index.files) {
   const spans = Object.entries(claims[doc.path]).flatMap(([key, items]) =>
     items.map(([start, end]) => ({ key, start, end }))).sort((a, b) => a.start - b.start);
   const local = {};
+  const clauses = new Map();
   let cursor = 0, line = 1;
   for (const { key, start, end } of spans) {
     const [category, topic] = key.replace(/!$/, '').split('.');
@@ -84,7 +91,15 @@ for (const doc of index.files) {
     checkGap(skip, doc.path);
     spanBytes += end - start;
     line += skip.split('\n').length - 1;
-    if (show) console.log(JSON.stringify({ path: doc.path, line, start, end, key, text: text.trim() }));
+    if (show) {
+      const first = line + text.match(/^\s*/)[0].split('\n').length - 1;
+      const clause = (clauses.get(first) ?? 0) + 1;
+      clauses.set(first, clause);
+      console.log(JSON.stringify({
+        path: doc.path, line: first, clause, toLine: first + text.trim().split('\n').length - 1,
+        start, end, key, text: text.trim(),
+      }));
+    }
     line += text.split('\n').length - 1;
     cursor = end;
     counts[category]++;
@@ -109,6 +124,15 @@ assert.equal(bytes, protocol.conditions.A.eligibleBytes);
 assert.equal(Object.keys(claims).length, protocol.conditions.A.eligibleCount);
 assert.deepEqual(counts, index.totals);
 assert.equal(counts.D + counts.E + counts.J, index.units);
+
+const kit = outcome.receiverKit;
+const components = Object.keys(kit.sources).sort();
+const kitHashes = read => Object.fromEntries(components.map(key => [key, digest(read(kit.sources[key]))]));
+const oldKit = kitHashes(path => git('cat-file', 'blob', index.revision + ':' + path));
+const newKit = kitHashes(path => readFileSync(join(root, path)));
+assert.equal(digest(JSON.stringify(oldKit)), kit.before);
+assert.equal(digest(JSON.stringify(newKit)), kit.after);
+assert.deepEqual(components.filter(key => oldKit[key] !== newKit[key]).map(k => kit.sources[k]), kit.changed);
 
 const median = three => [...three].sort((a, b) => a - b)[1];
 const plan = json('schedule.json');
@@ -141,7 +165,14 @@ for (const task of Object.keys(protocol.tasks)) {
   const rows = card.rows.filter(r => r.task === task);
   assert.deepEqual(card.failures[task], protocol.tasks[task].probes.map((_, i) =>
     rows.filter(r => r.probes[i] === '0').length));
+  for (const [pair, differences] of Object.entries(outcome.roundDifferences)) {
+    const [a, b] = pair.split('-');
+    const score = (arm, rep) => rows.find(r => r.arm === arm && r.rep === rep).score;
+    assert.deepEqual(differences[task], [1, 2, 3].map(rep => score(a, rep) - score(b, rep)));
+  }
 }
+assert.deepEqual(outcome.initialCached, Object.fromEntries(
+  Object.entries(Object.groupBy(card.rows, row => row.firstCached)).map(([key, rows]) => [key, rows.length])));
 let winner = 'C', best = -Infinity;
 for (const arm of ['C', 'B', 'A']) {
   const means = [1, 2, 3].map(rep => {
@@ -206,21 +237,76 @@ if (evidence > 0) {
   assert.equal(digest(ledger), card.traceAuditSHA256);
   assert.equal(digest(read('results', 'blind-scores.json')), card.sealedSHA256);
   const traces = JSON.parse(ledger);
+  assert.equal(traces.attempts.length, outcome.fullAttempts);
+  assert.equal(traces.attempts.length, 2 * plan.length);
+  const solvers = Object.values(traces.solvers);
+  const judges = Object.values(traces.judges);
+  assert.equal(new Set([...solvers, ...judges].map(t => t.cwd)).size, traces.attempts.length);
+  assert.ok(Date.parse(protocol.registeredUTC) < Math.min(...solvers.map(t => t.start)) * 1000);
+  assert.ok(Math.max(...solvers.map(t => t.end)) < Math.min(...judges.map(t => t.start)));
+  assert.ok(Math.max(...judges.map(t => t.end)) * 1000 < Date.parse(card.sealedUTC));
   for (const [name, expected] of Object.entries(protocol.frozenSHA256)) {
     assert.equal(digest(read('tools', name)), expected);
   }
+  const original = path => git('cat-file', 'blob', index.revision + ':' + path).toString();
+  const lines = (path, ...numbers) => {
+    const contents = original(path).split('\n');
+    return numbers.map(n => contents[n - 1]).join('\n') + '\n';
+  };
+  const minimal = protocol.source.C + '\n';
+  const rootText = {
+    A: original('AGENTS.md'),
+    B: minimal + '\n' + lines('AGENTS.md', 3, 4) + lines('AGENTS.md', 17).split('。')[0] + '。\n'
+      + lines('AGENTS.md', 45) + '\n' + lines('README.md', 30, 32),
+    C: minimal,
+  };
+  const domainWeb = lines('apps/web/AGENTS.md', ...Array.from({ length: 15 }, (_, i) => i + 20));
+  const gitBlob = text => createHash('sha1').update('blob ' + Buffer.byteLength(text) + '\0' + text).digest('hex');
   for (const [arm, condition] of Object.entries(protocol.conditions)) {
     const tree = read('conditions', arm + '.tree').toString().split('\0').filter(Boolean);
     assert.deepEqual(tree.filter(entry => !eligible.has(entry.split('\t')[1])), common);
     assert.equal(tree.length - common.length, condition.eligibleCount);
+    const treatment = tree.filter(entry => eligible.has(entry.split('\t')[1]));
+    let size = 0;
+    for (const entry of treatment) {
+      const [meta, path] = entry.split('\t');
+      if (arm !== 'A') assert.ok(path === 'AGENTS.md' || (arm === 'B' && path === 'apps/web/AGENTS.md'));
+      const text = path === 'AGENTS.md' ? rootText[arm] : arm === 'B' ? domainWeb : original(path);
+      assert.equal(meta, '100644 blob ' + gitBlob(text), path);
+      size += Buffer.byteLength(text);
+    }
+    assert.equal(size, condition.eligibleBytes);
   }
   const sessions = new Set();
   for (const row of card.rows) {
     const { id } = row;
+    const solver = traces.solvers[id], judge = traces.judges[id];
+    assert.equal(solver.model, protocol.solver);
+    assert.equal(judge.model, protocol.judge);
+    assert.equal(solver.taskPrompt, digest(protocol.tasks[row.task].prompt));
+    assert.deepEqual(Object.keys(solver.resident), ['AGENTS.md']);
+    assert.equal(solver.resident['AGENTS.md'].size, row.residentBytes);
+    assert.equal(solver.resident['AGENTS.md'].sha256, digest(rootText[row.arm]));
+    assert.equal(row.firstInput, solver.firstInput);
+    assert.deepEqual(solver.tools, row.tools);
+    assert.equal(solver.toolErrors.length, 0);
+    assert.equal(judge.calls, 0);
+    assert.deepEqual(judge.resident, {});
+    const prompt = [protocol.judgeRubric, '目标行为为' + protocol.judgeTargets[row.task],
+      '<diff>', read('blind', id, 'change.diff'), '</diff>', '<build>', read('blind', id, 'module.mjs'), '</build>', ''].join('\n');
+    assert.equal(digest(prompt), judge.taskPrompt, id);
+    for (const [key, docs] of Object.entries({
+      resident: solver.resident, listed: solver.listed, opened: solver.opened,
+      hits: solver.hits, visibleDocLines: solver.visibleDocLines,
+    })) {
+      const paths = index.files.filter(f => f[key].includes(id)).map(f => f.path);
+      assert.deepEqual(Object.keys(docs).filter(p => texts.includes(p)).sort(), paths.sort());
+    }
     for (const [folder, group, key] of [
       ['raw', 'solvers', 'solverTraceSHA256'], ['reviews', 'judges', 'judgeTraceSHA256'],
     ]) {
       const trace = traces[group][id];
+      assert.equal(trace.base, outcome.logs[group].baseSHA256);
       sessions.add(trace.session);
       assert.equal(trace.ledger['rollout0.jsonl'], row[key]);
       const attempt = traces.attempts.filter(p => p.startsWith(folder + '/' + id + '/'));

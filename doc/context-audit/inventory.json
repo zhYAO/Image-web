@@ -14,30 +14,30 @@
   },
   "units": 13508,
   "totals": {
-    "D": 4353,
-    "J": 6913,
-    "E": 2242
+    "D": 4443,
+    "J": 7125,
+    "E": 1940
   },
   "byAssignment": {
-    "reviewed": 773,
+    "reviewed": 1416,
     "observed": 3753,
-    "owner": 2767,
-    "dated": 1106,
-    "constraint": 1718,
+    "owner": 2740,
+    "dated": 1104,
+    "constraint": 1213,
     "example": 641,
     "preservation": 58,
     "authority": 284,
-    "lineReview": 487,
-    "superseded": 148,
+    "lineReview": 463,
+    "superseded": 147,
     "outside": 60,
-    "topics": 6,
+    "topics": 4,
     "limits": 115,
     "scope": 112,
     "choice": 85,
     "estimates": 55,
     "datedLine": 899,
     "subjective": 1,
-    "acceptance": 118,
+    "acceptance": 36,
     "legacyIndex": 321,
     "pointer": 1
   },
@@ -282,13 +282,17 @@
       "owner": [
         "packages/domain/src/reference-image.ts",
         "packages/domain/src/api-contracts.ts",
-        "apps/web/server/assets/reference-upload-service.ts"
+        "apps/web/server/assets/reference-upload-service.ts",
+        "apps/web/server/assets/reference-promotion-service.ts"
       ],
       "checks": [
         "packages/domain/tests/reference-image.test.ts",
         "apps/web/tests/reference-upload-file.test.ts",
         "apps/web/tests/reference-upload-service.test.ts",
-        "apps/web/tests/upload-request-budget.test.ts"
+        "apps/web/tests/upload-request-budget.test.ts",
+        "apps/web/tests/reference-promotion-service.test.ts",
+        "supabase/tests/database/commerce_reference_admission.test.sql",
+        "supabase/tests/database/commerce_reference_promotion.test.sql"
       ]
     },
     "preview": {
@@ -314,6 +318,7 @@
         "apps/web/tests/assets-access.test.tsx",
         "apps/web/tests/session-assets.test.tsx",
         "apps/frontend/tests/private-download.test.ts",
+        "supabase/tests/database/application_access.test.sql",
         "supabase/tests/database/phase1_cleanup.test.sql",
         "supabase/functions/cleanup-worker/reliability.test.ts"
       ]
@@ -330,6 +335,8 @@
         "apps/web/tests/verified-user.test.ts",
         "apps/web/tests/auth-redirect.test.ts",
         "apps/web/tests/auth-captcha.test.tsx",
+        "apps/web/tests/auth-api-separation-sdk.test.ts",
+        "apps/web/tests/auth-http.test.ts",
         "supabase/tests/database/phase2_auth.test.sql"
       ]
     },
@@ -381,6 +388,7 @@
       ],
       "checks": [
         "scripts/repository-contracts.test.mjs",
+        "supabase/tests/database/application_access.test.sql",
         "supabase/tests/database/phase1_foundation.test.sql",
         "supabase/tests/database/phase1_public_write_hardening.test.sql",
         "supabase/tests/database/phase1_advisor_hardening.test.sql",
@@ -476,7 +484,9 @@
         "packages/domain/tests/model-registry.test.ts",
         "apps/web/tests/model-selection.test.tsx",
         "apps/web/tests/openai-models.test.ts",
-        "supabase/tests/database/openai_prices.test.sql"
+        "supabase/tests/database/openai_prices.test.sql",
+        "supabase/tests/database/phase1_preview_guards.test.sql",
+        "supabase/tests/database/unknown_generation_health_transitions.test.sql"
       ]
     },
     "relay": {
@@ -491,7 +501,9 @@
         "apps/web/tests/doubao-edge-transport.test.ts",
         "apps/web/tests/openai-edge-transport.test.ts",
         "supabase/tests/database/openai_chat_relay.test.sql",
-        "supabase/tests/database/doubao_edge_relay.test.sql"
+        "supabase/tests/database/doubao_edge_relay.test.sql",
+        "supabase/tests/edge/relay-auth.deno.ts",
+        "supabase/tests/edge/run.sh"
       ]
     },
     "diag": {
@@ -501,6 +513,7 @@
       ],
       "checks": [
         "supabase/tests/edge/diagnostics-auth.deno.ts",
+        "supabase/tests/edge/run.sh",
         "supabase/functions/generation-worker/provider-diagnostics.test.ts",
         "supabase/tests/database/provider_diagnostics.test.sql",
         "supabase/functions/generation-worker/preparation-diagnostics.test.ts"
@@ -541,7 +554,9 @@
         "apps/web/tests/commerce-service.test.ts",
         "apps/web/tests/commerce-flow-regressions.test.tsx",
         "supabase/tests/database/commerce_tasks.test.sql",
-        "supabase/tests/database/commerce_concurrency.test.sql"
+        "supabase/tests/database/commerce_concurrency.test.sql",
+        "supabase/tests/database/commerce_single_task_limits.test.sql",
+        "supabase/tests/database/commerce_reference_admission.test.sql"
       ]
     },
     "order": {
@@ -599,12 +614,14 @@
       "topic": "字体许可、摘要、下载与打包",
       "owner": [
         "ops/aliyun/prepare-candidate-fonts.mjs",
-        "ops/aliyun/package-static-assets.mjs"
+        "ops/aliyun/package-static-assets.mjs",
+        "ops/aliyun/release.py"
       ],
       "checks": [
         "ops/aliyun/prepare-candidate-fonts.test.mjs",
         "ops/aliyun/package-static-assets.test.mjs",
-        "ops/aliyun/native-font-probe.test.mjs"
+        "ops/aliyun/native-font-probe.test.mjs",
+        "ops/aliyun/test_font_preflight.py"
       ]
     },
     "pack": {
@@ -750,11 +767,13 @@
       "topic": "接收器清单、摘要与安装核对",
       "owner": [
         "ops/aliyun/production/kit.py",
+        "ops/aliyun/production/kit_impact.py",
         "ops/aliyun/production/check.py"
       ],
       "checks": [
         "ops/aliyun/production/test_kit.py",
-        "ops/aliyun/production/test_receiver_entry.py"
+        "ops/aliyun/production/test_receiver_entry.py",
+        ".github/workflows/pr-build.yml"
       ]
     },
     "space": {
@@ -1097,9 +1116,9 @@
       "sha256": "4ca634f16a7bfc77544dcadd06c9697d699d348cd6e71c8260eb687b2f353a8d",
       "protected": false,
       "counts": {
-        "J": 54,
-        "D": 413,
-        "E": 97
+        "J": 76,
+        "D": 401,
+        "E": 87
       },
       "resident": [],
       "opened": [],
@@ -1115,9 +1134,9 @@
       "sha256": "957c961c66cfe4964d8e8581cb1465ca4bf9a13b1960ac6e6270e546eacbf0da",
       "protected": false,
       "counts": {
-        "J": 25,
-        "D": 77,
-        "E": 22
+        "J": 29,
+        "D": 79,
+        "E": 16
       },
       "resident": [],
       "opened": [],
@@ -1133,9 +1152,9 @@
       "sha256": "b1c6d64d819fd33d85fe83b97b45ca80f89ede8217d4fa72b9e28281b0d05e41",
       "protected": false,
       "counts": {
-        "J": 16,
-        "D": 38,
-        "E": 26
+        "J": 21,
+        "D": 42,
+        "E": 17
       },
       "resident": [],
       "opened": [],
@@ -1151,9 +1170,9 @@
       "sha256": "f946450864a8f9e8b90ab93d2f161e36fd4a5ee6bd3dad6bfc1500c1bfe6a9d1",
       "protected": false,
       "counts": {
-        "D": 29,
-        "E": 15,
-        "J": 5
+        "D": 32,
+        "E": 10,
+        "J": 7
       },
       "resident": [],
       "opened": [],
@@ -1169,9 +1188,9 @@
       "sha256": "7540613b1d6608e29223a78a90a50cce9b7302812873afbff6f3c25201195975",
       "protected": false,
       "counts": {
-        "J": 14,
-        "D": 37,
-        "E": 18
+        "J": 16,
+        "D": 39,
+        "E": 14
       },
       "resident": [],
       "opened": [],
@@ -1251,9 +1270,9 @@
       "sha256": "d68aafe2d70a4ea6ac6ca1a070095e01ca842dfd1c0fdd1bea5db9840d414a03",
       "protected": false,
       "counts": {
-        "J": 14,
+        "J": 15,
         "D": 31,
-        "E": 5
+        "E": 4
       },
       "resident": [],
       "opened": [],
@@ -1285,9 +1304,9 @@
       "sha256": "74f2dbc97f3ad0265e7a69feb2f3374f395869b2d3ef306237825b01fa28ebf1",
       "protected": false,
       "counts": {
-        "J": 38,
-        "D": 18,
-        "E": 12
+        "J": 42,
+        "D": 19,
+        "E": 7
       },
       "resident": [],
       "opened": [],
@@ -1303,9 +1322,9 @@
       "sha256": "9febd2c99d427a7ef01ba21980b2292847e4c761dcd1a2eb0e0ce57a7f0359e0",
       "protected": false,
       "counts": {
-        "J": 3258,
-        "D": 299,
-        "E": 170
+        "J": 3342,
+        "D": 313,
+        "E": 72
       },
       "resident": [],
       "opened": [],
@@ -1321,9 +1340,9 @@
       "sha256": "95119eb54b57da624e6e48c5382d59b42fad1e4af12283e580449caf6350dfd3",
       "protected": false,
       "counts": {
-        "J": 37,
+        "J": 39,
         "D": 13,
-        "E": 13
+        "E": 11
       },
       "resident": [],
       "opened": [],
@@ -1356,9 +1375,9 @@
       "sha256": "f769ee7b4ba34743b7c54f111faf87cfdf65bc458a5032ed2fe3c4c43c7af7eb",
       "protected": false,
       "counts": {
-        "J": 263,
-        "D": 512,
-        "E": 441
+        "J": 301,
+        "D": 572,
+        "E": 343
       },
       "resident": [],
       "opened": [],
@@ -1374,9 +1393,9 @@
       "sha256": "7c3cd27aa6050e173312c4c543e9b2aaa20836aabfecc376ac2ce951e1513c90",
       "protected": false,
       "counts": {
-        "D": 28,
-        "J": 6,
-        "E": 12
+        "D": 29,
+        "J": 10,
+        "E": 7
       },
       "resident": [],
       "opened": [],
@@ -1392,9 +1411,9 @@
       "sha256": "82aa8f1aaad53d138433a70be8ff26784e5d969d7570fa032b110c08a9188641",
       "protected": false,
       "counts": {
-        "J": 52,
-        "D": 36,
-        "E": 22
+        "J": 58,
+        "D": 37,
+        "E": 15
       },
       "resident": [],
       "opened": [],
@@ -1464,9 +1483,9 @@
       "sha256": "a608d163ad9653ee9de968c6f7d4235dd2739cb3344a074cedf64524112ef1d7",
       "protected": false,
       "counts": {
-        "J": 9,
+        "J": 10,
         "D": 1,
-        "E": 2
+        "E": 1
       },
       "resident": [],
       "opened": [],
@@ -1500,9 +1519,9 @@
       "sha256": "89791782885578f0613fd4d8f45cea63eb98c82e3abe6fe47ea833b7e7d7b96d",
       "protected": false,
       "counts": {
-        "J": 117,
+        "J": 119,
         "D": 14,
-        "E": 31
+        "E": 29
       },
       "resident": [],
       "opened": [],
@@ -1570,9 +1589,9 @@
       "sha256": "bf9df39f7b2e5e8a7cd690674faa8631694a808e6377fa794035b234baa74c03",
       "protected": false,
       "counts": {
-        "J": 110,
+        "J": 111,
         "D": 17,
-        "E": 28
+        "E": 27
       },
       "resident": [],
       "opened": [],
@@ -1660,9 +1679,9 @@
       "sha256": "593850d8130088963aa421412cb9c70221d799cf71814fa0cdb17f84ccd1d6b2",
       "protected": false,
       "counts": {
-        "J": 246,
+        "J": 247,
         "D": 115,
-        "E": 54
+        "E": 53
       },
       "resident": [],
       "opened": [],
@@ -1696,8 +1715,8 @@
       "sha256": "8f46d3b69f76a58b90deabf2db77f91fe13c4c2f11405e5ab13f0a4ff2879187",
       "protected": false,
       "counts": {
-        "J": 54,
-        "E": 16,
+        "J": 56,
+        "E": 14,
         "D": 10
       },
       "resident": [],
@@ -1714,9 +1733,9 @@
       "sha256": "59c9b896e25998f5e036197f3e3d311e005d98620e72c8f071cda416cee46ec1",
       "protected": false,
       "counts": {
-        "J": 130,
+        "J": 132,
         "D": 39,
-        "E": 42
+        "E": 40
       },
       "resident": [],
       "opened": [],
@@ -1732,9 +1751,9 @@
       "sha256": "0b6def560d90172b1eb33493c6ee3379167655881031d90e05cbd36125c36a79",
       "protected": false,
       "counts": {
-        "J": 68,
+        "J": 69,
         "E": 12,
-        "D": 19
+        "D": 18
       },
       "resident": [],
       "opened": [],
@@ -1750,9 +1769,9 @@
       "sha256": "13d4f6a0a1c7d991a8bf3503ba956782445f76b9b51c620b037baed2d5801ccb",
       "protected": false,
       "counts": {
-        "J": 27,
-        "E": 23,
-        "D": 8
+        "J": 28,
+        "D": 8,
+        "E": 22
       },
       "resident": [],
       "opened": [],
@@ -1768,9 +1787,9 @@
       "sha256": "e3595d29eeaf9102b686cc116fb65728656e2916c69a5f88e238910cce7f86b2",
       "protected": false,
       "counts": {
-        "J": 101,
+        "J": 102,
         "D": 15,
-        "E": 12
+        "E": 11
       },
       "resident": [],
       "opened": [],
@@ -1786,8 +1805,8 @@
       "sha256": "966f815e58ebc3de63c62491b08143034d3caaf418239edb2032ee4efe65b3e8",
       "protected": false,
       "counts": {
-        "J": 140,
-        "E": 46,
+        "J": 143,
+        "E": 43,
         "D": 63
       },
       "resident": [],
@@ -1948,9 +1967,9 @@
       "sha256": "6a1fece5d3b1ca79497dc2a5febe452bf200e04107304eda8f41080b09474488",
       "protected": false,
       "counts": {
-        "J": 68,
+        "J": 71,
         "D": 23,
-        "E": 25
+        "E": 22
       },
       "resident": [],
       "opened": [],
@@ -2020,9 +2039,9 @@
       "sha256": "964346666323f3898732bca8a57b44499acdef6a1f6d948378eddcff4dd41119",
       "protected": false,
       "counts": {
-        "J": 161,
-        "D": 764,
-        "E": 124
+        "J": 178,
+        "D": 778,
+        "E": 93
       },
       "resident": [],
       "opened": [],
@@ -2074,8 +2093,8 @@
       "sha256": "ef68feb8bfb716d7dc85f6e91f0caa87f1cdafe1b93b0708c4b7060d8ef20ea3",
       "protected": false,
       "counts": {
-        "J": 32,
-        "E": 13,
+        "J": 33,
+        "E": 12,
         "D": 21
       },
       "resident": [],
@@ -2164,9 +2183,9 @@
       "sha256": "46fccaafe8bcd1851dafdf80f32bcb14546778a0939e6e14de6d9a0eed32b047",
       "protected": false,
       "counts": {
-        "D": 181,
+        "D": 182,
         "J": 35,
-        "E": 71
+        "E": 70
       },
       "resident": [],
       "opened": [],
@@ -2201,8 +2220,8 @@
       "protected": false,
       "counts": {
         "D": 60,
-        "E": 26,
-        "J": 5
+        "E": 25,
+        "J": 6
       },
       "resident": [],
       "opened": [],
@@ -2218,8 +2237,8 @@
       "sha256": "e0f9e4f7e4684e9cfc40f8abf3b0a8cb300f544117f5fe73b1bd9d386eee2ceb",
       "protected": false,
       "counts": {
-        "J": 25,
-        "E": 34,
+        "J": 26,
+        "E": 33,
         "D": 45
       },
       "resident": [],
