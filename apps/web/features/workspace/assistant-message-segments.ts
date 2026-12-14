@@ -39,27 +39,39 @@ const tagPattern = /<\s*(\/)?\s*(think|reasoning|tool|tool_call|tool_result|obse
 const attributePattern = /\b(name|tool|status)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
 
 function createCodeMask(content: string) {
-  const mask = Array.from<boolean>({ length: content.length }).fill(false);
-  let delimiterLength = 0;
-  let index = 0;
+  const mask = new Uint8Array(content.length);
+  let fence: string | undefined;
+  let inline = 0;
 
-  while (index < content.length) {
-    if (content[index] !== '`') {
-      if (delimiterLength > 0) mask[index] = true;
-      index += 1;
-      continue;
+  for (const { 0: line, index: start } of content.matchAll(/[^\r\n]+/g)) {
+    // Fences are line-oriented. A longer run may close one, but an info string may not.
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence || marker) {
+      const run = marker?.[1];
+      const tail = marker ? line.slice(marker[0].length) : '';
+      if (fence) {
+        if (run?.startsWith(fence) && /^[ \t]*$/.test(tail)) fence = undefined;
+        mask.fill(1, start, start + line.length);
+        continue;
+      }
+      if (run && !(run[0] === '`' && tail.includes('`'))) {
+        inline = 0;
+        fence = run;
+        mask.fill(1, start, start + line.length);
+        continue;
+      }
     }
 
-    let runLength = 1;
-    while (content[index + runLength] === '`') runLength += 1;
-    const closesCode = delimiterLength > 0 && runLength >= delimiterLength;
-    const opensCode = delimiterLength === 0;
-    for (let offset = 0; offset < runLength; offset += 1) mask[index + offset] = true;
-    if (opensCode) delimiterLength = runLength;
-    else if (closesCode) delimiterLength = 0;
-    index += runLength;
+    let cursor = start;
+    for (const { 0: run, index } of line.matchAll(/`+/g)) {
+      const end = start + index + run.length;
+      if (inline) mask.fill(1, cursor, end);
+      if (!inline) inline = run.length;
+      else if (run.length >= inline) inline = 0;
+      cursor = end;
+    }
+    if (inline) mask.fill(1, cursor, start + line.length);
   }
-
   return mask;
 }
 
@@ -83,15 +95,13 @@ function safeMetadata(attributes: string): StructuredSegment['metadata'] {
   return metadata;
 }
 
-function splitPendingTagPrefix(content: string) {
-  const openingIndex = content.lastIndexOf('<');
-  if (openingIndex < 0) return { content, pending: '' };
-  const candidate = content.slice(openingIndex);
-  const match = /^<\s*(\/)?\s*([a-z_]*)$/i.exec(candidate);
-  if (!match) return { content, pending: '' };
-  const namePrefix = match[2]?.toLowerCase() ?? '';
-  if (!supportedTags.some((tag) => tag.startsWith(namePrefix))) return { content, pending: '' };
-  return { content: content.slice(0, openingIndex), pending: candidate };
+function visibleEnd(content: string, code: Uint8Array) {
+  const start = content.lastIndexOf('<');
+  if (start < 0 || code[start]) return content.length;
+  const match = /^<\s*\/?\s*([a-z_]*)$/i.exec(content.slice(start));
+  if (!match) return content.length;
+  const prefix = match[1].toLowerCase();
+  return supportedTags.some(tag => tag.startsWith(prefix)) ? start : content.length;
 }
 
 export function parseAssistantMessageSegments(
@@ -135,9 +145,8 @@ export function parseAssistantMessageSegments(
     cursor = index + rawTag.length;
   }
 
-  let trailing = content.slice(cursor);
-  if (streaming) trailing = splitPendingTagPrefix(trailing).content;
-  appendMarkdown(currentTarget(), trailing);
+  const end = streaming ? visibleEnd(content, codeMask) : content.length;
+  appendMarkdown(currentTarget(), content.slice(cursor, end));
 
   const firstOpen = stack.at(0);
   if (!streaming && firstOpen) {
