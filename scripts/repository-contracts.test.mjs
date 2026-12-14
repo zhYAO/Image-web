@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { ESLint } from 'eslint';
+import ts from 'typescript';
 import { readImageDelivery } from '../apps/frontend/build/image-delivery.mjs';
 import { readPinnedPublicImages, publicImageContract, verifyPublicImageSources } from '../apps/web/build/public-image-build.mjs';
 
@@ -14,6 +15,21 @@ test('the installer, runtime and paired build use the repository toolchain', () 
   assert.equal(manifest.engines.node, '>=' + node);
   assert.equal(action.match(/^\s*node-version:\s*(\S+)/m)?.[1], node);
   assert.equal('pnpm@' + action.match(/^\s*version:\s*(\S+)/m)?.[1], manifest.packageManager);
+});
+
+test('every application and its tests are checked with strict indexed access', () => {
+  for (const project of ['apps/web', 'apps/frontend', 'packages/domain']) {
+    const config = ts.getParsedCommandLineOfConfigFile(resolve(project, 'tsconfig.json'), {}, {
+      ...ts.sys, onUnRecoverableConfigFileDiagnostic: error => assert.fail(String(error.messageText)),
+    });
+    assert.deepEqual(config.errors.map(e => e.messageText), [], project);
+    assert.equal(config.options.strict, true, project);
+    assert.equal(config.options.noUncheckedIndexedAccess, true, project);
+    assert.notEqual(config.options.strictNullChecks, false, project);
+    assert.notEqual(config.options.noCheck, true, project);
+    const dir = resolve(project, 'tests').replaceAll('\\', '/') + '/';
+    assert.ok(config.fileNames.some(path => path.startsWith(dir)), project);
+  }
 });
 
 test('Vite and Next ship exactly the same pinned public image bytes', async () => {
