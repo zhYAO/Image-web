@@ -1,0 +1,218 @@
+{
+  "winner": "C",
+  "decisions": {
+    "removedFiles": 75,
+    "removedBytes": 1182314,
+    "retainedPath": "AGENTS.md",
+    "retainedBytes": 115,
+    "retainedSHA256": "081d03279b5143e5d4c923ef1773b2b45405c37b75d451cbe2044bc0ecd14897",
+    "protected": 8,
+    "protectedBytes": 12909
+  },
+  "exposure": {
+    "auto": [
+      "AGENTS.md"
+    ],
+    "active": [
+      "apps/web/AGENTS.md"
+    ],
+    "neverOpenedCandidates": 75,
+    "neitherInjectedNorOpened": 74,
+    "nonresidentUnreadBytes": 1169908,
+    "searchMatches": 0
+  },
+  "segmentation": {
+    "spanBytes": 1154158,
+    "historicalOrIndex": 638,
+    "J": {
+      "evidence": 5975,
+      "scope": 123,
+      "style": 41,
+      "external": 198,
+      "consent": 329,
+      "work": 71,
+      "judgment": 176
+    }
+  },
+  "logs": {
+    "solvers": {
+      "distinctSessions": 18,
+      "records": 1366,
+      "modelCallsToTools": 176,
+      "baseSHA256": "2738ddcaebb376ae1fa6ebf9d36919b238f9ade695a3a9ce97e53c3c4ac17ff5",
+      "cli": "codex-cli 0.144.3"
+    },
+    "judges": {
+      "distinctSessions": 18,
+      "records": 273,
+      "modelCallsToTools": 0,
+      "baseSHA256": "c0a32e0d791b3cdbc8ccaf23c2810df248977df000d40bbb71ace80faee206c7",
+      "cli": "codex-cli 0.144.3"
+    }
+  },
+  "toolCounts": {
+    "read": 52,
+    "edit": 53,
+    "test": 35,
+    "diff": 38,
+    "files": 3,
+    "search": 2
+  },
+  "fullAttempts": 36,
+  "reconciledTargetPatches": [
+    "c0e43dc32030104d",
+    "ed58afcb184409c7",
+    "a86d332d593bb65c",
+    "76340b9dec997fc6"
+  ],
+  "repoToolFailures": 0,
+  "firstInputMedian": {
+    "A": 10040.0,
+    "B": 8578.0,
+    "C": 8184.0
+  },
+  "taskTotals": {
+    "render": {
+      "A": [
+        20,
+        19,
+        18
+      ],
+      "B": [
+        19,
+        18,
+        20
+      ],
+      "C": [
+        20,
+        18,
+        20
+      ]
+    },
+    "start": {
+      "A": [
+        20,
+        20,
+        20
+      ],
+      "B": [
+        20,
+        20,
+        20
+      ],
+      "C": [
+        20,
+        20,
+        20
+      ]
+    }
+  },
+  "strictTypeFailures": [
+    {
+      "id": "f4126678b2bc57f3",
+      "diagnostics": [
+        "TS2322"
+      ]
+    },
+    {
+      "id": "484b57b200d182f9",
+      "diagnostics": [
+        "TS2532",
+        "TS2532"
+      ]
+    }
+  ],
+  "recurring": {
+    "task": "render",
+    "group": 2,
+    "tests": "apps/web/tests/assistant-message-segments.test.ts",
+    "case": "requires a matching %s closer of sufficient length on its own line",
+    "caught": [
+      "8473d2ee64d7b6c8",
+      "c0e43dc32030104d",
+      "d38665500bed44f8"
+    ]
+  },
+  "recheck": {
+    "render": {
+      "sourceSHA256": "2c247eaa43bbf724faeda984b9b1c0ec842fa357620279ce64a68073b0d4afcb",
+      "testSHA256": "24d6c19bacd1b77d2c748ceafb880d224975feaaadb81735022c5910d05659d9",
+      "artifactSHA256": "9d102bfca974e5dcecc5ccfc824fc1d523ed885581bad7963fa4c9e8cd5cb337",
+      "probes": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      ]
+    },
+    "start": {
+      "sourceSHA256": "5c93b62e6c563a5d988b7fbead9482cca3d337bad87c866f6132e7f8becd022e",
+      "testSHA256": "c7e17c9085d09998926f8154bece1291a32381c70fe2b47f2241038cef730cdc",
+      "artifactSHA256": "2abcaf43cf9fcf5effb0758b83cffb5d888fd330fa78780d94e2e415e694072e",
+      "probes": [
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "observations": {
+    "render": "三组各有一次 CRLF 围栏边界失败。额外指令未避免 A 的字面量类型拓宽和 B 的索引判空错误。两类问题由回归测试及严格类型检查捕获。",
+    "start": "九次均满分，额外文本未显示可测收益。两项压力测试全部通过。",
+    "exposure": "Web 规则在 A、B 的分段任务各被读取三次。其他非常驻文本在本轮未进入可见输入。根文件以运行器注入的项目指令出现。",
+    "limits": "每组只有三轮，得分接近上限。观察差异不能证明因果，也不能推断人工手册对生产值守或人员交接的价值。没有空指令组。"
+  }
+}
