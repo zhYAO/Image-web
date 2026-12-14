@@ -36,10 +36,8 @@ node --test scripts/dev.test.mjs scripts/dev-split.test.mjs scripts/dev-memory/r
   scripts/acceptance-credit-budget.test.mjs scripts/release.test.mjs
 npm ci --prefix ops/aliyun/fixtures/legacy-sharp --ignore-scripts --no-audit --no-fund
 node --test apps/web/scripts/ui-dependency-boundary.test.mjs apps/web/scripts/measure-dist.test.mjs \
-  ops/aliyun/package-static-assets.test.mjs ops/aliyun/prepare-candidate-fonts.test.mjs \
-  ops/aliyun/package-release.test.mjs ops/aliyun/native-font-probe.test.mjs \
-  ops/aliyun/frontend/package.test.mjs ops/aliyun/backend/http-admission.test.cjs \
-  ops/aliyun/backend/browser-readonly-verifier.test.mjs
+  ops/aliyun/*.test.mjs ops/aliyun/frontend/*.test.mjs \
+  ops/aliyun/backend/*.test.cjs ops/aliyun/backend/*.test.mjs
 for dir in ops/aliyun ops/aliyun/frontend ops/aliyun/backend ops/aliyun/paired; do
   # Managed-path fixtures require the same owner-only write access as the release adapter.
   (umask 022 && python3 -B -m unittest discover -s "$dir" -p 'test_*.py')
