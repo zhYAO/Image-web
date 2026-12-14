@@ -2,6 +2,10 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
+const client = '{features,gateways,store}/**/*.{ts,tsx}';
+const server = '{app/api,server,lib}/**/*.{ts,mjs}';
+const minimum = { branches: 70, functions: 70, lines: 70, statements: 70 };
+
 export default defineConfig({
   esbuild: {
     jsx: 'automatic',
@@ -22,15 +26,13 @@ export default defineConfig({
     hookTimeout: 30000,
     reporters: ['verbose'],
     coverage: {
-      exclude: ['app/**', '**/*.config.ts', '**/*.d.ts', 'tests/**'],
-      include: ['features/**/*.ts', 'features/**/*.tsx', 'gateways/**/*.ts', 'store/**/*.ts'],
+      exclude: ['**/*.config.ts', '**/*.d.ts', 'tests/**'],
+      include: [client, server],
       provider: 'v8',
       reporter: ['text', 'json-summary'],
       thresholds: {
-        branches: 70,
-        functions: 70,
-        lines: 70,
-        statements: 70
+        [client]: minimum,
+        [server]: minimum,
       }
     }
   }
