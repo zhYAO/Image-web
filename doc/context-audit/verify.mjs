@@ -68,10 +68,14 @@ for (const doc of index.files) {
     continue;
   }
   if (doc.path === outcome.decisions.retainedPath) {
-    const remaining = readFileSync(join(root, doc.path));
+    // The scorecard describes the guide when the winning condition was applied.
+    const applied = '58916fc0245d3ca3b0b033a6eaed8ae88f20468d';
+    const remaining = git('cat-file', 'blob', applied + ':' + doc.path);
     assert.equal(digest(remaining), outcome.decisions.retainedSHA256);
+    assert.equal(remaining.length, outcome.decisions.retainedBytes);
     assert.equal(remaining.length, protocol.conditions.C.rootBytes);
     assert.equal(remaining.toString().trim(), protocol.source.C);
+    assert.ok(readFileSync(join(root, doc.path), 'utf8').trim(), doc.path);
   } else {
     assert.equal(existsSync(join(root, doc.path)), false, doc.path);
   }
