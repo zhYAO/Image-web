@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES } from '@zimage/domain';
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { BlockList, isIP } from 'node:net';
@@ -53,7 +54,7 @@ export async function importPublicProductImage(raw: string) {
     const candidate = tag?.match(/content\s*=\s*["']([^"']+)["']/i)?.[1]?.replace(/&amp;/g, '&');
     if (!candidate) throw new Error('未找到公开商品图片，请保留链接并手动上传参考图。');
     imageUrl = assertPublicImportUrl(new URL(candidate, page.url).href);
-    image = await fetchPublic(imageUrl, 10 * 1024 * 1024);
+    image = await fetchPublic(imageUrl, MAX_UPLOAD_BYTES);
   }
   const extension = image.contentType === 'image/jpeg' ? 'jpg' : image.contentType === 'image/png' ? 'png' : image.contentType === 'image/webp' ? 'webp' : undefined;
   if (!extension) throw new Error('链接未提供可用的 JPG、PNG 或 WebP 图片，请手动上传。');

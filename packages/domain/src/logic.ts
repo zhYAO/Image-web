@@ -5,12 +5,10 @@ import type {
   SafeError,
   ValidationResult,
 } from './types';
-
-export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+import { isReferenceMime, isReferenceSize, MAX_DIRECT_REFERENCES } from './reference-image';
 
 const ratios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
 const resolutions = new Set(['1K', '2K']);
-const allowedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export function aggregateBatchStatus(statuses: readonly GenerationStatus[]): GenerationBatchStatus {
   if (statuses.length === 0 || statuses.every((status) => status === 'pending')) return 'pending';
@@ -39,11 +37,14 @@ export function validateImageRequest(request: ImageRequest): ValidationResult {
   if (!resolutions.has(request.resolution)) {
     return invalid('VALIDATION_RESOLUTION', '请选择 1K 或 2K 分辨率。');
   }
+  if ((request.references?.length ?? 0) > MAX_DIRECT_REFERENCES) {
+    return invalid('BAD_REQUEST', `最多可添加 ${MAX_DIRECT_REFERENCES} 张参考图。`);
+  }
   for (const reference of request.references ?? []) {
-    if (reference.size > MAX_UPLOAD_BYTES) {
+    if (!isReferenceSize(reference.size)) {
       return invalid('VALIDATION_UPLOAD_SIZE', '单张参考图不能超过 10 MB。');
     }
-    if (!allowedMimeTypes.has(reference.mimeType)) {
+    if (!isReferenceMime(reference.mimeType)) {
       return invalid('VALIDATION_UPLOAD_TYPE', '参考图仅支持 JPG、PNG 或 WebP。');
     }
   }

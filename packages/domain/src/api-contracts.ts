@@ -1,3 +1,4 @@
+import { MAX_DIRECT_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
 import { creditConfirmationSchema } from "./credits";
 import { skillTaskSchema, visibleImageSettingsSchema } from './skill-contracts';
 import { z } from "zod";
@@ -158,9 +159,9 @@ export const referenceUploadResponseSchema = z.strictObject({
   expiresAt: z.iso.datetime({ offset: true }),
   height: z.number().int().positive(),
   id: z.uuid(),
-  mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  mimeType: z.enum(REFERENCE_MIME_TYPES),
   name: z.string().min(1).max(255),
-  size: z.number().int().positive().max(10 * 1024 * 1024),
+  size: z.number().int().positive().max(MAX_UPLOAD_BYTES),
   width: z.number().int().positive(),
 });
 
@@ -238,7 +239,7 @@ export const generationBatchResponseSchema = z.strictObject({
 export const imageParamsSchema = z.strictObject({
   aspectRatio: z.enum(['1:1', '3:4', '4:3', '9:16', '16:9']),
   count: z.number().int().min(1).max(4),
-  referenceIds: z.array(z.uuid()).max(4).optional(),
+  referenceIds: z.array(z.uuid()).max(MAX_DIRECT_REFERENCES).optional(),
   resolution: z.enum(['1K', '2K']),
 });
 
@@ -292,7 +293,7 @@ export const chatRequestSchema = z.strictObject({
   imageSettings: visibleImageSettingsSchema.optional(),
   chatModel: providerIdentifierSchema.optional(),
   imageProvider: providerIdentifierSchema.optional(),
-  images: z.array(z.uuid()).max(4).optional(),
+  images: z.array(z.uuid()).max(MAX_DIRECT_REFERENCES).optional(),
   message: z.string().trim().min(1).max(16000),
   sessionId: z.uuid().optional(),
   skillId: providerIdentifierSchema.optional(),

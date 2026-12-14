@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { decodeRaster, fitInsideRaster, orientRaster, RASTER_LIMITS, withRasterWork, writeRaster } from '../images/raster-engine';
 import type { RasterFormat } from '../images/raster-header';
 import { assertActiveBusinessSession } from '../session-access';
-import { commerceAnalysisRequestSchema } from '@zimage/domain';
+import { commerceAnalysisRequestSchema, isReferenceMime, isReferenceSize, MAX_UPLOAD_BYTES } from '@zimage/domain';
 type ReferenceRequest = Pick<ReturnType<typeof commerceAnalysisRequestSchema.parse>, "sessionId" | "references">;
 
 export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,request:ReferenceRequest) {
@@ -12,7 +12,7 @@ export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,
  let sourceBytes = 0;
  return request.references.map(ref => {
   const row=data.find(r=>r.id===ref.id);
-  if(!row || row.status!=='active' || row.write_state!=='ready' || Date.parse(row.upload_expires_at)<=Date.now() || row.storage_bucket!=='uploads' || !row.storage_path.startsWith(`${userId}/${request.sessionId}/references/`) || row.size_bytes>10*1024*1024 || !['image/png','image/jpeg','image/webp'].includes(row.mime_type)) throw Error('reference_expired_or_forbidden');
+  if(!row || row.status!=='active' || row.write_state!=='ready' || Date.parse(row.upload_expires_at)<=Date.now() || row.storage_bucket!=='uploads' || !row.storage_path.startsWith(`${userId}/${request.sessionId}/references/`) || !isReferenceSize(row.size_bytes) || !isReferenceMime(row.mime_type)) throw Error('reference_expired_or_forbidden');
   sourceBytes += row.size_bytes;
   if (sourceBytes > 30*1024*1024) throw Error('analysis_input_too_large');
   return {ref,row};
@@ -25,11 +25,11 @@ export async function loadOwnedAnalysisReferences(admin:SupabaseClient,userId:st
  for(const {ref,row} of references) {
   if (Date.parse(row.upload_expires_at) <= Date.now()) throw Error('reference_expired_or_forbidden');
   const source=await admin.storage.from('uploads').download(row.storage_path);
-  if(source.error || !source.data || source.data.size>10*1024*1024) throw Error('reference_unavailable');
+  if(source.error || !source.data || !isReferenceSize(source.data.size)) throw Error('reference_unavailable');
   total+=source.data.size; if(total>30*1024*1024) throw Error('analysis_input_too_large');
   const file = source.data;
   const bytes = await withRasterWork(async () => {
-   const { pixels, meta } = await decodeRaster(new Uint8Array(await file.arrayBuffer()), { ...RASTER_LIMITS, maxBytes:10*1024*1024, expectedFormat:row.mime_type.slice(6) as RasterFormat });
+   const { pixels, meta } = await decodeRaster(new Uint8Array(await file.arrayBuffer()), { ...RASTER_LIMITS, maxBytes:MAX_UPLOAD_BYTES, expectedFormat:row.mime_type.slice(6) as RasterFormat });
    return writeRaster(fitInsideRaster(orientRaster(pixels,meta.orientation),2048,2048,false),'png');
   });
   normalized+=bytes.length;

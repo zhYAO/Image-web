@@ -1,4 +1,4 @@
-import { commercePromoteResultSchema, commercePromoteSchema } from '@zimage/domain';
+import { commercePromoteResultSchema, commercePromoteSchema, MAX_UPLOAD_BYTES } from '@zimage/domain';
 import { z } from 'zod';
 import { ApiRouteError } from '@/server/api-error';
 import { validateReferenceUpload } from '@/server/assets/reference-upload-service';
@@ -79,7 +79,7 @@ export function createReferencePromotionService(client: ReferenceStorageClient) 
       const lookup = await rpc(client, 'promote_commerce_reference', args);
       const reused = z.object({ reference: commercePromoteResultSchema }).safeParse(lookup);
       if (reused.success) return reused.data.reference;
-      const source = z.object({ sessionId: z.uuid(), storagePath: z.string().min(1), size: z.number().int().min(1).max(10 * 1024 * 1024) }).parse(lookup);
+      const source = z.object({ sessionId: z.uuid(), storagePath: z.string().min(1), size: z.number().int().min(1).max(MAX_UPLOAD_BYTES) }).parse(lookup);
       const guard = createPreviewUsageGuard(client);
       // SQL already bounded/charged request admission and checked pending/history
       // capacity. Reserve trusted Storage metadata bytes BEFORE reading the object.

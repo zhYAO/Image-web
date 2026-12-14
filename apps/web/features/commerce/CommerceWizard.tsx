@@ -11,6 +11,10 @@ import { CommerceSelect } from "./CommerceSelect";
 import {
   buildCommerceSlots,
   assertAnalysisReviewCurrent,
+  isReferenceSize,
+  MAX_STYLE_REFERENCES,
+  MAX_PRODUCT_REFERENCES,
+  REFERENCE_MIME_TYPES,
   COMMERCE_PLATFORMS,
   COMMERCE_SCENES,
   COMMERCE_TEMPLATES,
@@ -417,7 +421,7 @@ export function CommerceWizard({
   };
   const prepare = () => act(async () => { await preparePlan(true); setStep(3); onPreview?.(); });
   const importReferenceUrl = () => act(async () => {
-    if (references.filter(ref => roleOf(ref) === 'style').length >= 20) throw new Error('最多添加 20 张复刻参考图。');
+    if (references.filter(ref => roleOf(ref) === 'style').length >= MAX_STYLE_REFERENCES) throw new Error(`最多添加 ${MAX_STYLE_REFERENCES} 张复刻参考图。`);
     if (!brief.sourceUrl?.trim()) throw new Error('请先填写公开商品链接。');
     const response = await fetch('/api/commerce/import-url', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: brief.sourceUrl }) });
     if (!response.ok) {
@@ -613,8 +617,8 @@ export function CommerceWizard({
     scene={scene} brief={brief} patch={patch} references={references} roleOf={roleOf}
     addFiles={(files, role) => {
       const incoming = Array.from(files);
-      const max = role === 'style' && scene === 'clone' ? 20 : 6;
-      if (incoming.some(file => file.size > 10 * 1024 * 1024)) { setError('请选择每张不超过 10 MB 的 PNG、JPG 或 WebP 图片。'); return; }
+      const max = role === 'style' && scene === 'clone' ? MAX_STYLE_REFERENCES : MAX_PRODUCT_REFERENCES;
+      if (incoming.some(file => !isReferenceSize(file.size))) { setError('请选择每张不超过 10 MB 的 PNG、JPG 或 WebP 图片。'); return; }
       if (references.filter(ref => roleOf(ref) === role).length + incoming.length > max) { setError(`此类图片最多 ${max} 张。`); return; }
       invalidatePreview(); setError(undefined);
       setRoles(current => ({ ...current, ...Object.fromEntries(incoming.map(file => [`${file.name}:${file.size}:${file.lastModified}`, role])) }));
@@ -670,7 +674,7 @@ export function CommerceWizard({
                     <input
                       aria-label="上传电商参考图"
                       type="file"
-                      accept="image/png,image/jpeg,image/webp"
+                      accept={REFERENCE_MIME_TYPES.join(',')}
                       multiple
                       onChange={(event) => {
                         if (event.target.files)
@@ -679,8 +683,8 @@ export function CommerceWizard({
                       }}
                     />
                   </label>
-                  {(scene === 'style-reference' || scene === 'clone') && <label>{scene === 'clone' ? '复刻参考图（最多 20 张）' : '风格参考图'}
-                    <input aria-label="上传风格参考图" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={event => {
+                  {(scene === 'style-reference' || scene === 'clone') && <label>{scene === 'clone' ? `复刻参考图（最多 ${MAX_STYLE_REFERENCES} 张）` : '风格参考图'}
+                    <input aria-label="上传风格参考图" type="file" accept={REFERENCE_MIME_TYPES.join(',')} multiple onChange={event => {
                       if (event.target.files) {
                         const additions = Object.fromEntries(Array.from(event.target.files).map(file => [`${file.name}:${file.size}:${file.lastModified}`, 'style' as const]));
                         setRoles(current => ({ ...current, ...additions }));
@@ -693,7 +697,7 @@ export function CommerceWizard({
                     <button type="button" disabled={busy || !brief.sourceUrl} onClick={() => void importReferenceUrl()}>从链接导入参考图</button>
                     <p className={styles.note}>若网站限制访问或没有公开图片，链接会保留；可直接上传截图。</p>
                   </div>}
-                  {scene === 'product-main' && <label>背景参考图（可选）<input aria-label="上传背景参考图" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={event => {
+                  {scene === 'product-main' && <label>背景参考图（可选）<input aria-label="上传背景参考图" type="file" accept={REFERENCE_MIME_TYPES.join(',')} multiple onChange={event => {
                     if (event.target.files) {
                       const additions = Object.fromEntries(Array.from(event.target.files).map(file => [`${file.name}:${file.size}:${file.lastModified}`, 'style' as const]));
                       setRoles(current => ({ ...current, ...additions })); onReferenceAdd(event.target.files);

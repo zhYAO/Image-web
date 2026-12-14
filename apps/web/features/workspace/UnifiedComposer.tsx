@@ -1,7 +1,7 @@
 import { TextArea, Hint, ActionButton } from '@/features/controls/NativeControls';
 import { PreviewImage } from '@/features/controls/PreviewImage';
 import { CreditFee } from "@/features/credits/CreditsProvider";
-import { imageCreditItem } from "@zimage/domain";
+import { imageCreditItem, MAX_DIRECT_REFERENCES, REFERENCE_MIME_TYPES } from "@zimage/domain";
 import type {
   AspectRatio,
   ImageResolution,
@@ -158,7 +158,7 @@ export function UnifiedComposer({
                 <span className={styles.srOnly}>{reference.name}</span>
               </div>
             ))}
-            {references.length < 4 && (
+            {references.length < MAX_DIRECT_REFERENCES && (
               <label
                 aria-label={zhCN.composer.addReference}
                 className={styles.referenceAddCard}
@@ -171,7 +171,7 @@ export function UnifiedComposer({
                 }}
               >
                 <input
-                  accept="image/jpeg,image/png,image/webp"
+                  accept={REFERENCE_MIME_TYPES.join(',')}
                   aria-label="上传参考图"
                   hidden
                   multiple
@@ -305,7 +305,7 @@ export function UnifiedComposer({
       </div>
       <span className={styles.srOnly} id="composer-help">
         Enter 发送，Shift + Enter 换行。
-        {imageCreationEnabled && "最多上传 4 张参考图，每次生成 1 张图片。"}
+        {imageCreationEnabled && `最多上传 ${MAX_DIRECT_REFERENCES} 张参考图，每次生成 1 张图片。`}
       </span>
     </Glass>
   );

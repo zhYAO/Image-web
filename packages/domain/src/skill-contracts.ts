@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_DIRECT_REFERENCES } from './reference-image';
 
 export const skillTaskSchema = z.object({
   id: z.uuid(), sessionId: z.uuid(),
@@ -6,7 +7,7 @@ export const skillTaskSchema = z.object({
   revision: z.number().int().positive(),
   skill: z.object({ id: z.string(), name: z.string(), version: z.string() }).optional(),
   message: z.string(), proposal: z.string(), question: z.string().optional(),
-  referenceIds: z.array(z.uuid()).max(4),
+  referenceIds: z.array(z.uuid()).max(MAX_DIRECT_REFERENCES),
   batchId: z.uuid().optional(),
   createdAt: z.string(),
 });
