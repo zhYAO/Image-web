@@ -30,8 +30,8 @@ describe('token-only public Shiki facade', () => {
         const loaded = await grammar.load();
         await original.loadLanguage(loaded); await narrow.loadLanguage(loaded);
         for (const source of [sample, '\t<>&"\n中文🙂\r\n  \n', '']) {
-          const options = { lang: grammar.language, theme: 'github-dark' };
-          // Compare positions, styles, colors and text, rather than text preservation alone.
+          // Compare complete token streams. Shiki's wall-clock cutoff can truncate one cold grammar.
+          const options = { lang: grammar.language, theme: 'github-dark', tokenizeTimeLimit: 0 };
           expect(narrow.codeToTokens(source, options)).toEqual(original.codeToTokens(source, options));
         }
       }

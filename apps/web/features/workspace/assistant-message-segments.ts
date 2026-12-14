@@ -98,9 +98,8 @@ function safeMetadata(attributes: string): StructuredSegment['metadata'] {
 function visibleEnd(content: string, code: Uint8Array) {
   const start = content.lastIndexOf('<');
   if (start < 0 || code[start]) return content.length;
-  const match = /^<\s*\/?\s*([a-z_]*)$/i.exec(content.slice(start));
-  if (!match) return content.length;
-  const prefix = match[1].toLowerCase();
+  const prefix = /^<\s*\/?\s*([a-z_]*)$/i.exec(content.slice(start))?.[1]?.toLowerCase();
+  if (prefix === undefined) return content.length;
   return supportedTags.some(tag => tag.startsWith(prefix)) ? start : content.length;
 }
 
