@@ -30,6 +30,8 @@ export ZIMAGE_SHARED_FONT_DIR ZIMAGE_STATIC_ASSET_SHA256 ZIMAGE_TEST_ORIGINAL_FO
 pnpm --filter @zimage/web exec vitest run --coverage --maxWorkers=1 --testTimeout=120000
 pnpm --filter @zimage/web test:acceptance-budget
 pnpm exec vitest run supabase/functions/generation-worker supabase/functions/cleanup-worker
+npm ci --prefix supabase/tests/edge --ignore-scripts --no-audit --no-fund
+npm test --prefix supabase/tests/edge
 node --test scripts/dev.test.mjs scripts/dev-split.test.mjs scripts/dev-memory/reproduce.test.mjs \
   scripts/acceptance-credit-budget.test.mjs scripts/release.test.mjs
 npm ci --prefix ops/aliyun/fixtures/legacy-sharp --ignore-scripts --no-audit --no-fund
