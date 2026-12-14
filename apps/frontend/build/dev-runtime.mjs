@@ -40,32 +40,71 @@ function requireFormalConfig(config) {
   }
 }
 
-/** Startup retries are bounded, read-only and limited to the selected loopback origin. */
+const retry = Symbol('retry');
+
+async function discard(response) {
+  try { await response.body?.cancel(); }
+  catch { /* A concurrent abort may already have closed the stream. */ }
+}
+
+async function readProbe(url, request, signal) {
+  let response;
+  try {
+    response = await request(url, {
+      method: 'GET', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json' }, signal,
+    });
+  } catch {
+    return retry;
+  }
+
+  if (signal.aborted || response.status === 503) {
+    await discard(response);
+    return retry;
+  }
+  if (!response.ok) {
+    void discard(response);
+    throw new Error('开发后端运行时接口不可用；请确认 API 路径和所运行的版本。');
+  }
+  if (!/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) {
+    void discard(response);
+    throw new Error('开发后端未返回 JSON 运行时配置。');
+  }
+  try { return await response.json(); }
+  catch { throw new Error('开发后端运行时配置格式无效。'); }
+}
+
+async function probePair(backend, request, signal, remaining) {
+  const attempt = new AbortController();
+  const active = signal ? AbortSignal.any([signal, attempt.signal]) : attempt.signal;
+  // Keep a real deadline even if the injected transport or a response body ignores abort.
+  const timer = setTimeout(() => attempt.abort(), Math.ceil(Math.min(5000, remaining)));
+  const stopped = new Promise(resolve => active.addEventListener('abort', () => resolve(undefined), { once: true }));
+  try {
+    const probes = ['/api/public-config', '/api/meta'].map(path => readProbe(backend + path, request, active));
+    return await Promise.race([Promise.all(probes), stopped]);
+  } finally {
+    clearTimeout(timer);
+    attempt.abort();
+  }
+}
+
 export async function readDevRuntime(origin, expectedSHA, { request = fetch, signal, timeoutMs = 120000, pollMs = 300 } = {}) {
   const backend = localBackendOrigin(origin);
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
     signal?.throwIfAborted();
-    let responses;
-    try {
-      responses = await Promise.all(['/api/public-config', '/api/meta'].map(path => request(`${backend}${path}`, {
-        method: 'GET', cache: 'no-store', redirect: 'error', headers: { accept: 'application/json' },
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now())))]) : AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now()))),
-      })));
-    } catch {
-      signal?.throwIfAborted();
-    }
-    if (responses?.every(response => response.ok)) {
-      if (responses.some(response => !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? ''))) throw new Error('开发后端未返回 JSON 运行时配置。');
-      let config, meta;
-      try { [config, meta] = await Promise.all(responses.map(response => response.json())); }
-      catch { throw new Error('开发后端运行时配置格式无效。'); }
+    const budget = deadline - performance.now();
+    if (!(budget > 0)) break;
+    const pair = await probePair(backend, request, signal, budget);
+    signal?.throwIfAborted();
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    if (pair && !pair.includes(retry)) {
+      const [config, meta] = pair;
       requireFormalConfig(config);
       return descriptorFromMeta(meta, expectedSHA);
     }
-    if (responses?.some(response => !response.ok && response.status !== 503)) throw new Error('开发后端运行时接口不可用；请确认 API 路径和所运行的版本。');
-    await Promise.all(responses?.map(response => response.body?.cancel()) ?? []);
-    if (Date.now() < deadline) await delay(Math.min(pollMs, deadline - Date.now()), undefined, { signal });
+    await delay(Math.min(pollMs, Math.ceil(remaining)), undefined, { signal });
   }
   throw new Error('开发后端未就绪，请检查 apps/web/.env.local 中的 Supabase URL、公钥及后端日志。');
 }

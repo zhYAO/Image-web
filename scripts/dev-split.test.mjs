@@ -55,6 +55,98 @@ test('startup deadline and cancellation remain bounded', async () => {
   const controller = new AbortController(); controller.abort();
   await assert.rejects(readDevRuntime('http://localhost:7788', sha, { signal: controller.signal, request: async () => { throw new Error('must not fetch'); } }), { name: 'AbortError' });
 });
+
+const backend = 'http://localhost:7788';
+const never = () => new Promise(() => {});
+const goodResponse = url => Response.json(url.endsWith('/meta') ? meta : config);
+
+for (const phase of ['request', 'json', 'cancel', 'poll']) {
+  test('startup deadline and external cancellation cover ' + phase, { timeout: 2000 }, async () => {
+    for (const external of [false, true]) {
+      const controller = new AbortController();
+      const signals = [];
+      let entered = 0;
+      function stall() {
+        entered++;
+        if (external) setImmediate(() => controller.abort());
+        return phase === 'poll' ? Promise.resolve() : never();
+      }
+      const pending = readDevRuntime(backend, sha, {
+        signal: controller.signal, timeoutMs: external ? 10_000 : 40, pollMs: 10_000,
+        request(url, { signal }) {
+          signals.push(signal);
+          if (phase === 'request') return stall();
+          if (phase === 'json') return Object.assign(goodResponse(url), { json: stall });
+          return { ok: false, status: 503, body: { cancel: stall } };
+        },
+      });
+      await assert.rejects(pending, external ? { name: 'AbortError' } : /未就绪/);
+      assert.ok(entered > 0);
+      assert.ok(signals.length >= 2 && signals.every(signal => signal.aborted));
+    }
+  });
+}
+
+test('a permanent HTTP error wins over a hung peer and cleanup in either order', { timeout: 2000 }, async () => {
+  for (const path of ['/meta', '/public-config']) {
+    const signals = [];
+    await assert.rejects(readDevRuntime(backend, sha, {
+      timeoutMs: 10_000,
+      request(url, { signal }) {
+        signals.push(signal);
+        return url.endsWith(path) ? { ok: false, status: 404, body: { cancel: never } } : never();
+      },
+    }), /运行时接口不可用/);
+    assert.equal(signals.length, 2);
+    assert.ok(signals.every(signal => signal.aborted));
+  }
+});
+
+test('only startup failures retry, invalid response bodies fail immediately', async () => {
+  let calls = 0;
+  const ready = await readDevRuntime(backend, sha, {
+    pollMs: 1, timeoutMs: 2000,
+    request(url) {
+      if (++calls <= 2) throw new Error('connection refused');
+      return goodResponse(url);
+    },
+  });
+  assert.deepEqual(ready, descriptorFromMeta(meta, sha));
+  assert.equal(calls, 4);
+  for (const invalid of [new Response('html'), new Response('{', { headers: { 'content-type': 'application/json' } })]) {
+    calls = 0;
+    await assert.rejects(readDevRuntime(backend, sha, {
+      request(url) { calls++; return url.endsWith('/meta') ? invalid : goodResponse(url); },
+    }), /未返回 JSON|格式无效/);
+    assert.equal(calls, 2);
+  }
+});
+
+test('concurrent cancelled attempts consume late rejections and discard late bodies', { timeout: 3000 }, async () => {
+  let discarded = 0;
+  await Promise.all(Array.from({ length: 24 }, async (_, i) => {
+    const controller = new AbortController();
+    const late = Promise.withResolvers();
+    const pending = readDevRuntime(backend, sha, {
+      signal: controller.signal,
+      request(url) {
+        if (!url.endsWith('/meta')) return goodResponse(url);
+        return i % 2 ? late.promise : Object.assign(goodResponse(url), { json: () => late.promise });
+      },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    if (i % 4 === 1) {
+      late.resolve({ ok: true, body: { cancel() { discarded++; throw new Error('already closed'); } } });
+    } else {
+      late.reject(new Error('late network or decoder failure'));
+    }
+  }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(discarded, 6);
+});
+
 test('proxy keeps Host and Origin unchanged and does not set a streaming deadline', () => {
   const proxy = devProxyOptions('http://127.0.0.1:7788')['^/api(?:/|$)'];
   assert.equal(proxy.changeOrigin, false); assert.equal(proxy.xfwd, false);
