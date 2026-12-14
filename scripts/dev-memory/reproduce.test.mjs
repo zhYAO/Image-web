@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -28,7 +28,7 @@ test('output validation rejects repository paths and symlink aliases without wri
     await symlink(root, join(root, 'alias'));
     await assert.rejects(validateOutput(join(root, 'evidence'), root), /outside/);
     await assert.rejects(validateOutput(join(root, 'alias', 'evidence'), root), /outside/);
-    assert.equal(await validateOutput(join(root, 'evidence'), join(root, 'repo')), join(root, 'evidence'));
+    assert.equal(await validateOutput(join(root, 'evidence'), join(root, 'repo')), join(await realpath(root), 'evidence'));
     await assert.rejects(readFile(join(root, 'evidence')), { code: 'ENOENT' });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
