@@ -92,15 +92,15 @@
   },
   "segmentation": {
     "spanBytes": 1154158,
-    "historicalOrIndex": 735,
+    "historicalOrIndex": 741,
     "J": {
-      "evidence": 6091,
-      "scope": 140,
-      "style": 49,
-      "external": 222,
-      "consent": 349,
+      "evidence": 6047,
+      "scope": 149,
+      "style": 50,
+      "external": 237,
+      "consent": 378,
       "work": 77,
-      "judgment": 197
+      "judgment": 207
     }
   },
   "logs": {

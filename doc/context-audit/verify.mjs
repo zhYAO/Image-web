@@ -57,7 +57,8 @@ function checkGap(text, path) {
 }
 
 const counts = { D: 0, E: 0, J: 0 };
-let bytes = 0, spanBytes = 0;
+const judgments = {};
+let bytes = 0, spanBytes = 0, historical = 0;
 for (const doc of index.files) {
   const source = git('cat-file', 'blob', index.revision + ':' + doc.path);
   assert.equal(source.length, doc.size);
@@ -85,6 +86,8 @@ for (const doc of index.files) {
     assert.ok(start >= cursor && end > start && end <= doc.size, doc.path);
     assert.ok(category in counts && topic in index.anchors);
     if (category === 'E') assert.ok(index.anchors[topic].checks.length);
+    if (category === 'J') judgments[topic] = (judgments[topic] ?? 0) + 1;
+    if (key.endsWith('!')) historical++;
     const skip = source.subarray(cursor, start).toString();
     const text = source.subarray(start, end).toString();
     assert.ok(!text.includes('\uFFFD') && text.trim(), doc.path);
@@ -120,6 +123,8 @@ for (const item of index.fixedEvidence) {
   assert.equal(digest(evidence), item.sha256);
 }
 assert.equal(spanBytes, outcome.segmentation.spanBytes);
+assert.equal(historical, outcome.segmentation.historicalOrIndex);
+assert.deepEqual(judgments, outcome.segmentation.J);
 assert.equal(bytes, protocol.conditions.A.eligibleBytes);
 assert.equal(Object.keys(claims).length, protocol.conditions.A.eligibleCount);
 assert.deepEqual(counts, index.totals);
@@ -185,6 +190,8 @@ for (const arm of ['C', 'B', 'A']) {
   assert.equal(card.summary[arm].median, score);
   assert.equal(card.summary[arm].threshold, arm === 'C' ? null : best + 2);
   assert.equal(card.summary[arm].promoted, arm !== 'C' && score >= best + 2);
+  const tokens = card.rows.filter(r => r.arm === arm).map(r => r.firstInput).sort((a, b) => a - b);
+  assert.equal((tokens[2] + tokens[3]) / 2, outcome.firstInputMedian[arm]);
   if (score >= best + 2) winner = arm;
   best = Math.max(best, score);
 }
@@ -288,6 +295,7 @@ if (evidence > 0) {
     assert.equal(solver.resident['AGENTS.md'].size, row.residentBytes);
     assert.equal(solver.resident['AGENTS.md'].sha256, digest(rootText[row.arm]));
     assert.equal(row.firstInput, solver.firstInput);
+    assert.equal(row.firstCached, solver.firstCached);
     assert.deepEqual(solver.tools, row.tools);
     assert.equal(solver.toolErrors.length, 0);
     assert.equal(judge.calls, 0);
@@ -311,6 +319,12 @@ if (evidence > 0) {
       assert.equal(trace.ledger['rollout0.jsonl'], row[key]);
       const attempt = traces.attempts.filter(p => p.startsWith(folder + '/' + id + '/'));
       assert.equal(attempt.length, 1);
+      if (group === 'solvers') {
+        const { commit, nonTreatmentFiles, nonTreatmentSHA256 } = protocol.conditions[row.arm];
+        assert.deepEqual(JSON.parse(read(attempt[0], 'state.json')), {
+          clean: true, commits: 1, remote: '', commit, nonTreatmentFiles, nonTreatmentSHA256,
+        });
+      }
       for (const [name, sha] of Object.entries(trace.ledger)) {
         assert.equal(digest(read(attempt[0], name)), sha, name);
       }
