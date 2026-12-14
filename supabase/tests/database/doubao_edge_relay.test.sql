@@ -21,7 +21,22 @@ select pg_temp.stage('result',(select v||jsonb_build_object('receipt',jsonb_buil
 select is(pg_temp.stage('read')#>>'{receipt,model}','frozen','saved receipt replays');
 select public.credit_dispatch('abababab-0000-4000-8000-000000000001','text_unknown','{"requestId":"babababa-0000-4000-8000-000000000001","reason":"transport response lost"}');
 select is(pg_temp.stage('read')#>>'{receipt,model}','frozen','unknown keeps saved receipt for recovery');
+create function pg_temp.reconcile_text(request_id uuid, outcome text, result jsonb default null)
+returns jsonb language sql as $$
+  select public.credit_admin(jsonb_build_object(
+    'action', 'reconcile', 'requestId', gen_random_uuid(), 'apply', true,
+    'actor', 'test', 'reason', 'manual review', 'evidence', 'local test receipt',
+    'operationId', (select id from private.credit_operations
+      where business_key = 'text:' || request_id::text and user_id = 'abababab-0000-4000-8000-000000000001'),
+    'outcome', outcome, 'result', result))
+$$;
+select throws_ok($$select pg_temp.reconcile_text('babababa-0000-4000-8000-000000000001','succeeded')$$,
+  'P0001','credit_reconciliation_result_required','a raw receipt cannot settle missing optimization text');
+select throws_ok($$select pg_temp.reconcile_text('babababa-0000-4000-8000-000000000001','succeeded','{"content":"chat"}')$$,
+  'P0001','credit_reconciliation_result_required','chat content cannot stand in for optimized text');
 select public.credit_dispatch('abababab-0000-4000-8000-000000000001','text_result','{"requestId":"babababa-0000-4000-8000-000000000001","result":{"text":"validated","mock":false}}');
+select throws_ok($$select pg_temp.reconcile_text('babababa-0000-4000-8000-000000000001','refunded')$$,
+  'P0001','credit_result_must_complete','saved optimization text cannot be manually refunded');
 select is((select receipt from private.doubao_stage_calls),null::jsonb,'validated result clears duplicate raw optimization prose');
 select is((select count(*)::int from private.doubao_stage_calls),1,'one provider attempt');
 select is((select count(*)::int from private.credit_ledger where kind='capture'),0,'raw receipt does not capture');
@@ -34,9 +49,13 @@ select is((select status from private.credit_operations where business_key='text
 -- Chat config proof is also mutually exclusive with any supplier claim.
 create temporary table funded_chat as select private.credit_dispatch_before_token('abababab-0000-4000-8000-000000000001','text_start',jsonb_build_object('requestId','babababa-0000-4000-8000-000000000003','operation','chat','model','doubao','input',jsonb_build_object('message','frozen chat'),'billing',jsonb_build_object('version',(select version from private.credit_settings),'totalMinor',(select (j->>'unitMinor')::int from private.credit_price_versions p,jsonb_array_elements(p.prices)j where p.version=(select version from private.credit_settings)and j->>'model'='doubao'and j->>'operation'='chat'))))v;
 select public.credit_dispatch('abababab-0000-4000-8000-000000000001','text_claim','{"requestId":"babababa-0000-4000-8000-000000000003"}');
+select throws_ok($$select pg_temp.reconcile_text('babababa-0000-4000-8000-000000000003','succeeded','{"text":"optimization"}')$$,
+  'P0001','credit_reconciliation_result_required','optimized text cannot stand in for a chat answer');
 select is(public.doubao_chat_relay('abababab-0000-4000-8000-000000000001','babababa-0000-4000-8000-000000000003','doubao','claim')#>>'{messages,0,content}','frozen chat','funded Doubao chat reconstructs original input');
 select throws_ok($$select public.doubao_chat_relay('abababab-0000-4000-8000-000000000001','babababa-0000-4000-8000-000000000003','doubao','reject_not_started')$$,'P0001','relay_result_pending','chat with a supplier attempt cannot refund as not-started');
 select public.doubao_chat_relay('abababab-0000-4000-8000-000000000001','babababa-0000-4000-8000-000000000003','doubao','result','saved chat');
+select throws_ok($$select pg_temp.reconcile_text('babababa-0000-4000-8000-000000000003','refunded')$$,
+  'P0001','credit_result_must_complete','saved chat content cannot be manually refunded');
 select is(public.doubao_chat_relay('abababab-0000-4000-8000-000000000001','babababa-0000-4000-8000-000000000003','doubao','claim')->>'action','replay','saved Doubao chat never calls supplier again');
 select is((select jsonb_array_length(messages)from private.doubao_chat_calls),0,'completed Doubao chat clears copied history');
 -- Explicit invalid-output refund clears a still recoverable raw optimization receipt.
