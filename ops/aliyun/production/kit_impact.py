@@ -44,8 +44,8 @@ def write_summary(out, sha, receiver, paths):
     for path in paths:
         print(f'- `{path}`', file=out)
     print('\n在同一提交运行 `python3 -I -B ops/aliyun/production/kit.py digest` 核对摘要。', file=out)
-    print(f'请获授权的维护者按{guide}核验已安装版本、实际加载的 preload 和回滚条件，'
-          '在合并前记录核验结果。', file=out)
+    print(f'请获授权的维护者按{guide}运行 `verify_receiver.py`，核对 SSH 强制命令、sudo 授权和'
+          '运行中加载的 preload，在合并前记录核验结果和回滚条件。', file=out)
 
 
 if __name__ == '__main__':

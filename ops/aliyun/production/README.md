@@ -14,7 +14,7 @@
 
 - **安装文件**　核实实例、`/etc/zimage/production-trusted-root.jsonl`、专用 Node、验签工具和目录的所有权。由管理员在受信任的候选源码上用上述 `stage`，将父目录换成 root 管理的 `/usr/local/libexec/zimage-production/versions`。目标为其下的 `$KIT_ID` 目录，禁止覆盖已有版本。
 - **入口配置**　发布账户的 SSH 强制命令、受限 sudo 入口和 `zimage.service` 的 `--require` 都要指向同一版本。前两者使用 `kit.py`，服务加载 `backend/http-admission.cjs`。核对有效配置和主机公钥，确保二进制输入不经过伪终端，不给发布账户通用命令权限。
-- **运行状态**　先排空在途工作，再按主机维护流程切换。管理员执行 `/usr/bin/python3 -I -B "/usr/local/libexec/zimage-production/versions/$KIT_ID/kit.py" check`，要求退出码为 0，输出摘要匹配。[安装检查](receive.py)会核对实际进程、加载的 preload、框架版本和准入状态。检查失败先保留现场，核对原版本和恢复条件，停止后续投递。
+- **运行状态**　先排空在途工作，再按主机维护流程切换。重载 SSH 配置并重启应用后，管理员在主机上使用独立审阅的[只读核验工具](verify_receiver.py)，执行 `/usr/bin/python3 -I -B verify_receiver.py "$KIT_ID" "$SOURCE_IP"`。`SOURCE_IP` 取自已确认的发布账户登录记录。工具按该来源检查 SSH 有效配置和 sudo 授权，再调用安装目录的 `kit.py check` 验证实际进程、preload、框架版本和准入状态。要求退出码为 0 且摘要匹配。核验失败时停止投递，保留现场并核对恢复条件。
 - 交接记录写明候选提交、摘要、核验时间、核验人、旧版本和恢复条件。安装检查不覆盖签名投递、公网连通性或数据库业务兼容性。
 
 ## 合并后如何判断结果
