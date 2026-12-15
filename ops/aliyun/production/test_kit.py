@@ -1,5 +1,6 @@
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, nullcontext, redirect_stdout
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import re
@@ -34,7 +35,37 @@ class ReceiverKitTests(unittest.TestCase):
             self.assertEqual(command[command.index('--')-2:command.index('--')], ['a'*40, 'HEAD'])
             self.assertCountEqual(command[command.index('--')+1:], ['ops/aliyun/'+p for p in kit.FILES.values()])
             diff.return_value = b'ops/aliyun/release.py\0'
-            self.assertEqual(kit_impact.impact('a'*40), kit.identity(kit.source_contents()))
+            self.assertEqual(kit_impact.impact('a'*40), (kit.identity(kit.source_contents()), ['ops/aliyun/release.py']))
+
+    def test_impact_appends_advisory_summary_only_for_changed_kits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp)/'summary'
+            summary.write_text('Existing checks\n')
+            with patch.dict('os.environ', GITHUB_STEP_SUMMARY=str(summary), GITHUB_SHA='b'*40), \
+                    patch.object(kit_impact, 'impact', return_value=None) as impact, redirect_stdout(StringIO()) as output:
+                kit_impact.report('a'*40)
+                self.assertEqual(summary.read_text(), 'Existing checks\n')
+                self.assertEqual(output.getvalue(), '')
+                impact.return_value = ('c'*64, ['ops/aliyun/release.py', 'ops/aliyun/production/check.py'])
+                kit_impact.report('a'*40)
+                self.assertTrue(output.getvalue().startswith('::warning::'))
+                self.assertIn('c'*64, output.getvalue())
+            body = summary.read_text()
+            self.assertTrue(body.startswith('Existing checks\n'))
+            for expected in ['c'*64, 'ops/aliyun/release.py', 'ops/aliyun/production/check.py',
+                             'b'*40+'/ops/aliyun/production/README.md', '未连接生产', '不阻止合并',
+                             'python3 -I -B ops/aliyun/production/kit.py digest']:
+                self.assertIn(expected, body)
+
+    def test_missing_or_unwritable_summary_does_not_block_a_changed_kit(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(kit_impact, 'impact', return_value=('c'*64, ['ops/aliyun/release.py'])):
+            for summary in ('', directory):
+                with self.subTest(summary=summary), patch.dict('os.environ', GITHUB_STEP_SUMMARY=summary), \
+                        redirect_stdout(StringIO()) as output:
+                    kit_impact.report('a'*40)
+                    self.assertIn('KIT_ID='+'c'*64, output.getvalue())
+                    self.assertNotIn('::error::', output.getvalue())
 
     def test_exclusive_stage_and_content_identity(self):
         contents = kit.source_contents()
