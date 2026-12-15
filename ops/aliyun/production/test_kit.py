@@ -54,7 +54,7 @@ class ReceiverKitTests(unittest.TestCase):
             self.assertTrue(body.startswith('Existing checks\n'))
             for expected in ['c'*64, 'ops/aliyun/release.py', 'ops/aliyun/production/check.py',
                              'b'*40+'/ops/aliyun/production/README.md', '未连接生产', '不阻止合并',
-                             'python3 -I -B ops/aliyun/production/kit.py digest']:
+                             'python3 -I -B ops/aliyun/production/kit.py digest', 'verify_receiver.py']:
                 self.assertIn(expected, body)
 
     def test_missing_or_unwritable_summary_does_not_block_a_changed_kit(self):
