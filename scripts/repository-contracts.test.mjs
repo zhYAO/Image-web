@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, globSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import { ESLint } from 'eslint';
 import ts from 'typescript';
@@ -82,4 +83,33 @@ test('migration versions are unique and historical SQL is append-only on PRs', (
   const changed = execFileSync('git', ['diff', '--no-renames', '--diff-filter=a', '--name-only',
     base, '--', folder + '/*.sql'], { encoding: 'utf8' });
   assert.equal(changed, '', 'Add a migration instead of changing existing SQL: ' + changed);
+});
+
+test('the M7 evidence directory contains the exact sources named by its proof', () => {
+  const dir = 'doc/separation/20261106-m7-readiness';
+  const path = dir + '/readiness-proof.json';
+  const { fixedEvidence } = JSON.parse(readFileSync('doc/context-audit/inventory.json', 'utf8'));
+  const sha256 = name => createHash('sha256').update(readFileSync(name)).digest('hex');
+  assert.equal(sha256(path), fixedEvidence.find(item => item.path === path)?.sha256, path);
+  const proof = JSON.parse(readFileSync(path, 'utf8'));
+  for (const [name, expected] of Object.entries(proof.sourceHashes)) {
+    assert.match(name, /^[\w.-]+$/);
+    assert.equal(sha256(resolve(dir, name)), expected, name);
+  }
+});
+
+test('project guidance links and agent navigation resolve to local sources', () => {
+  const guides = ['AGENTS.md', 'README.md', ...globSync(['apps/*/AGENTS.md', 'doc/*.md', 'ops/aliyun/*/README.md'])];
+  for (const guide of guides) {
+    const body = readFileSync(guide, 'utf8');
+    assert.ok(body.trim(), guide);
+    for (const [, link] of body.matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)) {
+      if (/^[a-z]+:/i.test(link)) continue;
+      assert.ok(existsSync(resolve(dirname(guide), link)), guide + ' → ' + link);
+    }
+    if (!guide.endsWith('AGENTS.md')) continue;
+    for (const [, path] of body.matchAll(/`((?:apps|packages|ops|supabase|\.github)\/[\w./-]+)`/g)) {
+      assert.ok(existsSync(path), guide + ' → ' + path);
+    }
+  }
 });

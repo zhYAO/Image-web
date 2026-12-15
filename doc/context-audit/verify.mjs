@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,24 @@ const git = (...args) => execFileSync('git', args, { cwd: root });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const file = name => readFileSync(new URL(name, import.meta.url));
 const json = name => JSON.parse(file(name));
+const protocol = json('protocol.json');
+const probesOnly = process.argv.includes('--probes-only');
+if (probesOnly) {
+  assert.deepEqual(process.argv.slice(2), ['--probes-only'], 'Run live probes separately from evidence verification');
+  runCurrentProbes();
+  process.exit(0);
+}
+
+// Historical assertions refer to the audited checkout. Only live probes use today's code.
+const snapshot = '63ea0ce38cd7c7bcd131c346aa940dbb01c5d0f2';
+const archived = path => git('cat-file', 'blob', snapshot + ':' + path);
+const paths = new Set(git('ls-tree', '-rz', '--name-only', snapshot).toString().split('\0'));
+for (const name of ['protocol', 'inventory', 'statements', 'schedule', 'scorecard', 'outcome']) {
+  const path = name + '.json';
+  assert.equal(digest(file(path)), digest(archived('doc/context-audit/' + path)), path);
+}
 const index = json('inventory.json');
 const claims = json('statements.json');
-const protocol = json('protocol.json');
 const card = json('scorecard.json');
 const outcome = json('outcome.json');
 const show = process.argv.includes('--statements');
@@ -42,7 +57,7 @@ assert.deepEqual(tracked.filter(p => /(^|\/)SKILL\.md$/i.test(p)), index.repoSki
 assert.deepEqual(tracked.filter(p => /^\.cursor\/rules\//.test(p)), index.cursorRules);
 assert.deepEqual(tracked.filter(p => /^\.codex\//.test(p)), index.codexRules);
 for (const anchor of Object.values(index.anchors)) {
-  for (const path of [...anchor.owner, ...anchor.checks]) assert.ok(existsSync(join(root, path)), path);
+  for (const path of [...anchor.owner, ...anchor.checks]) assert.ok(paths.has(path), path);
 }
 
 // Every gap is blank or Markdown scaffolding. A skipped paragraph must fail.
@@ -64,20 +79,17 @@ for (const doc of index.files) {
   assert.equal(source.length, doc.size);
   assert.equal(digest(source), doc.sha256);
   if (doc.protected) {
-    assert.equal(digest(readFileSync(join(root, doc.path))), doc.sha256);
+    assert.equal(digest(archived(doc.path)), doc.sha256);
     continue;
   }
   if (doc.path === outcome.decisions.retainedPath) {
-    // The scorecard describes the guide when the winning condition was applied.
-    const applied = '58916fc0245d3ca3b0b033a6eaed8ae88f20468d';
-    const remaining = git('cat-file', 'blob', applied + ':' + doc.path);
+    const remaining = archived(doc.path);
     assert.equal(digest(remaining), outcome.decisions.retainedSHA256);
     assert.equal(remaining.length, outcome.decisions.retainedBytes);
     assert.equal(remaining.length, protocol.conditions.C.rootBytes);
     assert.equal(remaining.toString().trim(), protocol.source.C);
-    assert.ok(readFileSync(join(root, doc.path), 'utf8').trim(), doc.path);
   } else {
-    assert.equal(existsSync(join(root, doc.path)), false, doc.path);
+    assert.equal(paths.has(doc.path), false, doc.path);
   }
   bytes += doc.size;
   const spans = Object.entries(claims[doc.path]).flatMap(([key, items]) =>
@@ -115,14 +127,13 @@ for (const doc of index.files) {
   checkGap(source.subarray(cursor).toString(), doc.path);
   assert.deepEqual(local, doc.counts);
 }
-const m7 = '../separation/20261106-m7-readiness/';
-const proof = json(m7 + 'readiness-proof.json');
+const proof = JSON.parse(archived('doc/separation/20261106-m7-readiness/readiness-proof.json'));
 const report = index.files.find(f => f.path === 'doc/separation/20261106-m7-readiness/README.md');
 assert.equal(report.sha256, proof.sourceHashes['README.md']);
 assert.deepEqual(index.fixedEvidence.map(f => f.path),
   tracked.filter(p => p.startsWith('doc/separation/') && !eligible.has(p)).sort());
 for (const item of index.fixedEvidence) {
-  const evidence = readFileSync(join(root, item.path));
+  const evidence = archived(item.path);
   assert.equal(evidence.length, item.size);
   assert.equal(digest(evidence), item.sha256);
 }
@@ -138,7 +149,7 @@ const kit = outcome.receiverKit;
 const components = Object.keys(kit.sources).sort();
 const kitHashes = read => Object.fromEntries(components.map(key => [key, digest(read(kit.sources[key]))]));
 const oldKit = kitHashes(path => git('cat-file', 'blob', index.revision + ':' + path));
-const newKit = kitHashes(path => readFileSync(join(root, path)));
+const newKit = kitHashes(archived);
 assert.equal(digest(JSON.stringify(oldKit)), kit.before);
 assert.equal(digest(JSON.stringify(newKit)), kit.after);
 assert.deepEqual(components.filter(key => oldKit[key] !== newKit[key]).map(k => kit.sources[k]), kit.changed);
@@ -212,28 +223,32 @@ assert.deepEqual(card.rows.filter(r => r.task === recurrence.task && r.probes[re
 assert.deepEqual(card.rows.filter(r => !r.build).map(r => r.id), outcome.strictTypeFailures.map(r => r.id));
 for (const [task, results] of Object.entries(outcome.recheck)) {
   const [source, test] = protocol.tasks[task].files;
-  assert.equal(digest(readFileSync(join(root, source))), results.sourceSHA256);
-  assert.equal(digest(readFileSync(join(root, test))), results.testSHA256);
+  assert.equal(digest(archived(source)), results.sourceSHA256);
+  assert.equal(digest(archived(test)), results.testSHA256);
   assert.deepEqual(results.probes, Array.from({ length: 3 }, () => Array(8).fill(1)));
 }
-console.error(JSON.stringify({ files: texts.length, bytes, counts, runs: plan.length, winner }));
+console.error(JSON.stringify({ snapshot, files: texts.length, bytes, counts, runs: plan.length, historicalWinner: winner }));
 
-if (process.argv.includes('--probes')) {
+if (process.argv.includes('--probes')) runCurrentProbes();
+
+function runCurrentProbes() {
   const frontend = createRequire(join(root, 'apps/frontend/package.json'));
   const esbuild = createRequire(frontend.resolve('vite'))('esbuild');
   const work = mkdtempSync(join(tmpdir(), 'context-check-'));
   try {
     for (const [name, task] of Object.entries(protocol.tasks)) {
+      const probe = file('probes/' + name + '.mjs');
+      assert.equal(digest(probe), protocol.frozenSHA256[name + '.mjs']);
       esbuild.buildSync({
         entryPoints: [join(root, task.files[0])], bundle: true, platform: 'node', target: 'node24',
         format: 'esm', minifyWhitespace: true, legalComments: 'none', charset: 'utf8',
         outfile: join(work, 'module.mjs'),
       });
-      writeFileSync(join(work, 'exercise.mjs'), file('probes/' + name + '.mjs'));
+      writeFileSync(join(work, 'exercise.mjs'), probe);
       const result = execFileSync(process.execPath, ['--max-old-space-size=384', 'exercise.mjs'],
         { cwd: work, encoding: 'utf8', timeout: 40_000 });
       assert.deepEqual(JSON.parse(result), Array(task.probes.length).fill(1), name);
-      console.error(name, result.trim());
+      console.error('Current checkout:', name, result.trim());
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
