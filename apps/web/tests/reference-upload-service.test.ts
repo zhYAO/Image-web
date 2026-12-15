@@ -32,6 +32,12 @@ describe('reference upload validation', () => {
     })).rejects.toMatchObject({ code: 'bad_request' });
   });
 
+  it.each([NaN, 0, 1, 1.5, png.length + 1])('rejects a mismatched declared byte length %s', async size => {
+    await expect(validateReferenceUpload({
+      bytes: png, mimeType: 'image/png', name: 'reference.png', size,
+    })).rejects.toMatchObject({ code: 'bad_request' });
+  });
+
   it('rejects payloads above the fixed 10 MB limit before decoding', async () => {
     await expect(validateReferenceUpload({
       bytes: png,

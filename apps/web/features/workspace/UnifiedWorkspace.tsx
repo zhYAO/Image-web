@@ -12,6 +12,9 @@ import {
   creditConfirmationSchema,
   templatesForScene,
   hasTextOnlyImageIntent,
+  isReferenceMime,
+  MAX_COMMERCE_REFERENCES,
+  MAX_DIRECT_REFERENCES,
   MAX_UPLOAD_BYTES,
   sanitizeError,
   type ChatRequest,
@@ -97,9 +100,7 @@ interface SessionRuntime {
   chatFailures: FailedChatAttempt[];
 }
 
-const MAX_REFERENCES = 4;
 const CHAT_STREAM_TIMEOUT_MS = 75_000;
-const ALLOWED_REFERENCE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const refreshSettledImageCredits = (batch: GenerationBatch) => {
   if (batch.status !== 'pending' && batch.status !== 'processing') notifyCreditsChanged();
@@ -245,7 +246,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
   const commerceShell = commerceActive || route?.kind === 'commerce';
   const assetsActive = route?.kind === 'assets';
   const catalogueActive = route?.kind === 'catalogue';
-  const maxActiveReferences = commerceActive || route?.kind === 'commerce' ? 26 : MAX_REFERENCES;
+  const maxActiveReferences = commerceActive || route?.kind === 'commerce' ? MAX_COMMERCE_REFERENCES : MAX_DIRECT_REFERENCES;
   const onCommerceModeChange = useCallback((sessionId: string | undefined, active: boolean, scene?: CommerceScene) => {
     setCommerceMode((current) => current?.sessionId === sessionId && current?.active === active && current?.scene === scene ? current : { sessionId, active, scene });
   }, []);
@@ -1091,7 +1092,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     const version = selectionVersion.current;
     const source = useWorkspaceStore.getState().activeComposerSessionId;
     const sourceRoute = routeRef.current;
-    const needsPreparation = incoming.some(file => !ALLOWED_REFERENCE_TYPES.has(file.type) && file.size <= MAX_UPLOAD_BYTES);
+    const needsPreparation = incoming.some(file => !isReferenceMime(file.type) && file.size <= MAX_UPLOAD_BYTES);
     if (needsPreparation) setReferencePreparation(current => ({
       version, scope: referenceScope,
       count: current?.version === version && current.scope === referenceScope ? current.count + 1 : 1,
@@ -1100,9 +1101,11 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     let validationError: SafeError | undefined;
     try {
       for (const file of incoming) {
-        if (file.size > MAX_UPLOAD_BYTES) {
+        if (file.size === 0) {
+          validationError ??= { code: 'VALIDATION_UPLOAD_SIZE', message: `${file.name} 是空文件。`, retryable: false };
+        } else if (file.size > MAX_UPLOAD_BYTES) {
           validationError ??= { code: 'VALIDATION_UPLOAD_SIZE', message: `${file.name} 超过 10 MB。`, retryable: false };
-        } else if (ALLOWED_REFERENCE_TYPES.has(file.type)) validFiles.push({ file, mimeType: file.type });
+        } else if (isReferenceMime(file.type)) validFiles.push({ file, mimeType: file.type });
         else {
           try {
             const prepared = await normalizeReferenceUploadFile(file);
@@ -1240,7 +1243,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
                 || (route?.kind === 'session' && activeSessionId !== route.sessionId)}
               settings={{ provider: selectedProvider ?? 'seedream', model: selectedModelId ?? 'doubao-seedream-5.0-pro', aspectRatio, resolution }}
               onPrepareApparelModelPrompt={(prompt, apparelReferences) => {
-                if (!isOwnerCurrent() || preparingReferences || apparelReferences.length > MAX_REFERENCES) return false;
+                if (!isOwnerCurrent() || preparingReferences || apparelReferences.length > MAX_DIRECT_REFERENCES) return false;
                 const current = useWorkspaceStore.getState();
                 const home = current.activeComposerSessionId ? current.composers[''] : current;
                 if (home?.draft.trim() || home?.references.length) return false;

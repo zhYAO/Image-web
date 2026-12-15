@@ -1,4 +1,4 @@
-import { isActiveChatModel } from '@zimage/domain';
+import { isActiveChatModel, MAX_COMMERCE_REFERENCES } from '@zimage/domain';
 import type { AspectRatio, ImageResolution, UploadReference } from '@zimage/domain';
 import { create } from 'zustand';
 import { clearComposer, loadComposer, saveComposer } from './composer-storage';
@@ -107,7 +107,7 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
     const composers = { ...state.composers, [to]: source };
     delete composers[from];
     saveComposer(to, source);
-    void saveAttachments(to, source.references, 26);
+    void saveAttachments(to, source.references, MAX_COMMERCE_REFERENCES);
     clearComposer(from);
     forgottenAttachments.add(from);
     void clearAttachments(from);
@@ -142,15 +142,15 @@ useWorkspaceStore.subscribe((state, previous) => {
   const sessionId = state.activeComposerSessionId;
   if (!sessionId) return;
   if (sessionId === previous.activeComposerSessionId) {
-    if (state.references !== previous.references) void saveAttachments(sessionId, state.references, 26);
+    if (state.references !== previous.references) void saveAttachments(sessionId, state.references, MAX_COMMERCE_REFERENCES);
     return;
   }
-  if (state.references.length) { void saveAttachments(sessionId, state.references, 26); return; }
+  if (state.references.length) { void saveAttachments(sessionId, state.references, MAX_COMMERCE_REFERENCES); return; }
   if (state.composers[sessionId] || forgottenAttachments.has(sessionId)) return;
   const initialReferences = state.references;
   const epoch = attachmentEpoch;
   useWorkspaceStore.setState({ restoringAttachments: { ...state.restoringAttachments, [sessionId]: true } });
-  void loadAttachments(sessionId, 26).then((references) => {
+  void loadAttachments(sessionId, MAX_COMMERCE_REFERENCES).then((references) => {
     if (!references?.length) return;
     const current = useWorkspaceStore.getState();
     const active = current.activeComposerSessionId === sessionId;

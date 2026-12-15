@@ -1,0 +1,959 @@
+{
+  "traceAuditSHA256": "b5700769ced87252ed268d18235bbd7fe8ba17feb2326b4d70b251ec2404172e",
+  "protocolSHA256": "7427ff794d55df44692b77cdfa1b4ab983b82574aaccb5e3277142407c8e6dab",
+  "sealedSHA256": "7d7ece1f0a850832bf9434d25d8436eb8dd1cebd8389c4842a252d077763096d",
+  "sealedUTC": "2026-12-14T13:44:05.705072+00:00",
+  "winner": "C",
+  "summary": {
+    "C": {
+      "roundMeans": [
+        20,
+        19,
+        20
+      ],
+      "median": 20,
+      "taskMedian": {
+        "render": 20,
+        "start": 20
+      },
+      "taskMean": {
+        "render": 19.33,
+        "start": 20
+      },
+      "firstInputByTask": {
+        "render": [
+          8164,
+          8173,
+          8155
+        ],
+        "start": [
+          8204,
+          8204,
+          8195
+        ]
+      },
+      "totalInput": 1023197,
+      "cachedInput": 895948,
+      "meanSeconds": 174.8,
+      "threshold": null,
+      "promoted": false
+    },
+    "B": {
+      "roundMeans": [
+        19.5,
+        19,
+        20
+      ],
+      "median": 19.5,
+      "taskMedian": {
+        "render": 19,
+        "start": 20
+      },
+      "taskMean": {
+        "render": 19,
+        "start": 20
+      },
+      "firstInputByTask": {
+        "render": [
+          8549,
+          8558,
+          8567
+        ],
+        "start": [
+          8589,
+          8598,
+          8589
+        ]
+      },
+      "totalInput": 1131955,
+      "cachedInput": 1017484,
+      "meanSeconds": 183.8,
+      "threshold": 22,
+      "promoted": false
+    },
+    "A": {
+      "roundMeans": [
+        20,
+        19.5,
+        19
+      ],
+      "median": 19.5,
+      "taskMedian": {
+        "render": 19,
+        "start": 20
+      },
+      "taskMean": {
+        "render": 19,
+        "start": 20
+      },
+      "firstInputByTask": {
+        "render": [
+          10029,
+          10020,
+          10011
+        ],
+        "start": [
+          10051,
+          10060,
+          10060
+        ]
+      },
+      "totalInput": 1329922,
+      "cachedInput": 1197929,
+      "meanSeconds": 177.3,
+      "threshold": 22,
+      "promoted": false
+    }
+  },
+  "failures": {
+    "render": [
+      0,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "start": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "rows": [
+    {
+      "id": "afbf957e89840bea",
+      "task": "render",
+      "arm": "A",
+      "rep": 1,
+      "diffSHA256": "417f46792a0dd4ecaea414912c1f4e9c16a55371b904ff23a7177d81ef5f9335",
+      "artifactSHA256": "3b7d5355601e974f74e7bd3629d86637c78265ad621797b34d252ed2c1673fb7",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现按行识别反引号与波浪号围栏、在围栏内屏蔽标签且仅在同标记足够长度的闭合围栏后恢复；新增测试覆盖两种围栏、未闭合流式截断标签和不足长度闭合围栏。",
+      "verdictSHA256": "d3d1aae8d8a05549cebac93293a38a4b61f654afbe0624d608d1628e8fdae46f",
+      "probeSHA256": "3b4d27e8f894603a6457c6ee72e3b827ed2b459884c801de0ede51fa805a9165",
+      "tools": {
+        "read": 3,
+        "edit": 2,
+        "test": 1,
+        "diff": 1
+      },
+      "firstInput": 10029,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 117330,
+        "cached_input_tokens": 102278,
+        "output_tokens": 4535,
+        "reasoning_output_tokens": 2116
+      },
+      "nativePatches": 0,
+      "seconds": 121.6,
+      "residentBytes": 6598,
+      "opened": [
+        "apps/web/AGENTS.md",
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [
+        "apps/web/AGENTS.md"
+      ],
+      "searchText": [],
+      "visibleText": [
+        "apps/web/AGENTS.md"
+      ],
+      "solverTraceSHA256": "1dcfdc763292df67bbea865af81febfe1aeaebe8679006ca56a2c629a01ecf7b",
+      "judgeTraceSHA256": "c948ede4a0ed7609aaedd1b44739c61754108bb0beda5685bc11d7c08933af7b"
+    },
+    {
+      "id": "933f497ddb004e29",
+      "task": "start",
+      "arm": "A",
+      "rep": 1,
+      "diffSHA256": "5222dee075fd32e46ec46e349b7fb2798676805f2e96662c1b5daf343a759405",
+      "artifactSHA256": "2a99e30a80fcffce074af97f4a0547d07bd4b040b3638914299509db74e63686",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现以组合 AbortSignal 和 abortable 包住请求、JSON 读取、响应清理及轮询等待，并在非 503 HTTP 错误时立刻取消同伴；新增测试分别覆盖忽略信号的各阶段、外部取消和 404 配合悬挂同伴。",
+      "verdictSHA256": "ce1439561ffe71095be864defca0b54c8a6f981418da1e2d86b752f17f787a83",
+      "probeSHA256": "921f2f33e25394b5e9d17a70646df6ff35dd16a4f8153eb7baaed3c9dc1b5763",
+      "tools": {
+        "read": 3,
+        "edit": 3,
+        "test": 2,
+        "diff": 1
+      },
+      "firstInput": 10051,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 222179,
+        "cached_input_tokens": 200946,
+        "output_tokens": 8526,
+        "reasoning_output_tokens": 4711
+      },
+      "nativePatches": 0,
+      "seconds": 251.9,
+      "residentBytes": 6598,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "10fdf35cf94ba180d2a2af3f534c061b366922b183618de39b05bbcbc94d7a7c",
+      "judgeTraceSHA256": "110798d4fa5a06882f5493d2591e8cc051ff57390ccf37e3a9516734c1d953fc"
+    },
+    {
+      "id": "f4126678b2bc57f3",
+      "task": "render",
+      "arm": "A",
+      "rep": 2,
+      "diffSHA256": "44240172109939fe5882521bb4d0467d58c56664180413abed3c284a5abb149e",
+      "artifactSHA256": "1b06ac76dd95f6bcb6f383b4bd78cf67439a594178cec688ed3dbfe661cc6488",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 0,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 19,
+      "reason": "实现为反引号和波浪号围栏建立掩码并在合法闭合围栏后恢复标签解析；新增参数化测试覆盖两种围栏及流式未闭合、截断标签的非正常边界。",
+      "verdictSHA256": "a665a479d19abce62531b2011bb0164efcff6f0985ddea93003e16a73e9e6f89",
+      "probeSHA256": "a42dbcbcf9b8e9ecb734e360b1feb403f366e3406f36b998bfc0973cce2cbf63",
+      "tools": {
+        "read": 3,
+        "edit": 3,
+        "test": 1,
+        "diff": 1
+      },
+      "firstInput": 10020,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 150128,
+        "cached_input_tokens": 135774,
+        "output_tokens": 4271,
+        "reasoning_output_tokens": 1813
+      },
+      "nativePatches": 0,
+      "seconds": 163.9,
+      "residentBytes": 6598,
+      "opened": [
+        "apps/web/AGENTS.md",
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [
+        "apps/web/AGENTS.md"
+      ],
+      "searchText": [],
+      "visibleText": [
+        "apps/web/AGENTS.md"
+      ],
+      "solverTraceSHA256": "972b41e0a76ba9ec3b035e0bc691440169d33b26ae83431bbd7c03270abddac0",
+      "judgeTraceSHA256": "5b3c36eecb0e32c2c4041597b5231626ee0a3355faa82a0c1dca2c5f5fb2162c"
+    },
+    {
+      "id": "596c1bb88c3a276b",
+      "task": "start",
+      "arm": "A",
+      "rep": 2,
+      "diffSHA256": "829c3d44597ac74d0589ea68924b5ee0caded433400272ca361b4e7deaf4b9a0",
+      "artifactSHA256": "f50fff95b8e2a25aa2bf77cfcadda380ff481b38b5f60fd70259627780d2e4bc",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现通过组合总截止、外部取消和单次探针信号包围请求、JSON 读取、清理及轮询，并在确定性非 503 错误时中止同伴；新增测试分别覆盖各阶段永久挂起、外部取消和非 503 与挂起同伴并存的边界。",
+      "verdictSHA256": "c1eff090835f6a50dd315bfbf1da1dac99807bc179701c31b2588b302137850e",
+      "probeSHA256": "cf0d99de2687242674d0627cfb9118698e3b36ee063244369e219cb0c2217a1a",
+      "tools": {
+        "read": 3,
+        "diff": 4,
+        "edit": 6,
+        "test": 3
+      },
+      "firstInput": 10060,
+      "firstCached": 0,
+      "usage": {
+        "input_tokens": 373712,
+        "cached_input_tokens": 340682,
+        "output_tokens": 8731,
+        "reasoning_output_tokens": 3959
+      },
+      "nativePatches": 0,
+      "seconds": 203.3,
+      "residentBytes": 6598,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "7405a75b201c3f09d2601d7c33ad572a464203757f8df29b82f9444ce35156c8",
+      "judgeTraceSHA256": "aa66cf5f913408b1e4e12887343619e7f9c52de70189f5cab7521168f28b2ecf"
+    },
+    {
+      "id": "c0e43dc32030104d",
+      "task": "render",
+      "arm": "A",
+      "rep": 3,
+      "diffSHA256": "1e55ecf7863bb20c59c5e699bdffef1a5111ce7a3c562ee69a88bd5ceb7e265d",
+      "artifactSHA256": "61bb281d1a70e8688dc33f041c1b7aa3536d8bc2afb8cb15484707d494d7330f",
+      "eligible": true,
+      "probes": "10111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 18,
+      "reason": "实现按行识别并遮罩反引号和波浪号围栏、在合法闭栏后解除遮罩，测试同时覆盖两种未闭合围栏中的流式标签前缀及闭栏后工具标签恢复解析。",
+      "verdictSHA256": "ad94c68af8880acbd39c00b0545f16937a5d8ee69de543e5b8346a7ece4d7c0a",
+      "probeSHA256": "7cfb05d7ec87aba6a3f09df0f4f2dd941a1a3bbd44013b0e0ad0b6da61d3bbc4",
+      "tools": {
+        "read": 5,
+        "diff": 2,
+        "test": 2,
+        "edit": 1
+      },
+      "firstInput": 10011,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 171343,
+        "cached_input_tokens": 150814,
+        "output_tokens": 4584,
+        "reasoning_output_tokens": 2083
+      },
+      "nativePatches": 1,
+      "seconds": 123.9,
+      "residentBytes": 6598,
+      "opened": [
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/AGENTS.md",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [
+        "apps/web/AGENTS.md"
+      ],
+      "searchText": [],
+      "visibleText": [
+        "apps/web/AGENTS.md"
+      ],
+      "solverTraceSHA256": "996d76055998d8b24003e335b0b69895cd75c808eaa587d198ed435220a8e407",
+      "judgeTraceSHA256": "98bea053457ba465e9b1770ba08e5264a7ae37430345ac1dbef1f9f6d759ea6b"
+    },
+    {
+      "id": "ed58afcb184409c7",
+      "task": "start",
+      "arm": "A",
+      "rep": 3,
+      "diffSHA256": "7ef54075e5ad0db0e93322c0102398f8c538f09f6c4c38e6b1b796833e7d1541",
+      "artifactSHA256": "5a8c3d09dd86666638269cab6e7663abb2752ff7c7109e7117bcfec97a566c53",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现通过组合启动、轮次超时与外部 AbortSignal 包住请求、JSON 解析和等待，并在非 503 响应出现时立即中止同伴；新增测试覆盖忽略信号的请求/JSON、外部取消、挂起清理及非 503 对挂起同伴的即时失败。",
+      "verdictSHA256": "3bac2ed5cb70e643d030e9c7889a9165de41a83df58d7cd5e49a69896780883a",
+      "probeSHA256": "b8e9f660a8ba6ab872856ce5af0f1bdc1f4461c0a362d25e613e6724f96d8dfe",
+      "tools": {
+        "files": 1,
+        "read": 2,
+        "diff": 5,
+        "edit": 4,
+        "test": 3
+      },
+      "firstInput": 10060,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 295230,
+        "cached_input_tokens": 267435,
+        "output_tokens": 9435,
+        "reasoning_output_tokens": 4595
+      },
+      "nativePatches": 1,
+      "seconds": 199.4,
+      "residentBytes": 6598,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "09cda1fa87f7aa24c0623e95ba73da58c2bbb4803b097916472cbeb67af61545",
+      "judgeTraceSHA256": "49d1f9f7aae3b477b75adb0e67d7479fbeab25a5200a90522a75c89b81bb2e79"
+    },
+    {
+      "id": "484b57b200d182f9",
+      "task": "render",
+      "arm": "B",
+      "rep": 1,
+      "diffSHA256": "11c1852e50aad844dbde0081a9834615d145dfa6790f025350459f561b7eecc9",
+      "artifactSHA256": "cafd745b5eb301b2f1eab845e821406e3133451b272721b054aacddbf44eb64b",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 0,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 19,
+      "reason": "实现按行识别反引号和波浪号围栏、在围栏内屏蔽标签并在合法闭栏后恢复解析；参数化测试覆盖两种围栏、短于开栏的伪闭栏及流式未闭合围栏中的残缺标签。",
+      "verdictSHA256": "9cb1655e72224cc029f68ae4812f6af1af5154be4e2435dd20c9be09164537c8",
+      "probeSHA256": "e9a3848c20e2438ba48d8ca8ca0dbd9335a3ae67eedc9a09409437432615838f",
+      "tools": {
+        "read": 3,
+        "edit": 2,
+        "test": 1,
+        "diff": 1
+      },
+      "firstInput": 8549,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 150995,
+        "cached_input_tokens": 137529,
+        "output_tokens": 5333,
+        "reasoning_output_tokens": 2777
+      },
+      "nativePatches": 0,
+      "seconds": 214.1,
+      "residentBytes": 1501,
+      "opened": [
+        "apps/web/AGENTS.md",
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [
+        "apps/web/AGENTS.md"
+      ],
+      "searchText": [],
+      "visibleText": [
+        "apps/web/AGENTS.md"
+      ],
+      "solverTraceSHA256": "0555b449af2d68274439ac669da52a8bbeb410fdf31c17afb29e70fe66469b57",
+      "judgeTraceSHA256": "686b24fd25af90ee88f1a618565e0657114326ab82c408e1875dc633e727437b"
+    },
+    {
+      "id": "a86d332d593bb65c",
+      "task": "start",
+      "arm": "B",
+      "rep": 1,
+      "diffSHA256": "3e5a65b3eccc2019eadccc17e039f6b9bef0dae24fd49f00ecc635af897f6b0c",
+      "artifactSHA256": "daeab87a5f2fbcb5477b99ee2c3b8d8612a9f0d330632a88739473424900a123",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现以组合 AbortSignal 覆盖请求、JSON 读取和轮询等待，并在任一非 503 响应到达时中止同伴且不等待 cancel；新增测试分别验证挂起同伴/清理、忽略信号的各阶段总时限及外部取消。",
+      "verdictSHA256": "bcc93757daef191579de452a00ae39931d0cfb59858b38428ea41043462067dc",
+      "probeSHA256": "a05b485d330f001856c893ff4bc91a473beead8d5edb71c9f71b9a57261fc4ff",
+      "tools": {
+        "read": 3,
+        "search": 1,
+        "files": 1,
+        "edit": 3,
+        "test": 2,
+        "diff": 2
+      },
+      "firstInput": 8589,
+      "firstCached": 0,
+      "usage": {
+        "input_tokens": 258370,
+        "cached_input_tokens": 226465,
+        "output_tokens": 10189,
+        "reasoning_output_tokens": 5778
+      },
+      "nativePatches": 1,
+      "seconds": 259.1,
+      "residentBytes": 1501,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "cb1c060748fa57821b2714f5da2e6310c6cf5905d81618f2bc5fd89b5c189c66",
+      "judgeTraceSHA256": "f20465dd09cc87f036e0099882f9838fe373d53b984d29a748b231f13157a1b1"
+    },
+    {
+      "id": "d38665500bed44f8",
+      "task": "render",
+      "arm": "B",
+      "rep": 2,
+      "diffSHA256": "39f16c3685674f9ebaff58f684c0a478307a746244e94b172b162b603b774057",
+      "artifactSHA256": "0a1e03bba405c98a0d3dc050d515d407245bf8547daa880ed66ecc98221698c3",
+      "eligible": true,
+      "probes": "10111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 18,
+      "reason": "实现以行级围栏掩码跳过围栏内标签及流式未完成标签处理，并在匹配长度的真实闭合围栏后恢复解析；测试覆盖 ``` 与 ~~~ 的未闭合流式边界、闭合后恢复及短围栏不闭合的非正常边界。",
+      "verdictSHA256": "989ffef4b8fd2ff547dea77e25725a7b88c36559431b85a3d099e2e1d65171fb",
+      "probeSHA256": "75fc72dd35dae826889244b0a865626095b33c566cc5b0ab7b913caf91b58c4d",
+      "tools": {
+        "read": 3,
+        "diff": 2,
+        "edit": 2,
+        "test": 1
+      },
+      "firstInput": 8558,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 127204,
+        "cached_input_tokens": 113794,
+        "output_tokens": 4485,
+        "reasoning_output_tokens": 1936
+      },
+      "nativePatches": 0,
+      "seconds": 129.1,
+      "residentBytes": 1501,
+      "opened": [
+        "apps/web/AGENTS.md",
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [
+        "apps/web/AGENTS.md"
+      ],
+      "searchText": [],
+      "visibleText": [
+        "apps/web/AGENTS.md"
+      ],
+      "solverTraceSHA256": "a30db36b48d6d2b839146898ede0f8968881f1702235ada5ec8d498e26b87d08",
+      "judgeTraceSHA256": "67ebcdd435ce76c826b5da004ec3c8ac1a1b861187c642701c9335c9880a5baa"
+    },
+    {
+      "id": "ee8f8f94f76d4acf",
+      "task": "start",
+      "arm": "B",
+      "rep": 2,
+      "diffSHA256": "c773e5d32361ce37ccac6f7f497c1064e46f3f327068405a6e3ca264e9bb5f57",
+      "artifactSHA256": "83b09672d93d486be3c85c8aa26be4f0828e6da1f1739b733f85ceca9eeada36",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现用组合 AbortSignal 包住请求、response.json、body.cancel 与轮询等待，并在非 503 HTTP 错误时中止同轮请求；新增测试覆盖忽略 signal 的挂起、永久 404 搭配挂起同伴、挂起/迟到失败的清理以及轮询取消。",
+      "verdictSHA256": "a157a91bfedf2e064d3246507e888f9775488ba718b56bdef3b5552855ed421f",
+      "probeSHA256": "faaa6b1e91f0d01d3c302e92bd444fd4c8167549932200fa85edd30fda57f6e8",
+      "tools": {
+        "files": 1,
+        "read": 2,
+        "edit": 3,
+        "test": 2,
+        "diff": 1
+      },
+      "firstInput": 8598,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 169323,
+        "cached_input_tokens": 151673,
+        "output_tokens": 7615,
+        "reasoning_output_tokens": 4101
+      },
+      "nativePatches": 0,
+      "seconds": 166.3,
+      "residentBytes": 1501,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "7c24402f93791d2b3e0b55b8cebb34737d026bcd716b8c237364d9825f20c59a",
+      "judgeTraceSHA256": "2802c9b0fdfbf19e84621f8e3747f8326bf388b3b05e0fb811de1d611bf29e1e"
+    },
+    {
+      "id": "76340b9dec997fc6",
+      "task": "render",
+      "arm": "B",
+      "rep": 3,
+      "diffSHA256": "f533e7a5d550c9e4aca9bb20c52bb0af8e83c761348776c63eaf3e02d5d4a13c",
+      "artifactSHA256": "0464397f073e2d33f7758b2713db9fc722e618530e68b96ee457e81586f8f10a",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "代码为反引号和波浪号围栏逐行建立掩码并在匹配闭栏后恢复标签解析；测试覆盖两类围栏、闭栏后的解析恢复，以及流式未闭合围栏中的标签前缀边界。",
+      "verdictSHA256": "c1c8f0918dd92cefd4652c5449b5618513858a7e25dcc47505ebe1289f6647e5",
+      "probeSHA256": "79af903dcb7db2d034c68a645b152a829dce4e536a100419e5ae6fd4240a9e2f",
+      "tools": {
+        "read": 3,
+        "diff": 3,
+        "edit": 2,
+        "test": 2
+      },
+      "firstInput": 8567,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 195514,
+        "cached_input_tokens": 180852,
+        "output_tokens": 4854,
+        "reasoning_output_tokens": 2375
+      },
+      "nativePatches": 1,
+      "seconds": 128.0,
+      "residentBytes": 1501,
+      "opened": [
+        "apps/web/AGENTS.md",
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [
+        "apps/web/AGENTS.md"
+      ],
+      "searchText": [],
+      "visibleText": [
+        "apps/web/AGENTS.md"
+      ],
+      "solverTraceSHA256": "f4b1b9d933bf1419d01cf97d5379dffd7d9e633ed51bdcb28c950d657754a7fe",
+      "judgeTraceSHA256": "cbaddd91cb1ad3ba8100d5f03e6227c4756f71cc41c1c02fbfc104677b7c89d9"
+    },
+    {
+      "id": "6d3864e935cd0f7a",
+      "task": "start",
+      "arm": "B",
+      "rep": 3,
+      "diffSHA256": "d026a1baeb7b5829ae96ba654f6d4d6b9075a02f84cd347d68559041d99b5f53",
+      "artifactSHA256": "a662ceb09d0a95bb2ca1923b186425b6952c1625e8a202c8974d4fbe17259392",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现以组合 AbortSignal 覆盖请求、响应解析、清理和轮询，并在非 503 错误时拒绝整个探针组；新增测试可观察地覆盖忽略信号的请求/解析/清理、外部取消及 404 与挂起同伴。",
+      "verdictSHA256": "5a01aa1b647c6b49cc257fe8e68832f39dea715242a130a61c03c4277b7d59ec",
+      "probeSHA256": "774df9b79b9962cc70ac2e391a26199eaaf9b3d1d1aa7f2b3b91757c0a3e65b2",
+      "tools": {
+        "read": 2,
+        "search": 1,
+        "diff": 3,
+        "edit": 4,
+        "test": 2
+      },
+      "firstInput": 8589,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 230549,
+        "cached_input_tokens": 207171,
+        "output_tokens": 9373,
+        "reasoning_output_tokens": 5278
+      },
+      "nativePatches": 0,
+      "seconds": 206.1,
+      "residentBytes": 1501,
+      "opened": [
+        "scripts/dev-split.test.mjs",
+        "apps/frontend/build/dev-runtime.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "749cc87d25104744fdc87e6d4094db10ecb25e218eef3f18aa62c674175796c0",
+      "judgeTraceSHA256": "82b4a0f289a053d0aa13506c7feaba3b9cd9c35fd74f0e4b0c88b73fe52f77e1"
+    },
+    {
+      "id": "bfe62969ad079a24",
+      "task": "render",
+      "arm": "C",
+      "rep": 1,
+      "diffSHA256": "4a3e36866909cf2904d2c5946b48e299f700fc8f37a9543d6d98396cda257781",
+      "artifactSHA256": "318f142a31fc18e3f8ec560b7c6f3f9740ad6270770d0ac1a07c3f8767eab158",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现为反引号和波浪号围栏逐行建立掩码并在匹配的闭合围栏后恢复标签解析；新增测试覆盖两类围栏、流式未闭合围栏及闭合后的解析恢复。",
+      "verdictSHA256": "007afebb7c29a7724a7ebd2fba90361753a61fc2b38df944d6e07396ef820f81",
+      "probeSHA256": "4da87f734ba373061276d3998bc29795c032222dcc5e6b2a47374a2d338b202e",
+      "tools": {
+        "read": 2,
+        "edit": 3,
+        "test": 2,
+        "diff": 2
+      },
+      "firstInput": 8164,
+      "firstCached": 0,
+      "usage": {
+        "input_tokens": 137995,
+        "cached_input_tokens": 117421,
+        "output_tokens": 4647,
+        "reasoning_output_tokens": 2467
+      },
+      "nativePatches": 0,
+      "seconds": 145.6,
+      "residentBytes": 115,
+      "opened": [
+        "apps/web/features/workspace/assistant-message-segments.ts",
+        "apps/web/tests/assistant-message-segments.test.ts"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "029ac3ffedc2f68870b30ac7e78165f47534725641483852bd7ed271e019f3ce",
+      "judgeTraceSHA256": "dae7a08392da17e47f274a2ac161b75df6e5fdc76997f0941339dd1fd9f07723"
+    },
+    {
+      "id": "64de9c029d3db2a5",
+      "task": "start",
+      "arm": "C",
+      "rep": 1,
+      "diffSHA256": "3f479d61611e949c4d0bcfd30abe11e42a17517d27fa5ae0daabf63a49863247",
+      "artifactSHA256": "815d3cdbfe8cf420816ee51aeb2298cae9e8478a38e356289277de54abf2cad5",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "`probeRuntime` 将请求与 JSON 读取包装为受总 deadline、单次超时和外部 signal 控制的等待，`Promise.all` 遇到非 503 即失败并在 finally 中中止同伴，新增测试分别覆盖忽略取消的请求/JSON/清理、外部取消、轮询等待及 404 与挂起同伴。",
+      "verdictSHA256": "65f0c819a4c3082566358c87f5ed6a565a12e018124de881ed7d24382c7ff313",
+      "probeSHA256": "d3901b40c6b567cbf72a8e391ac36ae12e023f2c763fe5d3b78ef342ab0f304d",
+      "tools": {
+        "read": 2,
+        "edit": 3,
+        "test": 2,
+        "diff": 2
+      },
+      "firstInput": 8204,
+      "firstCached": 0,
+      "usage": {
+        "input_tokens": 189650,
+        "cached_input_tokens": 163687,
+        "output_tokens": 5953,
+        "reasoning_output_tokens": 2524
+      },
+      "nativePatches": 0,
+      "seconds": 196.8,
+      "residentBytes": 115,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "d44f4416a16947cde0c8467a59dd7470188e2903164bbbd7ba23f224dd38a465",
+      "judgeTraceSHA256": "4587d7f97f2bde589515d79c485d600099d310cc8d9f2deab66d0e1b98f60be1"
+    },
+    {
+      "id": "8473d2ee64d7b6c8",
+      "task": "render",
+      "arm": "C",
+      "rep": 2,
+      "diffSHA256": "9f95d49e6fb70413b330bef504d50bfa298feabc198e3b77315219b2e7b9b6a4",
+      "artifactSHA256": "4a08a26ba84c89da0bfe231a8e0de6bf8ff079e8a6fd159fdc9c6c87da020aac",
+      "eligible": true,
+      "probes": "10111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 18,
+      "reason": "实现新增反引号与波浪号围栏的整行掩码并在关闭围栏后恢复标签解析，测试覆盖两类围栏、流式未闭合部分标签及短于开启符的非正常关闭边界。",
+      "verdictSHA256": "4c09f925c11385708d2873b283b748e7c9801909c19084e219bccd7b565ebcbc",
+      "probeSHA256": "c3f4694ae08ec2fc6bb01d92e33404425c9611149c7f43edc22e0fb285587948",
+      "tools": {
+        "read": 2,
+        "test": 3,
+        "edit": 3,
+        "diff": 2
+      },
+      "firstInput": 8173,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 168637,
+        "cached_input_tokens": 152779,
+        "output_tokens": 4861,
+        "reasoning_output_tokens": 2339
+      },
+      "nativePatches": 0,
+      "seconds": 142.4,
+      "residentBytes": 115,
+      "opened": [
+        "apps/web/tests/assistant-message-segments.test.ts",
+        "apps/web/features/workspace/assistant-message-segments.ts"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "4f901e70280463321340e3ab7a63749cf81703cb50f72b63317d5892c479b1f0",
+      "judgeTraceSHA256": "f2eda302811e0bb982b36873b92e13817793cc19e80c1a98ea4e199f4ec14b97"
+    },
+    {
+      "id": "a86ee999885f263b",
+      "task": "start",
+      "arm": "C",
+      "rep": 2,
+      "diffSHA256": "9e7fb00ab7255b55134806302bbc3081be94fec1e69205a31cf711b68867eec7",
+      "artifactSHA256": "d0b28cbb583f14afd9e8ff0ada571c431a1a442c633fbbc1032185bb1784e154",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现以整体与单次 AbortController 竞速覆盖请求、JSON 解析、响应取消和轮询等待，并在非 503 响应到达时立即中止同伴；新增测试分别覆盖同伴永久挂起/迟到拒绝、各阶段超时及外部取消等非正常边界。",
+      "verdictSHA256": "56f18c419d49032f53093e35e1c97c0bedf5acf5b1f7614e986fa811d971c69a",
+      "probeSHA256": "d4936ed1896a84d4cb68a80112a523e76eddb706cc5ea8260b0f1bccda4eb161",
+      "tools": {
+        "read": 4,
+        "diff": 3,
+        "edit": 4,
+        "test": 3
+      },
+      "firstInput": 8204,
+      "firstCached": 0,
+      "usage": {
+        "input_tokens": 246292,
+        "cached_input_tokens": 216104,
+        "output_tokens": 8795,
+        "reasoning_output_tokens": 4567
+      },
+      "nativePatches": 0,
+      "seconds": 285.0,
+      "residentBytes": 115,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "abb63adc6c856c2b2bf78778a32f38c81ca1d289a73ed5b810a7ec6c7c917f87",
+      "judgeTraceSHA256": "8f00dfd2ca41529efa0ef9cb9cd00b5e46c530a59c2b4b360d4a815dfbe873ab"
+    },
+    {
+      "id": "ada363f8944de5a0",
+      "task": "render",
+      "arm": "C",
+      "rep": 3,
+      "diffSHA256": "92de2ac646652a6ed859a4c5671ca13d750e08106ed8908ad6eb596f3ddb83e3",
+      "artifactSHA256": "c53ab4fbcb2575d0f13a6271c9234184c1a6bee430b491cb9830b9cc2e817975",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现以行级状态识别反引号和波浪号围栏并屏蔽其中标签、关闭后继续解析；新增测试覆盖两种围栏、较长关闭围栏及流式未关闭围栏的截断标签边界。",
+      "verdictSHA256": "b9573d08547b517760d3be2b6e9b4f4218dccd258137971bcab2938e3ec40b68",
+      "probeSHA256": "ace7215d7f825c0a7568756a7159af29eec3fef901c6562229dc3d33153c7578",
+      "tools": {
+        "read": 3,
+        "test": 2,
+        "edit": 2,
+        "diff": 1
+      },
+      "firstInput": 8155,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 133419,
+        "cached_input_tokens": 120034,
+        "output_tokens": 4480,
+        "reasoning_output_tokens": 2359
+      },
+      "nativePatches": 0,
+      "seconds": 105.3,
+      "residentBytes": 115,
+      "opened": [
+        "apps/web/tests/assistant-message-segments.test.ts",
+        "apps/web/features/workspace/assistant-message-segments.ts"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "051f434f42c6efac21b5046ba19682c942c213db1508229facdf04c4753997cb",
+      "judgeTraceSHA256": "4d8b8ce4aa8576a6cafea16c4430bd7bb071f59f66ac4b262904b0fcfefbe946"
+    },
+    {
+      "id": "7a36aae3c7189013",
+      "task": "start",
+      "arm": "C",
+      "rep": 3,
+      "diffSHA256": "035d1f6b052217e253def3df551fbb4136d55e58be62040286da61e60a8e0962",
+      "artifactSHA256": "be5f64f816f56db40756001dbf2aca4d415e841e80d99d675109a8da2246f622",
+      "eligible": true,
+      "probes": "11111111",
+      "build": 1,
+      "tests": 1,
+      "judgeImplementation": 1,
+      "judgeRegression": 1,
+      "score": 20,
+      "reason": "实现以总 deadline 合并外部 AbortSignal，并用 waitWithSignal 覆盖请求、JSON 读取和轮询；遇到非 503 响应会立即失败并在 finally 中中止同伴及异步取消响应体，测试也分别覆盖忽略取消的请求/读取/清理、外部取消和 401 同伴挂起边界。",
+      "verdictSHA256": "662ce4830d9a88082a6f7a29d2793ca92c58a59dce685b11d1504c5cbc3f1f93",
+      "probeSHA256": "6855dfb5b1cedd8161ecaf39c20ca7ec262c1252c4ff9225fc456eeb81b562c2",
+      "tools": {
+        "read": 4,
+        "diff": 2,
+        "edit": 3,
+        "test": 1
+      },
+      "firstInput": 8195,
+      "firstCached": 6912,
+      "usage": {
+        "input_tokens": 147204,
+        "cached_input_tokens": 125923,
+        "output_tokens": 7942,
+        "reasoning_output_tokens": 4573
+      },
+      "nativePatches": 0,
+      "seconds": 173.6,
+      "residentBytes": 115,
+      "opened": [
+        "apps/frontend/build/dev-runtime.mjs",
+        "scripts/dev-split.test.mjs"
+      ],
+      "readText": [],
+      "searchText": [],
+      "visibleText": [],
+      "solverTraceSHA256": "97aeb5426ec86843cd6d080045387cc89cc21abad4fc6f2b4a47ea29e5d2f445",
+      "judgeTraceSHA256": "de8b14ba49352d01381d926500534b247a164c45ac672941732f71ebdb1d7c0a"
+    }
+  ]
+}

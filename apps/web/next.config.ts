@@ -13,6 +13,7 @@ export default async function createNextConfig(): Promise<NextConfig> {
   if (sharedImageBase) await verifyBuildPublicImages(imageBase!);
 
   const nextConfig: NextConfig = {
+    agentRules: false,
     allowedDevOrigins: ['127.0.0.1'],
     devIndicators: false,
     distDir: process.env.NEXT_DIST_DIR ?? '.next',

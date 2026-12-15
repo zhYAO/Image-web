@@ -70,6 +70,17 @@ describe('UnifiedWorkspace', () => {
     expect(screen.queryByLabelText('上传参考图')).not.toBeInTheDocument();
   });
 
+  it('rejects an empty raster before creating a preview', async () => {
+    render(<UnifiedWorkspace gateway={createTestGateway()} />);
+    await screen.findByText('你好，想创作什么？');
+    fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
+    fireEvent.change(screen.getByLabelText('上传参考图'), {
+      target: { files: [new File([], 'empty.png', { type: 'image/png' })] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('empty.png 是空文件');
+    expect(screen.queryByRole('img', { name: '参考图 empty.png' })).not.toBeInTheDocument();
+  });
+
   it('rejects reference images larger than 10 MB', async () => {
     render(<UnifiedWorkspace gateway={createTestGateway()} />);
     await screen.findByText('你好，想创作什么？');

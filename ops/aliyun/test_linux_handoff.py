@@ -1,8 +1,4 @@
-"""Offline handoff guards; no Git mutation, credential contents, install or build.
-
-Git state fixtures are mocked. The one real Git query reads candidate path names
-only, so it also catches a newly added source extension needing explicit review.
-"""
+"""Offline handoff guards. Inspect staged blobs without reading private working files."""
 import argparse
 import base64
 import contextlib
@@ -32,6 +28,37 @@ REVIEWED_ADAPTER_SHA256 = '86e414f49553a806eebf9149265a9fc592511c95db4c0dd71ef7c
 def credential_name(name):
     leaf = Path(name).name
     return leaf.startswith('.env') or leaf in {'.npmrc', '.netrc'}
+
+
+class IndexGuards(unittest.TestCase):
+    def test_tracked_sources_exclude_local_state_and_credential_markers(self):
+        root = SCRIPT.resolve().parents[2]
+        ignored = HANDOFF.git(root, 'ls-files', '-ci', '--exclude-per-directory=.gitignore', '-z')
+        self.assertFalse(ignored, ignored.decode().replace('\0', '\n'))
+        staged = HANDOFF.git(root, 'ls-files', '--stage', '-z')
+        blobs = []
+        for entry in staged.rstrip(b'\0').split(b'\0'):
+            header, raw_name = entry.split(b'\t', 1)
+            mode, oid, stage = header.split()
+            name = raw_name.decode()
+            if credential_name(name):
+                self.assertTrue(Path(name).name == '.env.example' or
+                                name == 'supabase/functions/generation-worker/.npmrc', name)
+            else:
+                self.assertTrue(HANDOFF.allowed(name) or name in HANDOFF.NON_SOURCE_LOGS, name)
+            self.assertIn(mode, (b'100644', b'100755'), name)
+            self.assertEqual(stage, b'0', name)
+            blobs.append((name, oid))
+        # Read the Git objects, never an unstaged .env or a symlink target.
+        batch = io.BytesIO(subprocess.check_output(
+            ['git', '-C', str(root), 'cat-file', '--batch'],
+            input=b''.join(oid + b'\n' for _, oid in blobs)))
+        for name, oid in blobs:
+            actual, kind, size = batch.readline().split()
+            self.assertEqual((actual, kind), (oid, b'blob'), name)
+            HANDOFF.scan(name, batch.read(int(size)))
+            self.assertEqual(batch.read(1), b'\n')
+        self.assertEqual(batch.read(1), b'')
 
 
 class HandoffFixture(unittest.TestCase):

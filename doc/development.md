@@ -1,0 +1,30 @@
+# 开发与验收
+
+## 产品与界面
+
+- `/` 与 `/home` 是品牌首页，工作区在 `/workspace`。保持旧会话深链和任务定位。专用批量入口已退役，普通多图与商品套图继续使用原有流程。见[路由用例](../apps/web/tests/route-policy.test.ts)和[退役用例](../apps/web/tests/batch-retirement.test.tsx)。
+- 电商任务依次填写资料、查看分图方案、编辑、确认生成。选技能、讨论、保存草稿都不表示同意生成。确认时清楚展示选中的方案版本、张数、模型与费用。结果保留部分完成和待核对状态。
+- 商品图片和方案是视觉主体。导航和短浮层可使用玻璃材质，复杂照片上对比不足时用实色。输入区、费用确认、登录和图片检查保持实色。除[主题对比度](../apps/web/tests/theme-material.test.ts)外，人工核对实际背景上的可读性、键盘焦点和减少动态效果。
+
+## 为什么要验证两端
+
+Vite 通过[别名](../apps/frontend/build/aliases.ts)复用 Web 组件和网关。平台差异由浏览器适配层处理，Next.js API 持有服务端依赖。Nginx 负责真实 HTTP 状态、重定向和静态资源。浏览器路由单测不能验证入口配置。改动深链时，在仓库根目录同时检查两端路由和入口配置。
+
+```sh
+pnpm --filter @zimage/frontend --filter @zimage/web test:run tests/route-policy.test.ts
+python3 -B -m unittest ops.aliyun.test_split_ingress
+```
+
+- **公共示例图**　同时核对[锁定清单](../ops/aliyun/public-images.json)、[共享路径](../apps/web/features/commerce/public-image-paths.json)和[Vite 白名单](../apps/frontend/build/public-asset-allowlist.json)。修改构建期公共地址要重建两端。`external-preview` 产物不能充当正式验收，用户上传留在私有存储。
+- **制品**　[成对构建](../ops/aliyun/production/build.sh)记录源码、兼容描述和迁移树。跨机交接用 [Linux 交接工具](../ops/aliyun/linux-handoff.py)核验源身份，按[字体准备脚本](../ops/aliyun/prepare-candidate-fonts.mjs)和[回归脚本](../ops/aliyun/pr-checks.sh)准备字体。独立资源须保留许可和来源。框架升级分别检查依赖版本、[已审查源码](../ops/aliyun/backend/next-source-profiles.json)和实际加载版本。
+- **开发内存**　Linux 上运行 [reproduce.mjs](../scripts/dev-memory/reproduce.mjs) 需要仓库外全新的绝对输出路径。比较静态元素和渲染时创建的对照组，`retained` 表示观测到存留，`untracked` 表示未捕获目标。需断言回收时使用 `--assert-collected`。
+
+## 交付证据
+
+在 PR 或验收记录中注明提交、环境、时间、身份范围、操作、结果和未验证项。区分模拟、游客、登录和真实付费路径。已有标签页跨版本保留草稿、账号切换和未决请求恢复需单独核验。使用[浏览器只读核验工具](../ops/aliyun/backend/browser-readonly-verifier.mjs)前确认授权和允许访问的范围，只保存脱敏回执。
+
+[积分与诊断](credits-operations.md)和[生产核验](../ops/aliyun/production/README.md)各自按需查阅。[M7 说明](separation/20261106-m7-readiness/README.md)是历史哈希清单的一部分，不代表当前价格、环境状态或授权。
+
+如需追溯当时的需求批准范围，可用 `git show 1c5a2ad1a955:doc/requirements.md`。其他原件按[历史清单](context-audit/inventory.json)的 `revision` 和文件路径查阅。
+
+历史上下文实验用 `node doc/context-audit/verify.mjs` 复核，需要保有原实验提交的 Git 历史。原任务已指定修改路径，评分无法判断导航指引的价值。验证当前代码单独运行 `node doc/context-audit/verify.mjs --probes-only`。

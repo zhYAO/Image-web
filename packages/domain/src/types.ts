@@ -165,13 +165,15 @@ export interface UploadReference {
   status?: UploadStatus;
 }
 
+export type RequestReference = Omit<UploadReference, 'previewUrl'> & { previewUrl?: never };
+
 export interface ChatRequest {
   billing?: CreditConfirmation;
   requestId?: string;
   taskId?: string;
   taskRevision?: number;
   targetGenerationId?: string;
-  references?: UploadReference[];
+  references?: RequestReference[];
   proposal?: string;
   imageSettings?: GenerationConfigSnapshot & { provider: string; model: string };
   chatModel?: string;
@@ -202,7 +204,7 @@ export interface ImageRequest {
   resolution: ImageResolution;
   provider?: string;
   model?: string;
-  references?: UploadReference[];
+  references?: RequestReference[];
   skillId?: string;
   skillValues?: Record<string, string>;
 }

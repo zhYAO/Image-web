@@ -1,7 +1,8 @@
+import { isReferenceSize, MAX_UPLOAD_BYTES } from '@zimage/domain';
 import { ApiRouteError } from '../api-error';
 import { MaintenanceError, trackFinalizer } from '../lifecycle/request-lifecycle';
 
-export const MAX_UPLOAD_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_UPLOAD_FILE_BYTES = MAX_UPLOAD_BYTES;
 export const MAX_UPLOAD_BODY_BYTES = MAX_UPLOAD_FILE_BYTES + 256 * 1024;
 export const UPLOAD_INGESTION_TIMEOUT_MS = 30_000;
 export const MAX_CONCURRENT_UPLOADS = 2;
@@ -104,7 +105,7 @@ export class UploadRequestBudget {
   }
 
   async fileBytes(file: File): Promise<Uint8Array> {
-    if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > MAX_UPLOAD_FILE_BYTES) {
+    if (!isReferenceSize(file.size)) {
       const error = invalid('参考图必须小于或等于 10 MB。');
       this.fail(error);
       throw error;

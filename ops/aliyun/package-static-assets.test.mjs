@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink, lstat } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, realpath, rm, symlink, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const policy = JSON.parse(await readFile(new URL('./release-public-policy.json',
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQcGhIAwACqwFHN6327AAAAABJRU5ErkJggg==', 'base64');
 const digest = value => createHash('sha256').update(value).digest('hex');
 async function fixture(t) {
-  const root = await mkdtemp(path.join(tmpdir(), 'zimage-static-assets-test-'));
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), 'zimage-static-assets-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const project = path.join(root, 'project');
   async function put(name, value = name) {
@@ -239,6 +239,9 @@ test('requires an explicit font source instead of silently using repository font
   const result = spawnSync(process.execPath, [script, '--project', f.project, '--output', f.output], {encoding:'utf8'});
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /font-source/);
+  for (const name of ['NotoSansCJKsc-Bold.otf', 'NotoSansCJKsc-Regular.otf', 'LICENSE.txt', 'README.md']) {
+    assert.ok(result.stderr.includes(name), name);
+  }
   await missing(f.output);
 });
 test('rejects altered original font or license bytes', async t => {

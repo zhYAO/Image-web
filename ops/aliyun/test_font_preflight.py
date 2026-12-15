@@ -23,7 +23,7 @@ class FontPreflight(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.target = self.root / 'candidate'
         self.target.mkdir()
         self.config = self.root / 'font-assets.env'
@@ -41,8 +41,11 @@ class FontPreflight(unittest.TestCase):
 
     def test_missing_config_fails_before_probe_or_switch(self):
         with patch.object(release, 'native_probe', create=True) as probe, patch.object(release, 'switch') as switch:
-            with self.assertRaisesRegex(ValueError, 'font-assets|字体|font'):
+            with self.assertRaisesRegex(ValueError, 'font-assets.env') as error:
                 release.font_preflight(self.target)
+            for key in self.env:
+                self.assertIn(key, str(error.exception))
+            self.assertIn('.runtime-assets.env', str(error.exception))
             probe.assert_not_called()
             switch.assert_not_called()
 

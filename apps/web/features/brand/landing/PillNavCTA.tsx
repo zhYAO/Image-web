@@ -9,7 +9,7 @@ import "./pill-nav-cta.css";
 /**
  * Single-link adaptation of React Bits Pill Nav's circular fill / rolling labels.
  * Copyright (c) 2026 David Haz — MIT + Commons Clause.
- * Pinned source and adaptation details: docs/pill-nav-cta.md.
+ * Pinned source and adaptation details: public/licenses/pill-nav-NOTICE.txt.
  */
 export function PillNavCTA({
   variant = "button",

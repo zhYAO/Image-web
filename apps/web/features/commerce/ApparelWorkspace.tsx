@@ -7,6 +7,8 @@ import { CommerceSelect } from "@/features/commerce/CommerceSelect";
 
 import { publicAssetUrl } from "@/lib/public-assets";
 import {
+  MAX_DIRECT_REFERENCES,
+  isReferenceSize,
   APPAREL_LAYOUT_VERSION,
   apparelBriefSchema,
   type ApparelBrief,
@@ -164,7 +166,7 @@ export function ApparelWorkspace({
       expected = role === "logo" ? "image/png" : "image/jpeg";
     if (
       list.some(
-        (file) => file.type !== expected || file.size > 10 * 1024 * 1024,
+        (file) => file.type !== expected || !isReferenceSize(file.size),
       )
     ) {
       setError(
@@ -172,14 +174,14 @@ export function ApparelWorkspace({
       );
       return;
     }
-    if (materials.filter((ref) => ref.file && roleOf(ref) !== "unused").length + list.length > 4) {
-      setError("生图最多支持 4 张参考图。");
+    if (materials.filter((ref) => ref.file && roleOf(ref) !== "unused").length + list.length > MAX_DIRECT_REFERENCES) {
+      setError(`生图最多支持 ${MAX_DIRECT_REFERENCES} 张参考图。`);
       return;
     }
-    if (group(role).filter((ref) => ref.file).length + list.length > (role === "display" ? 4 : 1)) {
+    if (group(role).filter((ref) => ref.file).length + list.length > (role === "display" ? MAX_DIRECT_REFERENCES : 1)) {
       setError(
         role === "display"
-          ? "展示照片最多 4 张。"
+          ? `展示照片最多 ${MAX_DIRECT_REFERENCES} 张。`
           : "请先移除当前图片再替换。",
       );
       return;

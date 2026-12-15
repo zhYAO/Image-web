@@ -226,7 +226,10 @@ def read_font_environment(file):
             if (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
                 raise ValueError('External font environment changed during preflight')
     except OSError as error:
-        raise ValueError('Missing/unreadable external font environment: prepare /etc/zimage/font-assets.env or retained .runtime-assets.env; see FONTS.md') from error
+        raise ValueError(
+            'Missing or unreadable font environment. Set ZIMAGE_SHARED_FONT_DIR and '
+            'ZIMAGE_STATIC_ASSET_SHA256 in /etc/zimage/font-assets.env or the retained .runtime-assets.env'
+        ) from error
     values = {}
     for line in body.splitlines():
         if not line.strip() or line.lstrip().startswith('#'):

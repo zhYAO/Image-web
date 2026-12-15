@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  REFERENCE_MIME_TYPES,
   DETAIL_MODULES,
   SELLING_LAYOUTS,
   templatesForScene,
@@ -212,7 +213,7 @@ function Uploader({
             aria-label={label}
             type="file"
             multiple
-            accept="image/png,image/jpeg,image/webp"
+            accept={REFERENCE_MIME_TYPES.join(',')}
             onChange={(event) => {
               if (event.target.files) p.addFiles(event.target.files, role);
               event.target.value = "";

@@ -30,14 +30,17 @@ export ZIMAGE_SHARED_FONT_DIR ZIMAGE_STATIC_ASSET_SHA256 ZIMAGE_TEST_ORIGINAL_FO
 pnpm --filter @zimage/web exec vitest run --coverage --maxWorkers=1 --testTimeout=120000
 pnpm --filter @zimage/web test:acceptance-budget
 pnpm exec vitest run supabase/functions/generation-worker supabase/functions/cleanup-worker
-node --test scripts/dev.test.mjs scripts/dev-split.test.mjs scripts/acceptance-credit-budget.test.mjs scripts/release.test.mjs
+npm ci --prefix supabase/tests/edge --ignore-scripts --no-audit --no-fund
+npm test --prefix supabase/tests/edge
+node --test scripts/dev.test.mjs scripts/dev-split.test.mjs scripts/dev-memory/reproduce.test.mjs \
+  scripts/acceptance-credit-budget.test.mjs scripts/release.test.mjs
 npm ci --prefix ops/aliyun/fixtures/legacy-sharp --ignore-scripts --no-audit --no-fund
 node --test apps/web/scripts/ui-dependency-boundary.test.mjs apps/web/scripts/measure-dist.test.mjs \
-  ops/aliyun/package-static-assets.test.mjs ops/aliyun/prepare-candidate-fonts.test.mjs \
-  ops/aliyun/package-release.test.mjs ops/aliyun/native-font-probe.test.mjs \
-  ops/aliyun/frontend/package.test.mjs ops/aliyun/backend/http-admission.test.cjs
-for dir in ops/aliyun ops/aliyun/frontend ops/aliyun/backend; do
-  python3 -B -m unittest discover -s "$dir" -p 'test_*.py'
+  ops/aliyun/*.test.mjs ops/aliyun/frontend/*.test.mjs \
+  ops/aliyun/backend/*.test.cjs ops/aliyun/backend/*.test.mjs
+for dir in ops/aliyun ops/aliyun/frontend ops/aliyun/backend ops/aliyun/paired; do
+  # Managed-path fixtures require the same owner-only write access as the release adapter.
+  (umask 022 && python3 -B -m unittest discover -s "$dir" -p 'test_*.py')
 done
 public_config="$RUNNER_TEMP/zimage-pair/public.json"
 NEXT_PUBLIC_SUPABASE_URL="$(jq -er '.NEXT_PUBLIC_SUPABASE_URL' "$public_config")" \

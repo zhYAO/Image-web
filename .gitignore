@@ -13,8 +13,10 @@ test-results
 .DS_Store
 
 .design-qa/
+.workbuddy-ai/
 .env
-.env.local
+.env.*
+!.env.example
 
 .superdesign/tmp/
 

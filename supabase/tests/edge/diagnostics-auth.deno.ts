@@ -1,12 +1,13 @@
 import diagnostic from '../../functions/provider-diagnostics/index.ts';
 const campaignId = '11111111-1111-4111-8111-111111111111';
-const defaultKey = 'sb_secret_synthetic_default_not_real';
+const syntheticKey = (role: 'default' | 'other') => `sb_secret_synthetic_${role}_not_real`;
+const defaultKey = syntheticKey('default');
 const request = (key?: string, action: unknown = 'run') => new Request('https://native-test.invalid/', { method: 'POST', headers: { 'content-type': 'application/json', ...(key ? { apikey: key } : {}) }, body: JSON.stringify({ campaignId, slot: 'astra', action }) });
 function assert(value: unknown, label: string): asserts value { if (!value) throw Error(label); }
 Deno.test('diagnostic entry real SDK refuses missing, publishable, other secret and bearer-only before all network', async () => {
   const original = globalThis.fetch; let calls = 0; globalThis.fetch = () => { calls++; throw Error('unexpected_network'); };
   try {
-    for (const key of [undefined, 'sb_publishable_synthetic_not_real', 'sb_secret_synthetic_other_not_real']) { const r = await diagnostic.fetch(request(key)); assert(r.status === 401, 'untrusted_auth'); await r.body?.cancel(); }
+    for (const key of [undefined, 'sb_publishable_synthetic_not_real', syntheticKey('other')]) { const r = await diagnostic.fetch(request(key)); assert(r.status === 401, 'untrusted_auth'); await r.body?.cancel(); }
     const bearer = await diagnostic.fetch(new Request('https://native-test.invalid/', { method: 'POST', headers: { authorization: 'Bearer invalid-synthetic' }, body: '{}' })); assert(bearer.status === 401, 'bearer_authorized'); await bearer.body?.cancel();
     assert(calls === 0, 'unauthorized_network');
   } finally { globalThis.fetch = original; }

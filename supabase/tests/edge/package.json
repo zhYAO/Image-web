@@ -1,0 +1,10 @@
+{
+  "name": "@zimage/edge-test-runner",
+  "private": true,
+  "scripts": {
+    "test": "bash run.sh"
+  },
+  "devDependencies": {
+    "deno": "2.8.3"
+  }
+}

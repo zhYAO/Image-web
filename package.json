@@ -22,6 +22,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "test:run": "pnpm -r --if-present test:run",
+    "test:contracts": "node --test scripts/repository-contracts.test.mjs scripts/browser-native-fonts.test.mjs apps/web/scripts/credits-admin.test.mjs",
     "test:dev": "node --test scripts/dev.test.mjs",
     "test:dev-split": "node --test scripts/dev-split.test.mjs",
     "test:credit-budget": "node --test scripts/acceptance-credit-budget.test.mjs",

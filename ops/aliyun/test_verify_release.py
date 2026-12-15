@@ -99,6 +99,9 @@ class PublishedRelease(unittest.TestCase):
     def run_check(self, sha=SHA, timeout=1, env=None, bases=None, public_only=False, recovery=False):
         # Run the actual CLI handler against real local HTTP servers. Replacing
         # only the two destinations avoids any production request in this suite.
+        if env is None:
+            # Keep the fixture on loopback even when the host exports HTTP_PROXY.
+            env = {**os.environ, 'NO_PROXY': '127.0.0.1', 'no_proxy': '127.0.0.1'}
         bootstrap = '''
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location('verify_release', sys.argv[1])
@@ -262,7 +265,8 @@ raise SystemExit(module.main(args, timeout=float(sys.argv[5])))
         with socket.socket() as reserved:
             reserved.bind(('127.0.0.1', 0))
             base = f'http://127.0.0.1:{reserved.getsockname()[1]}'
-            result = self.run_check(bases=[base, self.bases[1]])
+        # A bound but non-listening TCP socket can time out on macOS.
+        result = self.run_check(bases=[base, self.bases[1]])
         self.assertEqual(result.returncode, 1)
         self.assertIn('"category": "connection_refused"', result.stderr)
         self.assertIn('"reasonType": "ConnectionRefusedError"', result.stderr)

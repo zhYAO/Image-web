@@ -1,0 +1,2659 @@
+{
+  "revision": "1c5a2ad1a955a0bf9e9a85a3ba8b9465ab40d96b",
+  "sourceFiles": 84,
+  "bytes": 1195338,
+  "eligible": 76,
+  "eligibleBytes": 1182429,
+  "repoSkills": [],
+  "cursorRules": [],
+  "codexRules": [],
+  "categories": {
+    "D": "已有实现、声明、命令或由当前代码取代的旧描述",
+    "E": "能落到可执行约束的行为或流程",
+    "J": "人工取舍、授权或仍须按现场证据作出的判断"
+  },
+  "units": 13508,
+  "totals": {
+    "D": 4424,
+    "J": 7145,
+    "E": 1939
+  },
+  "byAssignment": {
+    "reviewed": 1565,
+    "observed": 3726,
+    "owner": 2717,
+    "dated": 1084,
+    "constraint": 1147,
+    "example": 637,
+    "preservation": 58,
+    "authority": 284,
+    "lineReview": 458,
+    "superseded": 147,
+    "outside": 58,
+    "topics": 4,
+    "limits": 115,
+    "scope": 112,
+    "choice": 84,
+    "estimates": 55,
+    "datedLine": 898,
+    "subjective": 1,
+    "acceptance": 36,
+    "legacyIndex": 321,
+    "pointer": 1
+  },
+  "segmentUnit": "UTF-8 [start,end), original Git blob",
+  "tag": "category.topic, ! = historical index or superseded description",
+  "anchors": {
+    "repo": {
+      "topic": "项目结构、包命令与工作区",
+      "owner": [
+        "package.json",
+        "pnpm-workspace.yaml"
+      ],
+      "checks": [
+        "scripts/repository-contracts.test.mjs"
+      ]
+    },
+    "types": {
+      "topic": "静态类型、严格模式及显式 any",
+      "owner": [
+        "tsconfig.base.json",
+        "eslint.config.mjs"
+      ],
+      "checks": [
+        "eslint.config.mjs",
+        "scripts/repository-contracts.test.mjs",
+        ".github/workflows/pr-build.yml"
+      ]
+    },
+    "tool": {
+      "topic": "运行时和包管理器版本",
+      "owner": [
+        ".node-version",
+        "package.json",
+        ".github/actions/build-production-pair/action.yml"
+      ],
+      "checks": [
+        "scripts/repository-contracts.test.mjs",
+        "scripts/dev.test.mjs"
+      ]
+    },
+    "dev": {
+      "topic": "本地启动、双探针、代理",
+      "owner": [
+        "scripts/dev.mjs",
+        "scripts/dev-split.mjs",
+        "apps/frontend/build/dev-runtime.mjs"
+      ],
+      "checks": [
+        "scripts/dev.test.mjs",
+        "scripts/dev-split.test.mjs",
+        "apps/frontend/tests/dev-server.test.ts"
+      ]
+    },
+    "ci": {
+      "topic": "回归、覆盖率与合并前检查",
+      "owner": [
+        ".github/workflows/pr-build.yml",
+        "ops/aliyun/pr-checks.sh"
+      ],
+      "checks": [
+        "ops/aliyun/test_linux_handoff.py",
+        "scripts/repository-contracts.test.mjs",
+        ".github/workflows/pr-build.yml",
+        "apps/web/vitest.config.ts",
+        "apps/frontend/vitest.config.ts",
+        "packages/domain/vitest.config.ts"
+      ]
+    },
+    "next": {
+      "topic": "框架配置、运行版本与构建目录",
+      "owner": [
+        "apps/web/next.config.ts",
+        "apps/web/package.json"
+      ],
+      "checks": [
+        "apps/web/tests/next-config.test.ts",
+        "ops/aliyun/backend/test_next_runtime_version.py",
+        "ops/aliyun/backend/test_framework_contract.py",
+        "ops/aliyun/backend/next-admission-version.test.cjs",
+        "ops/aliyun/backend/app-lifecycle-version.test.cjs"
+      ]
+    },
+    "ram": {
+      "topic": "开发进程内存诊断",
+      "owner": [
+        "scripts/dev-memory/probe.cjs",
+        "scripts/dev-memory/reproduce.mjs"
+      ],
+      "checks": [
+        "scripts/dev-memory/reproduce.test.mjs"
+      ]
+    },
+    "budget": {
+      "topic": "真实验收调用预算",
+      "owner": [
+        "scripts/acceptance-credit-budget.mjs",
+        "apps/web/scripts/real-acceptance-budget.mjs"
+      ],
+      "checks": [
+        "scripts/acceptance-credit-budget.test.mjs",
+        "apps/web/scripts/real-acceptance-budget.test.mjs"
+      ]
+    },
+    "route": {
+      "topic": "品牌首页、工作区、重定向与入口状态",
+      "owner": [
+        "apps/frontend/src/route-policy.ts",
+        "apps/web/features/workspace/workspace-route.ts",
+        "ops/aliyun/split.nginx.conf"
+      ],
+      "checks": [
+        "apps/frontend/tests/route-policy.test.ts",
+        "apps/web/tests/route-policy.test.ts",
+        "ops/aliyun/test_split_ingress.py"
+      ]
+    },
+    "client": {
+      "topic": "浏览器依赖、同源网关与服务端边界",
+      "owner": [
+        "apps/frontend/build/client-boundary.ts",
+        "eslint.config.mjs",
+        "packages/domain/src/gateway.ts"
+      ],
+      "checks": [
+        "scripts/repository-contracts.test.mjs",
+        "apps/web/tests/supabase-boundary.test.ts",
+        "apps/frontend/tests/business-runtime.test.tsx",
+        "apps/web/scripts/ui-dependency-boundary.test.mjs"
+      ]
+    },
+    "static": {
+      "topic": "静态站构建、预渲染与发布身份",
+      "owner": [
+        "apps/frontend/vite.config.ts",
+        "apps/frontend/scripts/build-source-identity.mjs"
+      ],
+      "checks": [
+        "apps/frontend/tests/candidate-build.test.ts",
+        "apps/frontend/tests/build-source-identity.test.ts",
+        "apps/frontend/tests/prerender-document.test.ts",
+        "apps/frontend/tests/public-pages.test.tsx"
+      ]
+    },
+    "runtime": {
+      "topic": "运行时配置及前后端兼容",
+      "owner": [
+        "packages/domain/src/runtime-contracts.ts",
+        "apps/frontend/src/platform/public-config.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/runtime-contracts.test.ts",
+        "apps/web/tests/api-compatibility.test.ts",
+        "apps/web/tests/runtime-public-config.test.ts",
+        "apps/frontend/tests/runtime.test.ts"
+      ]
+    },
+    "public": {
+      "topic": "公开示例图、清单、版本和资源字节",
+      "owner": [
+        "ops/aliyun/public-images.json",
+        "apps/web/features/commerce/public-image-paths.json",
+        "apps/frontend/build/public-asset-allowlist.json"
+      ],
+      "checks": [
+        "scripts/repository-contracts.test.mjs",
+        "apps/frontend/tests/formal-images.test.ts",
+        "apps/frontend/tests/external-images.test.tsx",
+        "apps/web/tests/public-assets.test.ts",
+        "ops/aliyun/frontend/test_public_images.py"
+      ]
+    },
+    "ui": {
+      "topic": "主题、材质、布局与控制组件",
+      "owner": [
+        "apps/web/app/globals.css"
+      ],
+      "checks": [
+        "apps/web/tests/theme-material.test.ts",
+        "scripts/browser-native-fonts.test.mjs",
+        "apps/web/tests/theme-provider.test.tsx",
+        "apps/web/tests/native-controls.test.tsx",
+        "apps/web/tests/nav-glass-filter.test.tsx"
+      ]
+    },
+    "home": {
+      "topic": "首页、交互与动效",
+      "owner": [
+        "apps/web/features/brand/landing/PillNavCTA.tsx"
+      ],
+      "checks": [
+        "apps/web/tests/brand-interactions.test.tsx",
+        "apps/web/tests/home-commerce-carousel.test.tsx",
+        "apps/web/tests/home-first-message.test.tsx"
+      ]
+    },
+    "draft": {
+      "topic": "草稿、账号与会话隔离",
+      "owner": [
+        "apps/web/store/workspace-store.ts",
+        "apps/web/store/composer-storage.ts"
+      ],
+      "checks": [
+        "apps/web/tests/session-drafts.test.ts",
+        "apps/web/tests/unified-workspace-sessions.test.tsx",
+        "apps/frontend/tests/stale-owner.test.tsx"
+      ]
+    },
+    "workspace": {
+      "topic": "输入方式、时间线和生成来源",
+      "owner": [
+        "apps/web/features/workspace/UnifiedWorkspace.tsx",
+        "apps/web/features/workspace/UnifiedComposer.tsx"
+      ],
+      "checks": [
+        "apps/web/tests/unified-workspace-creation-modes.test.tsx",
+        "apps/web/tests/unified-workspace-images.test.tsx",
+        "apps/web/tests/timeline-store.test.ts",
+        "apps/web/tests/use-smart-auto-scroll.test.tsx"
+      ]
+    },
+    "skill": {
+      "topic": "应用内置技能与选择状态",
+      "owner": [
+        "packages/domain/src/official-skills.ts",
+        "packages/domain/src/skill-contracts.ts"
+      ],
+      "checks": [
+        "apps/web/tests/unified-workspace-skills.test.tsx",
+        "packages/domain/tests/domain.test.ts"
+      ]
+    },
+    "markdown": {
+      "topic": "助手受控标签、流式分段和安全呈现",
+      "owner": [
+        "apps/web/features/workspace/assistant-message-segments.ts"
+      ],
+      "checks": [
+        "apps/web/tests/assistant-message-segments.test.ts",
+        "apps/web/tests/safe-markdown.test.tsx",
+        "apps/web/tests/markdown-production-profile.test.tsx"
+      ]
+    },
+    "ref": {
+      "topic": "参考图数量、格式、字节与请求类型",
+      "owner": [
+        "packages/domain/src/reference-image.ts",
+        "packages/domain/src/api-contracts.ts",
+        "apps/web/server/assets/reference-upload-service.ts",
+        "apps/web/server/assets/reference-promotion-service.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/reference-image.test.ts",
+        "apps/web/tests/reference-upload-file.test.ts",
+        "apps/web/tests/reference-upload-service.test.ts",
+        "apps/web/tests/upload-request-budget.test.ts",
+        "apps/web/tests/reference-promotion-service.test.ts",
+        "supabase/tests/database/commerce_reference_admission.test.sql",
+        "supabase/tests/database/commerce_reference_promotion.test.sql"
+      ]
+    },
+    "preview": {
+      "topic": "附件生命周期、预览与网关载荷",
+      "owner": [
+        "apps/web/store/composer-attachments.ts",
+        "packages/domain/src/types.ts"
+      ],
+      "checks": [
+        "apps/web/tests/unified-workspace-references.test.tsx",
+        "apps/web/tests/composer-attachments-races.test.ts",
+        "apps/web/tests/workspace-image-preview.test.tsx",
+        "packages/domain/tests/reference-image.test.ts"
+      ]
+    },
+    "asset": {
+      "topic": "私有资产、签名、所有权、下载与清理",
+      "owner": [
+        "apps/web/server/session-access.ts",
+        "supabase/functions/cleanup-worker/index.ts"
+      ],
+      "checks": [
+        "apps/web/tests/assets-access.test.tsx",
+        "apps/web/tests/session-assets.test.tsx",
+        "apps/frontend/tests/private-download.test.ts",
+        "supabase/tests/database/application_access.test.sql",
+        "supabase/tests/database/phase1_cleanup.test.sql",
+        "supabase/functions/cleanup-worker/reliability.test.ts"
+      ]
+    },
+    "auth": {
+      "topic": "身份、认证、验证与回跳",
+      "owner": [
+        "packages/domain/src/auth-contracts.ts",
+        "apps/web/server/auth/auth-service.ts",
+        "apps/web/server/auth/password-policy.ts"
+      ],
+      "checks": [
+        "apps/web/tests/auth-session-route.test.ts",
+        "apps/web/tests/auth-password-policy.test.ts",
+        "apps/web/tests/auth-service.test.ts",
+        "apps/web/tests/verified-user.test.ts",
+        "apps/web/tests/auth-redirect.test.ts",
+        "apps/web/tests/auth-captcha.test.tsx",
+        "apps/web/tests/auth-api-separation-sdk.test.ts",
+        "apps/web/tests/auth-http.test.ts",
+        "supabase/tests/database/phase2_auth.test.sql"
+      ]
+    },
+    "account": {
+      "topic": "账户操作与会话归属",
+      "owner": [
+        "apps/web/server/auth/account-service.ts",
+        "apps/web/server/sessions/session-service.ts"
+      ],
+      "checks": [
+        "apps/web/tests/account-service.test.ts",
+        "apps/web/tests/session-service.test.ts",
+        "apps/web/tests/business-session-read-guards.test.ts",
+        "apps/frontend/tests/owner-http-scope.test.ts"
+      ]
+    },
+    "api": {
+      "topic": "Zod、API、OpenAPI 与网关",
+      "owner": [
+        "packages/domain/src/api-contracts.ts",
+        "packages/domain/src/gateway.ts",
+        "apps/web/server/openapi.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/api-contracts.test.ts",
+        "apps/web/tests/openapi.test.ts",
+        "apps/web/tests/api-compatibility.test.ts",
+        "apps/web/tests/http-workspace-gateway.test.ts",
+        "apps/web/tests/gateway-reliability.test.ts"
+      ]
+    },
+    "origin": {
+      "topic": "写入来源、统一错误、访问前置检查",
+      "owner": [
+        "apps/web/server/route-context.ts"
+      ],
+      "checks": [
+        "apps/web/tests/api-origin.test.ts",
+        "apps/web/tests/route-context.test.ts",
+        "apps/web/tests/verified-user.test.ts",
+        "apps/web/tests/business-session-read-guards.test.ts"
+      ]
+    },
+    "sql": {
+      "topic": "迁移、数据库类型、权限与 RLS",
+      "owner": [
+        "apps/web/lib/supabase/database.generated.ts",
+        "ops/aliyun/pr-checks.sh"
+      ],
+      "checks": [
+        "scripts/repository-contracts.test.mjs",
+        "supabase/tests/database/application_access.test.sql",
+        "supabase/tests/database/phase1_foundation.test.sql",
+        "supabase/tests/database/phase1_public_write_hardening.test.sql",
+        "supabase/tests/database/phase1_advisor_hardening.test.sql",
+        "supabase/tests/database/phase2_legacy_upgrade.test.sql"
+      ]
+    },
+    "chat": {
+      "topic": "消息、流式事件、上下文与恢复",
+      "owner": [
+        "apps/web/server/chat/chat-service.ts",
+        "apps/web/server/chat/chat-graph.ts"
+      ],
+      "checks": [
+        "apps/web/tests/chat-service.test.ts",
+        "apps/web/tests/chat-recovery.test.ts",
+        "apps/web/tests/chat-route.test.ts",
+        "supabase/tests/database/phase1_chat.test.sql"
+      ]
+    },
+    "image": {
+      "topic": "生图参数、异步状态及持久队列",
+      "owner": [
+        "packages/domain/src/logic.ts",
+        "apps/web/server/image/supabase-generation-store.ts"
+      ],
+      "checks": [
+        "apps/web/tests/image-service.test.ts",
+        "packages/domain/tests/image-composition.test.ts",
+        "supabase/tests/database/phase1_generation_queue.test.sql",
+        "supabase/tests/database/durable_generation_rejections.test.sql"
+      ]
+    },
+    "unknown": {
+      "topic": "未知结果、重试、幂等与结算",
+      "owner": [
+        "supabase/functions/generation-worker/index.ts",
+        "packages/domain/src/credits.ts"
+      ],
+      "checks": [
+        "supabase/functions/generation-worker/reliability.test.ts",
+        "supabase/tests/database/phase2_generation_reliability.test.sql",
+        "supabase/tests/database/unknown_generation_health_once.test.sql",
+        "supabase/tests/database/unknown_generation_health_transitions.test.sql",
+        "supabase/tests/database/credits.test.sql"
+      ]
+    },
+    "worker": {
+      "topic": "消费者、回收与调度",
+      "owner": [
+        "supabase/functions/generation-worker/index.ts",
+        "supabase/functions/cleanup-worker/index.ts"
+      ],
+      "checks": [
+        "supabase/functions/generation-worker/consumer.test.ts",
+        "supabase/functions/generation-worker/reliability.test.ts",
+        "supabase/tests/database/free_worker_recovery.test.sql",
+        "supabase/tests/database/phase1_scheduling.test.sql"
+      ]
+    },
+    "credits": {
+      "topic": "钱包、预授权、积分与补偿",
+      "owner": [
+        "packages/domain/src/credits.ts",
+        "apps/web/server/credits/credit-service.ts",
+        "supabase/migrations/20261006133912_seedream_5_models.sql"
+      ],
+      "checks": [
+        "packages/domain/tests/credits.test.ts",
+        "apps/web/tests/credits.test.ts",
+        "supabase/tests/database/credits.test.sql",
+        "supabase/tests/database/doubao_edge_relay.test.sql",
+        "apps/web/tests/credit-readonly-admission.test.ts"
+      ]
+    },
+    "meter": {
+      "topic": "Token 计量、费率与对账",
+      "owner": [
+        "packages/domain/src/chat-token-pricing.ts",
+        "packages/domain/src/commerce-package-metering.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/chat-token-metering.test.ts",
+        "packages/domain/tests/chat-token-pricing.test.ts",
+        "packages/domain/tests/ark-chat-token-profile.test.ts",
+        "packages/domain/tests/commerce-package-metering.test.ts",
+        "supabase/tests/database/chat_metering.test.sql",
+        "supabase/tests/database/chat_usage.test.sql",
+        "supabase/functions/generation-worker/openai-chat-metering.test.ts"
+      ]
+    },
+    "model": {
+      "topic": "模型注册、能力与费用准入",
+      "owner": [
+        "packages/domain/src/model-registry.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/model-registry.test.ts",
+        "apps/web/tests/model-selection.test.tsx",
+        "apps/web/tests/openai-models.test.ts",
+        "supabase/tests/database/openai_prices.test.sql",
+        "supabase/tests/database/phase1_preview_guards.test.sql",
+        "supabase/tests/database/unknown_generation_health_transitions.test.sql"
+      ]
+    },
+    "relay": {
+      "topic": "供应商中继、认证和返回契约",
+      "owner": [
+        "apps/web/server/chat/chat-providers.ts",
+        "supabase/functions/generation-worker/index.ts"
+      ],
+      "checks": [
+        "supabase/functions/generation-worker/openai-chat-relay.test.ts",
+        "supabase/functions/generation-worker/doubao-text-relay.test.ts",
+        "apps/web/tests/doubao-edge-transport.test.ts",
+        "apps/web/tests/openai-edge-transport.test.ts",
+        "supabase/tests/database/openai_chat_relay.test.sql",
+        "supabase/tests/database/doubao_edge_relay.test.sql",
+        "supabase/tests/edge/relay-auth.deno.ts",
+        "supabase/tests/edge/run.sh"
+      ]
+    },
+    "diag": {
+      "topic": "有限诊断与状态检查",
+      "owner": [
+        "supabase/functions/generation-worker/index.ts"
+      ],
+      "checks": [
+        "supabase/tests/edge/diagnostics-auth.deno.ts",
+        "supabase/tests/edge/run.sh",
+        "supabase/functions/generation-worker/provider-diagnostics.test.ts",
+        "supabase/tests/database/provider_diagnostics.test.sql",
+        "supabase/functions/generation-worker/preparation-diagnostics.test.ts"
+      ]
+    },
+    "seed": {
+      "topic": "Seedream Plan 和升级链路",
+      "owner": [
+        "packages/domain/src/model-registry.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/seedream-plan-admission.test.ts",
+        "apps/web/tests/seedream-plan-billed-recovery.test.ts",
+        "supabase/tests/database/seedream_plan_admission.test.sql",
+        "supabase/functions/generation-worker/seedream-plan.test.ts"
+      ]
+    },
+    "log": {
+      "topic": "错误记录、可观察性与脱敏",
+      "owner": [
+        "apps/web/server/observability.ts"
+      ],
+      "checks": [
+        "apps/web/tests/observability.test.ts",
+        "supabase/functions/generation-worker/sentry.test.ts",
+        "apps/web/tests/route-context.test.ts"
+      ]
+    },
+    "shop": {
+      "topic": "电商场景、订单与流程",
+      "owner": [
+        "packages/domain/src/commerce.ts",
+        "packages/domain/src/commerce-workflows.ts",
+        "apps/web/server/commerce/commerce-service.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/commerce.test.ts",
+        "apps/web/tests/commerce-service.test.ts",
+        "apps/web/tests/commerce-flow-regressions.test.tsx",
+        "supabase/tests/database/commerce_tasks.test.sql",
+        "supabase/tests/database/commerce_concurrency.test.sql",
+        "supabase/tests/database/commerce_single_task_limits.test.sql",
+        "supabase/tests/database/commerce_reference_admission.test.sql"
+      ]
+    },
+    "order": {
+      "topic": "整套生成与结算",
+      "owner": [
+        "packages/domain/src/commerce-package-contracts.ts",
+        "packages/domain/src/commerce-package-pricing.ts",
+        "apps/web/server/commerce-package/package-service.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/commerce-package-order.test.ts",
+        "packages/domain/tests/commerce-package-pricing.test.ts",
+        "packages/domain/tests/commerce-package-metering.test.ts",
+        "apps/web/tests/commerce-package-service.test.ts",
+        "supabase/tests/database/commerce_packages.test.sql"
+      ]
+    },
+    "export": {
+      "topic": "导出、拼版和下载预算",
+      "owner": [
+        "apps/web/server/commerce/commerce-export.ts",
+        "apps/web/server/commerce/commerce-safe-export.ts"
+      ],
+      "checks": [
+        "apps/web/tests/commerce-export.test.ts",
+        "apps/web/tests/commerce-safe-export.test.ts",
+        "apps/web/tests/commerce-safe-export-budget.test.ts"
+      ]
+    },
+    "apparel": {
+      "topic": "服装与海报排版",
+      "owner": [
+        "packages/domain/src/apparel.ts"
+      ],
+      "checks": [
+        "packages/domain/tests/apparel.test.ts",
+        "apps/web/tests/apparel-service.test.ts",
+        "supabase/tests/database/apparel_catalog.test.sql",
+        "supabase/tests/database/commerce_xhs_poster.test.sql"
+      ]
+    },
+    "retire": {
+      "topic": "旧入口退役与历史访问",
+      "owner": [
+        "packages/domain/src/commerce-batch.ts"
+      ],
+      "checks": [
+        "apps/web/tests/batch-retirement.test.tsx",
+        "apps/web/tests/legacy-creative-batch-history.test.tsx",
+        "apps/web/tests/retired-text.test.ts",
+        "apps/web/tests/openai-models.test.ts",
+        "apps/web/scripts/verify-built-retired-route.mjs"
+      ]
+    },
+    "font": {
+      "topic": "字体许可、摘要、下载与打包",
+      "owner": [
+        "ops/aliyun/prepare-candidate-fonts.mjs",
+        "ops/aliyun/package-static-assets.mjs",
+        "ops/aliyun/release.py"
+      ],
+      "checks": [
+        "ops/aliyun/prepare-candidate-fonts.test.mjs",
+        "ops/aliyun/package-static-assets.test.mjs",
+        "ops/aliyun/native-font-probe.test.mjs",
+        "ops/aliyun/test_font_preflight.py"
+      ]
+    },
+    "pack": {
+      "topic": "前端包、校验与激活",
+      "owner": [
+        "ops/aliyun/frontend/pack.py",
+        "ops/aliyun/frontend/release.py"
+      ],
+      "checks": [
+        "ops/aliyun/frontend/test_pack_cli.py",
+        "ops/aliyun/frontend/test_frontend_release.py",
+        "ops/aliyun/frontend/package.test.mjs",
+        "ops/aliyun/frontend/test_file_identity.py"
+      ]
+    },
+    "source": {
+      "topic": "源身份、跨平台转交与运行层复用",
+      "owner": [
+        "ops/aliyun/linux-handoff.py",
+        "ops/aliyun/business-transfer.py",
+        "ops/aliyun/runtime-reuse.py"
+      ],
+      "checks": [
+        "ops/aliyun/test_linux_handoff.py",
+        "ops/aliyun/test_business_transfer.py",
+        "ops/aliyun/test_runtime_reuse.py"
+      ]
+    },
+    "layers": {
+      "topic": "三层包、归档和大小",
+      "owner": [
+        "ops/aliyun/release-layers.py",
+        "ops/aliyun/release-three-layer.py"
+      ],
+      "checks": [
+        "ops/aliyun/test_release_layers.py",
+        "ops/aliyun/test_release_three_layer.py",
+        "ops/aliyun/test_three_layer_release.py",
+        "ops/aliyun/package-release.test.mjs"
+      ]
+    },
+    "nginx": {
+      "topic": "Nginx 入口、维护与协议兼容",
+      "owner": [
+        "ops/aliyun/split.nginx.conf"
+      ],
+      "checks": [
+        "ops/aliyun/test_split_ingress.py",
+        "ops/aliyun/test_ingress_maintenance.py",
+        "ops/aliyun/test_next_image_contract.py"
+      ]
+    },
+    "tls": {
+      "topic": "部署健康、TLS 与外部核验",
+      "owner": [
+        "ops/aliyun/verify-release.py",
+        "ops/aliyun/deployment-health.sh"
+      ],
+      "checks": [
+        "ops/aliyun/test_release_tls.py",
+        "ops/aliyun/test_deployment_health.py",
+        "ops/aliyun/test_verify_release.py",
+        "ops/aliyun/test_authenticated_health.py"
+      ]
+    },
+    "life": {
+      "topic": "生命周期、排空与请求接纳",
+      "owner": [
+        "apps/web/server/lifecycle/request-lifecycle.ts"
+      ],
+      "checks": [
+        "apps/web/tests/backend-lifecycle.test.ts",
+        "apps/web/tests/backend-lifecycle-http.test.ts",
+        "ops/aliyun/test_lifecycle_smoke.py",
+        "ops/aliyun/backend/http-admission.test.cjs"
+      ]
+    },
+    "window": {
+      "topic": "首窗、旧页与前端引导",
+      "owner": [
+        "ops/aliyun/backend/first_window.py",
+        "ops/aliyun/backend/frontend_bootstrap.py"
+      ],
+      "checks": [
+        "ops/aliyun/backend/test_first_window.py",
+        "ops/aliyun/backend/test_first_window_control.py",
+        "ops/aliyun/backend/test_frontend_bootstrap.py"
+      ]
+    },
+    "tx": {
+      "topic": "后端事务、版本切换与回退",
+      "owner": [
+        "ops/aliyun/backend/transaction.py",
+        "ops/aliyun/backend/release.py"
+      ],
+      "checks": [
+        "ops/aliyun/backend/test_transaction.py",
+        "ops/aliyun/backend/test_control.py",
+        "ops/aliyun/backend/test_verify.py"
+      ]
+    },
+    "observe": {
+      "topic": "观察、只读验证与回执",
+      "owner": [
+        "ops/aliyun/backend/observer.py",
+        "ops/aliyun/backend/receipt.py"
+      ],
+      "checks": [
+        "ops/aliyun/backend/test_observer.py",
+        "ops/aliyun/backend/test_receipt.py",
+        "ops/aliyun/backend/test_verify_session.py",
+        "ops/aliyun/backend/browser-readonly-verifier.test.mjs"
+      ]
+    },
+    "pair": {
+      "topic": "双版本协调、策略与候选检测",
+      "owner": [
+        "ops/aliyun/paired/core.py",
+        "ops/aliyun/paired/cli.py"
+      ],
+      "checks": [
+        "ops/aliyun/paired/test_core.py",
+        "ops/aliyun/paired/test_cli.py",
+        "ops/aliyun/paired/test_stage.py",
+        "ops/aliyun/paired/test_system.py"
+      ]
+    },
+    "release": {
+      "topic": "发布、签名、投递与终态",
+      "owner": [
+        ".github/workflows/production.yml",
+        "ops/aliyun/production/receive.py",
+        "ops/aliyun/production/send.py"
+      ],
+      "checks": [
+        "ops/aliyun/production/test_production.py",
+        "ops/aliyun/production/test_receiver_entry.py",
+        "ops/aliyun/production/test_turnstile_preflight.py",
+        "scripts/release.test.mjs"
+      ]
+    },
+    "kit": {
+      "topic": "接收器清单、摘要与安装核对",
+      "owner": [
+        "ops/aliyun/production/kit.py",
+        "ops/aliyun/production/kit_impact.py",
+        "ops/aliyun/production/check.py"
+      ],
+      "checks": [
+        "ops/aliyun/production/test_kit.py",
+        "ops/aliyun/production/test_receiver_entry.py",
+        ".github/workflows/pr-build.yml"
+      ]
+    },
+    "space": {
+      "topic": "磁盘准入与版本保留",
+      "owner": [
+        "ops/aliyun/production/space.py",
+        "ops/aliyun/production/retention.py"
+      ],
+      "checks": [
+        "ops/aliyun/production/test_space.py",
+        "ops/aliyun/production/test_retention.py"
+      ]
+    },
+    "consent": {
+      "topic": "本次授权、支出和生产边界",
+      "owner": [],
+      "checks": []
+    },
+    "work": {
+      "topic": "用户工作与证据的保留范围",
+      "owner": [],
+      "checks": []
+    },
+    "judgment": {
+      "topic": "产品、交付顺序或工程取舍",
+      "owner": [],
+      "checks": []
+    },
+    "style": {
+      "topic": "主观视觉和体验",
+      "owner": [],
+      "checks": []
+    },
+    "evidence": {
+      "topic": "真实环境状态、时效与历史证据的人工核对",
+      "owner": [],
+      "checks": []
+    },
+    "scope": {
+      "topic": "工作范围、阅读和交接方式",
+      "owner": [],
+      "checks": []
+    },
+    "external": {
+      "topic": "外部条件、定价或现场观测",
+      "owner": [],
+      "checks": []
+    }
+  },
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "size": 6598,
+      "blob": "c83c1c80f8c4a643ae6006866f191b5adbf3fa81",
+      "sha256": "14a8b8c3ccd03e174445cc95b57d239c7aaccaf5da1d33613caea27f127fc560",
+      "protected": false,
+      "counts": {
+        "D": 27,
+        "J": 15,
+        "E": 19
+      },
+      "resident": [
+        "484b57b200d182f9",
+        "596c1bb88c3a276b",
+        "64de9c029d3db2a5",
+        "6d3864e935cd0f7a",
+        "76340b9dec997fc6",
+        "7a36aae3c7189013",
+        "8473d2ee64d7b6c8",
+        "933f497ddb004e29",
+        "a86d332d593bb65c",
+        "a86ee999885f263b",
+        "ada363f8944de5a0",
+        "afbf957e89840bea",
+        "bfe62969ad079a24",
+        "c0e43dc32030104d",
+        "d38665500bed44f8",
+        "ed58afcb184409c7",
+        "ee8f8f94f76d4acf",
+        "f4126678b2bc57f3"
+      ],
+      "opened": [],
+      "listed": [
+        "a86d332d593bb65c",
+        "ed58afcb184409c7",
+        "ee8f8f94f76d4acf"
+      ],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "minimal"
+    },
+    {
+      "path": "DESIGN.md",
+      "size": 11442,
+      "blob": "8b520048df3a162aaad7067e7ebdad36a36acd57",
+      "sha256": "a4c9c0f4108ef38b726b9792816587a95ee870c86c5164d73b0439287ed9c3f2",
+      "protected": false,
+      "counts": {
+        "J": 42,
+        "D": 65,
+        "E": 34
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "README.md",
+      "size": 4944,
+      "blob": "218277a2453579dba46698ad8365e1ba939566db",
+      "sha256": "0d10db8e3090195fe6230dd1ac26e5d43811cd85bcfe3ab9c27495bbe8310692",
+      "protected": false,
+      "counts": {
+        "D": 42,
+        "J": 13,
+        "E": 10
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "apps/frontend/BACKEND-GAPS.md",
+      "size": 2815,
+      "blob": "2641e14a8c74b0b001b274e0b06049bcb9c1ca17",
+      "sha256": "bc328b0546551cbe4804ce77f5293556dcec1a414b8f11255d138a899f2ca5d4",
+      "protected": false,
+      "counts": {
+        "J": 7,
+        "D": 9,
+        "E": 11
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "apps/frontend/EXTERNAL-IMAGE-PREVIEW.md",
+      "size": 2260,
+      "blob": "7df88fae084ac66b9a25253683c29e4262826e54",
+      "sha256": "9eae1a42e74a60daa8e8bf49339e1489bfc9ac76ca6ea716675f84aea9aaae43",
+      "protected": false,
+      "counts": {
+        "D": 13,
+        "J": 3,
+        "E": 10
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "apps/frontend/HANDOFF.md",
+      "size": 11424,
+      "blob": "e092ac5cb2e7ede945143fe169f77d6f1bc97229",
+      "sha256": "35226ce4be5c5188d95b878b0e94340ca37c439496f6ea58f53b96c0937b96fa",
+      "protected": false,
+      "counts": {
+        "J": 66,
+        "D": 38,
+        "E": 24
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "apps/frontend/README.md",
+      "size": 2732,
+      "blob": "f1b93a88674ef1a3501e2fc3f860b8dcc3183fcc",
+      "sha256": "6551b017dd6d70cc8549ce1fd44678136bec6446962b2b48fe251b692eeec95c",
+      "protected": false,
+      "counts": {
+        "D": 18,
+        "E": 10,
+        "J": 3
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "apps/web/AGENTS.md",
+      "size": 5923,
+      "blob": "64176b2e246d383462ee6a441ab8e3676ef51435",
+      "sha256": "dac96e19fb625a3768b85d13847d3ed734b25d2117cb3ad41e8cf143d5efd60d",
+      "protected": false,
+      "counts": {
+        "D": 24,
+        "J": 19,
+        "E": 21
+      },
+      "resident": [],
+      "opened": [
+        "484b57b200d182f9",
+        "76340b9dec997fc6",
+        "afbf957e89840bea",
+        "c0e43dc32030104d",
+        "d38665500bed44f8",
+        "f4126678b2bc57f3"
+      ],
+      "listed": [
+        "a86d332d593bb65c",
+        "ed58afcb184409c7",
+        "ee8f8f94f76d4acf"
+      ],
+      "hits": [],
+      "visibleDocLines": [
+        "484b57b200d182f9",
+        "76340b9dec997fc6",
+        "afbf957e89840bea",
+        "c0e43dc32030104d",
+        "d38665500bed44f8",
+        "f4126678b2bc57f3"
+      ],
+      "action": "removed"
+    },
+    {
+      "path": "apps/web/CLAUDE.md",
+      "size": 11,
+      "blob": "43c994c2d3617f947bcb5adf1933e21dabe46bb5",
+      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+      "protected": false,
+      "counts": {
+        "D": 1
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "apps/web/public/licenses/gooey-nav-LICENSE.md",
+      "size": 2060,
+      "blob": "4069ce9d0ef1a712c93d6ce48ade5d5667e0f5ee",
+      "sha256": "4bdd1fa59a6b7d5954bc3b213dbc34e455c635a94bbcecf9293553797d0fad02",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "apps/web/public/licenses/gooey-nav-NOTICE.txt",
+      "size": 446,
+      "blob": "d30f50c85e99613cf46de072f56f27cad572e4e3",
+      "sha256": "7d28f01b79f09081d774b97266fc4f15bfb445e6e632745f94b00dcf3c716155",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "apps/web/public/licenses/pill-nav-LICENSE.md",
+      "size": 2060,
+      "blob": "4069ce9d0ef1a712c93d6ce48ade5d5667e0f5ee",
+      "sha256": "4bdd1fa59a6b7d5954bc3b213dbc34e455c635a94bbcecf9293553797d0fad02",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "apps/web/public/licenses/pill-nav-NOTICE.txt",
+      "size": 741,
+      "blob": "35a17723be3e59246a0135efe8c4dcb2bf8a443d",
+      "sha256": "861103f805ba9136ffdc055b3091f8a752c3a83eefbf55584c1344bcea5c5158",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "apps/web/public/licenses/react-bits-LICENSE.md",
+      "size": 1303,
+      "blob": "6425315416e94469f28d0223a09f7285b2f785ab",
+      "sha256": "f4c33af6739191537738662d223b68d77bc226f4b57ea883e16481d8cc5c73c9",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "apps/web/public/licenses/react-bits-NOTICE.txt",
+      "size": 1457,
+      "blob": "151edc9847d567425b322f2b2c4c73fec2a89bbf",
+      "sha256": "dd2031d7e326c31a6d9f9aa6e507faf6653ec1c2bc26e8521e50bb2e41e073bf",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "doc/architecture.md",
+      "size": 42693,
+      "blob": "8793b061cf601c4f792fff4f283de760e368fdad",
+      "sha256": "4ca634f16a7bfc77544dcadd06c9697d699d348cd6e71c8260eb687b2f353a8d",
+      "protected": false,
+      "counts": {
+        "J": 75,
+        "D": 401,
+        "E": 88
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/commerce-package-openai-handoff.md",
+      "size": 10926,
+      "blob": "c164c44cf87d15996bd663ea2140ab4feb65443d",
+      "sha256": "957c961c66cfe4964d8e8581cb1465ca4bf9a13b1960ac6e6270e546eacbf0da",
+      "protected": false,
+      "counts": {
+        "J": 29,
+        "D": 79,
+        "E": 16
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/commerce-package-operations.md",
+      "size": 6291,
+      "blob": "8209bc9cd77692ab6ff740cb0ebde74f1cdd2145",
+      "sha256": "b1c6d64d819fd33d85fe83b97b45ca80f89ede8217d4fa72b9e28281b0d05e41",
+      "protected": false,
+      "counts": {
+        "J": 20,
+        "D": 42,
+        "E": 18
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/credits-operations.md",
+      "size": 4135,
+      "blob": "09a50eb2517c82d3597e9c9eeea004ee69fb0c2e",
+      "sha256": "f946450864a8f9e8b90ab93d2f161e36fd4a5ee6bd3dad6bfc1500c1bfe6a9d1",
+      "protected": false,
+      "counts": {
+        "D": 31,
+        "E": 13,
+        "J": 5
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/doubao-edge-relay-handoff.md",
+      "size": 5287,
+      "blob": "81fc0bd458188ad75971c0afb37667f78dd454ca",
+      "sha256": "7540613b1d6608e29223a78a90a50cce9b7302812873afbff6f3c25201195975",
+      "protected": false,
+      "counts": {
+        "J": 16,
+        "D": 39,
+        "E": 14
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/licenses/apparel-noto/LICENSE.txt",
+      "size": 4301,
+      "blob": "d952d62c065f3f35fb83a173496e90b21525aef3",
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "doc/licenses/apparel-noto/README.md",
+      "size": 541,
+      "blob": "ad873bfcacb3f7c89b9983040cae154dcd8cd19a",
+      "sha256": "3b297276cc7e75d355f251bb301105d4558a55660598b7e77e83635e3985ea4f",
+      "protected": true,
+      "counts": {},
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "protected"
+    },
+    {
+      "path": "doc/merge-to-release.md",
+      "size": 10114,
+      "blob": "f63dcf50544e7a0bbaec59614ee14672048ada71",
+      "sha256": "6feb0af1a5c6e241ac87a66f85b09daa060859a44ab3de692414915f932b840b",
+      "protected": false,
+      "counts": {
+        "D": 15,
+        "E": 21,
+        "J": 49
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/model-activation-readiness-2026-11-06.md",
+      "size": 9616,
+      "blob": "9eb1a4a72e03417b42b3364151e476758e271cf0",
+      "sha256": "073b8fc68185838ad38b1df24269f308197a3b73daf1af5ad28ef8e394d553ed",
+      "protected": false,
+      "counts": {
+        "J": 99,
+        "D": 8,
+        "E": 5
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/openai-edge-relay-handoff.md",
+      "size": 3854,
+      "blob": "dc91f06a4d80202389d2f8d520ba260db10358dc",
+      "sha256": "d68aafe2d70a4ea6ac6ca1a070095e01ca842dfd1c0fdd1bea5db9840d414a03",
+      "protected": false,
+      "counts": {
+        "J": 15,
+        "D": 31,
+        "E": 4
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/openai-price-estimates-2026-11-05.md",
+      "size": 2209,
+      "blob": "91e77dd0f5b8dbfedabff655781e4bcd6b1d5cbc",
+      "sha256": "770c274ba8b71b1b675a2329e81bd23ddfc1565bf21cdae20803a5ac7a839a98",
+      "protected": false,
+      "counts": {
+        "J": 23
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/phase2-implementation.md",
+      "size": 4747,
+      "blob": "a45f10207dff5a797731ba21f8aaefe578a65722",
+      "sha256": "74f2dbc97f3ad0265e7a69feb2f3374f395869b2d3ef306237825b01fa28ebf1",
+      "protected": false,
+      "counts": {
+        "J": 41,
+        "D": 19,
+        "E": 8
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/project-progress.md",
+      "size": 335216,
+      "blob": "1f3744193aef2c9b5c2b4b4f7428212cb16ccc97",
+      "sha256": "9febd2c99d427a7ef01ba21980b2292847e4c761dcd1a2eb0e0ce57a7f0359e0",
+      "protected": false,
+      "counts": {
+        "J": 3342,
+        "D": 312,
+        "E": 73
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/provider-diagnostics-2026-11-06.md",
+      "size": 5477,
+      "blob": "24e2eddf67518d5f113b34efe50b7f871bd35b0d",
+      "sha256": "95119eb54b57da624e6e48c5382d59b42fad1e4af12283e580449caf6350dfd3",
+      "protected": false,
+      "counts": {
+        "J": 39,
+        "D": 13,
+        "E": 11
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/provider-diagnostics-production-checkpoint-2026-11-06.md",
+      "size": 3923,
+      "blob": "a3bbf69035406c1f0aa20ff41f133d1a5e235d00",
+      "sha256": "d4a11e9260e89efccaa795d6a0f68363cf4340494eed14ad126f7cf6bb361ff3",
+      "protected": false,
+      "counts": {
+        "J": 43,
+        "D": 8
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/requirements.md",
+      "size": 107417,
+      "blob": "60ef2ec214d7408582dc488b625f1f1cfb459df4",
+      "sha256": "f769ee7b4ba34743b7c54f111faf87cfdf65bc458a5032ed2fe3c4c43c7af7eb",
+      "protected": false,
+      "counts": {
+        "J": 306,
+        "D": 567,
+        "E": 343
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/seedream-plan-handoff.md",
+      "size": 4004,
+      "blob": "e01a97f0c3f796d6eb429c525f377885045c036e",
+      "sha256": "7c3cd27aa6050e173312c4c543e9b2aaa20836aabfecc376ac2ce951e1513c90",
+      "protected": false,
+      "counts": {
+        "D": 29,
+        "J": 10,
+        "E": 7
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation-stage01.md",
+      "size": 10441,
+      "blob": "f57796e5e87c8306bce95446b198255b9d9143ea",
+      "sha256": "82aa8f1aaad53d138433a70be8ff26784e5d969d7570fa032b110c08a9188641",
+      "protected": false,
+      "counts": {
+        "J": 58,
+        "D": 37,
+        "E": 15
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-actual-paired-coordinator.md",
+      "size": 13105,
+      "blob": "1b9b0f8fc0dcde8680957a7b0a298685acc24e66",
+      "sha256": "bd606cef77c75c84eb717ed51d5237815c3e68b515f4bac517e2d9f0a9455b4c",
+      "protected": false,
+      "counts": {
+        "J": 73,
+        "D": 36,
+        "E": 31
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-browser-readonly-verifier.md",
+      "size": 9225,
+      "blob": "98ccf300dc7df7b5d16e57dae90aecaa179843a7",
+      "sha256": "d5b6ebf6b13214fbfde8606fced394850e158a63716e35594f7c3bca4aaa07b2",
+      "protected": false,
+      "counts": {
+        "D": 30,
+        "J": 48,
+        "E": 27
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-candidate-reconciliation-checkpoint.md",
+      "size": 4230,
+      "blob": "5b6f5d4e4aab21d254aedca672740239da42d378",
+      "sha256": "02f85c88ec840213e5d6c616199129857fedf53f0def05324ad59b961fa646d2",
+      "protected": false,
+      "counts": {
+        "J": 35,
+        "D": 5,
+        "E": 8
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-local-readonly-verifier.md",
+      "size": 1274,
+      "blob": "a16aecfd44adbaa93667bba6855bc1c29939145e",
+      "sha256": "a608d163ad9653ee9de968c6f7d4235dd2739cb3344a074cedf64524112ef1d7",
+      "protected": false,
+      "counts": {
+        "J": 10,
+        "D": 1,
+        "E": 1
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/README.md",
+      "size": 4256,
+      "blob": "0c3f2f26235c32da6b81264dee458dcd629a1792",
+      "sha256": "0c5dee74402af47fbb8674267fb495ea26c3b435158ed4b2b70a2b2fd582c299",
+      "protected": false,
+      "counts": {
+        "J": 29,
+        "D": 12,
+        "E": 5
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/README.md",
+      "size": 13174,
+      "blob": "678d88b1f6a50e63ad535fbc56932ac8a012c5ce",
+      "sha256": "89791782885578f0613fd4d8f45cea63eb98c82e3abe6fe47ea833b7e7d7b96d",
+      "protected": false,
+      "counts": {
+        "J": 126,
+        "D": 14,
+        "E": 22
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/README.md",
+      "size": 3803,
+      "blob": "97a9e25138f7411084823a751ac83b8a0aa2a413",
+      "sha256": "ec84f90ab37475c825016577b57da9f64e1648a695efcf94f979c1299eade341",
+      "protected": false,
+      "counts": {
+        "J": 36,
+        "D": 2,
+        "E": 4
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/openai-pricing-reference.md",
+      "size": 1527,
+      "blob": "689ef8f70a7dce5bfe9886bbd6fdccd1241cac6c",
+      "sha256": "accc1a282cf44a4e49a44c02e153a117f06828b5910e97886ce85068378fb640",
+      "protected": false,
+      "counts": {
+        "J": 20
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-release-policy.md",
+      "size": 10357,
+      "blob": "32e58dbb3810d449f7769678c990d48badaaf875",
+      "sha256": "06b8d69314473285ae3c0596ac5e11021e5b63640e57eed9e083c4588e6d6689",
+      "protected": false,
+      "counts": {
+        "J": 90,
+        "D": 22,
+        "E": 18
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-release-preflight.md",
+      "size": 13696,
+      "blob": "29d4d31773b8a5b0804a057a587e69b60ce22ca3",
+      "sha256": "bf9df39f7b2e5e8a7cd690674faa8631694a808e6377fa794035b234baa74c03",
+      "protected": false,
+      "counts": {
+        "J": 106,
+        "D": 18,
+        "E": 31
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-root-install-proposal.md",
+      "size": 6431,
+      "blob": "a1d695f3ce05c9800de82af3832bb5ce5828afa3",
+      "sha256": "c0208956dc087468d943b860904ab9f0996f12ff7a61ed91604ce51c7be24064",
+      "protected": false,
+      "counts": {
+        "J": 43,
+        "D": 7,
+        "E": 17
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-tool-necessity-review.md",
+      "size": 8710,
+      "blob": "c95d8ccb76f0e1140ba088ebb5bb6f9d6c985519",
+      "sha256": "106c610e943b6a87f3878df1bea4a7be2e7480562e6d4e43c0131e2ca34ba1de",
+      "protected": false,
+      "counts": {
+        "E": 18,
+        "J": 60,
+        "D": 23
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-paired-window-checkpoint.md",
+      "size": 4948,
+      "blob": "ff4d967dab67e5961fd9336e0d14641c200c51ee",
+      "sha256": "6af307a497d7e139b9d93b93b0d2448114199ed5facff5846e062f4251c66939",
+      "protected": false,
+      "counts": {
+        "J": 43,
+        "D": 8,
+        "E": 2
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/20261106-runtime-reuse-checkpoint.md",
+      "size": 5554,
+      "blob": "ef67fc0bc4bdd6e6926ca5725ccc1e95319f0c65",
+      "sha256": "8a4bf47e48b3bd7c0580ba123afd8361e144ff8e8a40c775b48e2ca91dec4ae8",
+      "protected": false,
+      "counts": {
+        "D": 8,
+        "J": 49,
+        "E": 5
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/agent-deployment-handoff-20261031.md",
+      "size": 31506,
+      "blob": "c06df5a76e1ae6c3fc3ab33ac9b022de4dc66d52",
+      "sha256": "593850d8130088963aa421412cb9c70221d799cf71814fa0cdb17f84ccd1d6b2",
+      "protected": false,
+      "counts": {
+        "J": 249,
+        "D": 116,
+        "E": 50
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/approval-resume-20261030.md",
+      "size": 4459,
+      "blob": "090caf1e71c50da8372415669004e1ddc639704b",
+      "sha256": "e17b461e3394e95a8d4cb7171b5736db6a74278c9dbe562e77efdad8680c62ed",
+      "protected": false,
+      "counts": {
+        "J": 37,
+        "D": 13,
+        "E": 1
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/asset-pack-validation-20261030.md",
+      "size": 6940,
+      "blob": "e9107c5718911aa3098306fd418c17f35271e045",
+      "sha256": "8f46d3b69f76a58b90deabf2db77f91fe13c4c2f11405e5ab13f0a4ff2879187",
+      "protected": false,
+      "counts": {
+        "J": 57,
+        "E": 13,
+        "D": 10
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/coexist-resource-plan-20261029.md",
+      "size": 19233,
+      "blob": "2ddad1426f5665d8c90f856f067143c40d947d77",
+      "sha256": "59c9b896e25998f5e036197f3e3d311e005d98620e72c8f071cda416cee46ec1",
+      "protected": false,
+      "counts": {
+        "J": 131,
+        "D": 42,
+        "E": 38
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/cutover-compatibility-validation-20261029.md",
+      "size": 8965,
+      "blob": "0f5c3cb27e37b6d0be3fa92a3b689d5d4be4c686",
+      "sha256": "0b6def560d90172b1eb33493c6ee3379167655881031d90e05cbd36125c36a79",
+      "protected": false,
+      "counts": {
+        "J": 69,
+        "E": 12,
+        "D": 18
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/d1m-candidate-v2.md",
+      "size": 5311,
+      "blob": "d9291d039092b8cdfd3289be1abcb55e2ef5c15e",
+      "sha256": "13d4f6a0a1c7d991a8bf3503ba956782445f76b9b51c620b037baed2d5801ccb",
+      "protected": false,
+      "counts": {
+        "J": 28,
+        "D": 8,
+        "E": 22
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/implementation-validation-20261031.md",
+      "size": 9722,
+      "blob": "5a602766edc0e6cca9e31dbf31614405b58cfb16",
+      "sha256": "e3595d29eeaf9102b686cc116fb65728656e2916c69a5f88e238910cce7f86b2",
+      "protected": false,
+      "counts": {
+        "J": 104,
+        "D": 15,
+        "E": 9
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/legacy-tab-migration.md",
+      "size": 22923,
+      "blob": "06d2e7a794ca5b2535159243aeeccf960656ce6f",
+      "sha256": "966f815e58ebc3de63c62491b08143034d3caaf418239edb2032ee4efe65b3e8",
+      "protected": false,
+      "counts": {
+        "J": 144,
+        "E": 42,
+        "D": 63
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/linux-source-transfer.md",
+      "size": 14483,
+      "blob": "b74eb1766f6e2504c3009bde67275376f2f82ab5",
+      "sha256": "2416bc69017eaca456f5e98d62c7a3eb20acd8017a20796a46fc6e603e2e609e",
+      "protected": false,
+      "counts": {
+        "E": 31,
+        "J": 45,
+        "D": 106
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/local-build-upload-20261030.md",
+      "size": 9149,
+      "blob": "fef0891525b2770c033e4dccf1c563cb8141a0f9",
+      "sha256": "a9bdadec3bc497136c5e322bd650d092ad097d156e3c638a5abc70bb0763d0d0",
+      "protected": false,
+      "counts": {
+        "J": 77,
+        "D": 15,
+        "E": 7
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/local-repair-plan-20261029.md",
+      "size": 7607,
+      "blob": "9b941a196b8cc4e6b01e9fa8336dd3c5a774b434",
+      "sha256": "3eb5302a0b3e26b8e6fc5a047d4b78a54f6e83859676698e0bbaefd96558e0a8",
+      "protected": false,
+      "counts": {
+        "J": 48,
+        "D": 21,
+        "E": 23
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/mac-runtime-reuse-20261106.md",
+      "size": 4962,
+      "blob": "842c3429f72494c83e126ed234b5a0bced6c67e1",
+      "sha256": "497383c3fc46902d6caa8980d835c9fd98b9950d5c5d863418a0d0024163e5b1",
+      "protected": false,
+      "counts": {
+        "J": 34,
+        "D": 9,
+        "E": 14
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/main-merge-cleanup-20261031.md",
+      "size": 4196,
+      "blob": "9d5148a854dcb9b48cef41f5b31aaa5dffd3fd55",
+      "sha256": "c049e46e478d0fede27aabd43f55c6ce970ebf4c3c98c5e38fea57c2e7cd04ec",
+      "protected": false,
+      "counts": {
+        "D": 16,
+        "J": 37,
+        "E": 2
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/minimal-safe-cutover-20261029.md",
+      "size": 8330,
+      "blob": "d0cef2c79f0b5befbc17166c26190fc011b17ca7",
+      "sha256": "8b1db0324d64cee05c50cc9f449ae9f77d37a7408f5b57a12533b14c5814785d",
+      "protected": false,
+      "counts": {
+        "J": 60,
+        "E": 19,
+        "D": 16
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/next-16.4.5-local-safety.md",
+      "size": 5648,
+      "blob": "6e61b16f8a602d059cc1ed8370673ce98c0acba8",
+      "sha256": "a949b2753fa0255bdaaa274ba882ffbef927c8dfbf07b5355a1d855f8f095471",
+      "protected": false,
+      "counts": {
+        "J": 38,
+        "D": 8,
+        "E": 9
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/release-candidate-20261031.md",
+      "size": 8969,
+      "blob": "2847ebe584afdd249ddd9727376a1338141c4eaa",
+      "sha256": "fb09ce49ad2cc0c1a438b542fb03eaf00babc8e24b7fd9089feb654844ae5ea9",
+      "protected": false,
+      "counts": {
+        "J": 77,
+        "D": 31,
+        "E": 13
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/repair-validation-20261029.md",
+      "size": 10077,
+      "blob": "4230bd5ebf3a95caf03162ec8651c1e12fd8bf58",
+      "sha256": "6a1fece5d3b1ca79497dc2a5febe452bf200e04107304eda8f41080b09474488",
+      "protected": false,
+      "counts": {
+        "J": 71,
+        "D": 23,
+        "E": 22
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/resume-validation-20261029.md",
+      "size": 9274,
+      "blob": "3cba8214f27cd7dbd6eb49293198ab33c1925ab4",
+      "sha256": "584c411ed17a72092e0a81552f1c6d23976a8482b451235765b5bdf38dca2798",
+      "protected": false,
+      "counts": {
+        "J": 78,
+        "E": 13,
+        "D": 13
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/stage01-validation.md",
+      "size": 5059,
+      "blob": "08cb446bf741603f238e6f0eb76b93e4f9cb0f5e",
+      "sha256": "415f0b585d0849be60ecb920c8f128782717a41c2fb2b1017b48948625c102ba",
+      "protected": false,
+      "counts": {
+        "J": 40,
+        "E": 12,
+        "D": 11
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/separation/wave2-validation.md",
+      "size": 8744,
+      "blob": "b5a176103ed733f83e659c2e692cd0aae156e330",
+      "sha256": "9efddef52bf61709ca06b2510235f70f76899262a4abba0ed29ab4fe44525c6b",
+      "protected": false,
+      "counts": {
+        "J": 73,
+        "D": 18,
+        "E": 13
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "doc/tech-selection.md",
+      "size": 88189,
+      "blob": "757779b54d4e19f16f568e49d166630177e284c9",
+      "sha256": "964346666323f3898732bca8a57b44499acdef6a1f6d948378eddcff4dd41119",
+      "protected": false,
+      "counts": {
+        "J": 178,
+        "D": 773,
+        "E": 98
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "docs/superpowers/reviews/2026-11-02-v18-continuation.md",
+      "size": 1845,
+      "blob": "ae97cc7c3d8c063f6010c02dbcc9ffaedd9d1178",
+      "sha256": "0767e10bd09f9b2dc1b3e2d296bcf5b0ec794e4b5903f87a2af4a81938d17802",
+      "protected": false,
+      "counts": {
+        "D": 6,
+        "J": 13,
+        "E": 1
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "docs/superpowers/reviews/2026-11-02-v18-qa-fix-matrix.md",
+      "size": 5982,
+      "blob": "eac10df5c46299e8dc73e54aa5e1be3e0b1193c8",
+      "sha256": "08557261ba4f7049562a8a65eb9d33b46907e672a1d8b352dce98ec08af45a15",
+      "protected": false,
+      "counts": {
+        "J": 62,
+        "E": 12,
+        "D": 13
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "docs/superpowers/reviews/2026-11-25-aliyun-merge-release-review.md",
+      "size": 6062,
+      "blob": "b8ba63d529fc7de2436d0e0bc455ef0e783bc5cc",
+      "sha256": "ef68feb8bfb716d7dc85f6e91f0caa87f1cdafe1b93b0708c4b7060d8ef20ea3",
+      "protected": false,
+      "counts": {
+        "J": 33,
+        "E": 12,
+        "D": 21
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/BUILD-PREREQUISITES.md",
+      "size": 10697,
+      "blob": "aba6501e69a79ca94e98244682436259a57bf8cf",
+      "sha256": "c74bb0daf633c0111d02120893168c0a7183fcfb9da03811e88853bc46d5c479",
+      "protected": false,
+      "counts": {
+        "J": 25,
+        "E": 26,
+        "D": 62
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/FONTS.md",
+      "size": 5686,
+      "blob": "86d8d24890ee7991cec009cb5d3030f15b600c3d",
+      "sha256": "4461bb932c8168cb5fe637fc8966cf654548b1a0799f3fa09e44fbd44aa96b34",
+      "protected": false,
+      "counts": {
+        "D": 36,
+        "E": 23,
+        "J": 6
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/LAYERS.md",
+      "size": 7656,
+      "blob": "ff377bbb878153c7e5906805e20eea5472693163",
+      "sha256": "53300ebef8997cf202bef25936c68f1359d6a510c485811541b433e0f692b3f3",
+      "protected": false,
+      "counts": {
+        "D": 57,
+        "E": 26,
+        "J": 2
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/LIFECYCLE-CANDIDATE.md",
+      "size": 7852,
+      "blob": "ae4ddaf4db97971fcddd17e8943aacf95ef22e66",
+      "sha256": "82c69dc15316d484818ddeb81eb899c69734006e5f3727cab0f41da8a3742ad7",
+      "protected": false,
+      "counts": {
+        "D": 48,
+        "E": 26,
+        "J": 7
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/MANUAL-THREE-LAYER-RELEASE.md",
+      "size": 26130,
+      "blob": "7e5dd0c4d031bff2e0d5caf7f5648d81475a5eb9",
+      "sha256": "46fccaafe8bcd1851dafdf80f32bcb14546778a0939e6e14de6d9a0eed32b047",
+      "protected": false,
+      "counts": {
+        "D": 182,
+        "J": 35,
+        "E": 70
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/README.md",
+      "size": 16840,
+      "blob": "907b2820532912a224398e5275e66bee98713e77",
+      "sha256": "080dfec50591df2a719623f98c97ee76eadb08e5b930e4418e9e53b4d9f545dc",
+      "protected": false,
+      "counts": {
+        "J": 34,
+        "D": 126,
+        "E": 28
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/THREE-LAYERS.md",
+      "size": 8443,
+      "blob": "43a99f158a0fdda82f241bf998b64eb3924930bc",
+      "sha256": "f119e744cd83d0d146d4db8348fca3cf9c5b5b1770397eabb9ffda6b243c18af",
+      "protected": false,
+      "counts": {
+        "D": 60,
+        "E": 25,
+        "J": 6
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/backend/OBSERVER.md",
+      "size": 9287,
+      "blob": "7852ecfe04cca4b151b93a51712ac1cdeef9509e",
+      "sha256": "e0f9e4f7e4684e9cfc40f8abf3b0a8cb300f544117f5fe73b1bd9d386eee2ceb",
+      "protected": false,
+      "counts": {
+        "J": 27,
+        "E": 33,
+        "D": 44
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/backend/README.md",
+      "size": 30811,
+      "blob": "0e0759cccbf2ec1afc614081b276edaf311f5dfb",
+      "sha256": "c603f4d8a968c4f00795f2d2de0fb6c4d8306c0e0c2e3d1b03440f237cde0776",
+      "protected": false,
+      "counts": {
+        "D": 174,
+        "J": 10,
+        "E": 114
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/backend/next-16.4-compatibility.md",
+      "size": 4983,
+      "blob": "d57dd83e5f175944d2fdedc2022ca1e6b0324475",
+      "sha256": "c54bee8bdc518800c89bb8babc5a0dac50fb76377f65f8558d8d7270b835bd07",
+      "protected": false,
+      "counts": {
+        "J": 6,
+        "D": 23,
+        "E": 17
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/frontend/README.md",
+      "size": 15705,
+      "blob": "3ddde2cd9eb947fbebf5b40de94f7ce09aa0129b",
+      "sha256": "6916d662d03e317ad465367863d5fd0e37eddfabda5f43d042075c8fc87a2514",
+      "protected": false,
+      "counts": {
+        "D": 123,
+        "J": 22,
+        "E": 50
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "ops/aliyun/production/README.md",
+      "size": 12782,
+      "blob": "b36b1af7d557e6572f9e325a594be8541f30a38a",
+      "sha256": "d0958ce68eae7c5c9d6c5aab446fbad142f09dd039da9d9ff2d30dc599d1e3b8",
+      "protected": false,
+      "counts": {
+        "D": 30,
+        "E": 39,
+        "J": 68
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    },
+    {
+      "path": "scripts/dev-memory/README.md",
+      "size": 3133,
+      "blob": "f9fd821bd9c6ebefbbb72ff1dc4c0912af8aa47e",
+      "sha256": "7034c74e719d46469b6341d03e0f7b6f045d2fa813d5cf4c26c932d9e06004f7",
+      "protected": false,
+      "counts": {
+        "D": 20,
+        "J": 8,
+        "E": 10
+      },
+      "resident": [],
+      "opened": [],
+      "listed": [],
+      "hits": [],
+      "visibleDocLines": [],
+      "action": "removed"
+    }
+  ],
+  "fixedEvidence": [
+    {
+      "path": "doc/separation/20261106-actual-paired-policy.NONEXECUTABLE.json",
+      "size": 1445,
+      "sha256": "4256b3c36340cbe563fa02b87361740ed35d9487531c2eb8747cc1d05f38ed72"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/before.json",
+      "size": 14988,
+      "sha256": "8bf860ac891868d8383194854a4317bd3031dda84c827eee0f50e28ccfd74876"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/expected-after.OFFLINE.json",
+      "size": 51637,
+      "sha256": "d547555a71c3ae6987cc94d561b4a3ecbf4b57993427d765e58555f92deb3c2e"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/free-quota-observation.json",
+      "size": 1124,
+      "sha256": "d9d2a4ad9186b857a80b23d4feb63479764e5f139414a06aeb74df8e353d9459"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/objects.sql",
+      "size": 5409,
+      "sha256": "46014209e151c6dac74857e738b4676483fb7e78fbbdedd5d91cd1c8b7585c33"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/pricing.sql",
+      "size": 1153,
+      "sha256": "c943a303b9193fd210f83c81cbe61d537787032a36606b4a4b3647653249df25"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/root-install-readback.json",
+      "size": 1231,
+      "sha256": "60fa306402f0fab913d5f0d057da2db6b86c0704c9f2ae702b36b9ce1d8f8f1c"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/scope-tests.json",
+      "size": 399,
+      "sha256": "0da2021a42b43c2f5b1517ac4b91f7e5e67837e734eb198cfc89be3ebcfc73d1"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/summary.json",
+      "size": 1276,
+      "sha256": "69d9b0884fc20c8c0791cc16b2d7e38c54566f9472a54aa630abbfadfddc4211"
+    },
+    {
+      "path": "doc/separation/20261106-m6-contract/supplement.sql",
+      "size": 4657,
+      "sha256": "f878c8cae32ea88e5b438675199bee84e6e66419f1da72479874ca6eeff02f0b"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/edge-matrix-proof.json",
+      "size": 13375,
+      "sha256": "87a841437ff6824a2de94e1c55e7efe77f89451913e7163bebaf88e94f27ae78"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/envelope-proof.json",
+      "size": 171,
+      "sha256": "413aa72115ac75677a3dee3bdba1dbfc03512e8fe8948011e0b7bd1b4e385a77"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/migration7-atomic-envelope.DRAFT.sql",
+      "size": 19088,
+      "sha256": "82f6ba8e3a490c96b7abc82ef03e011b19a73365368b9fb368f1d81717415fc5"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/migration7-manifest.DRAFT.json",
+      "size": 1392,
+      "sha256": "74e72a6ab93b0b490b19ccb64e07884ae54321a6e776edf2b52d7e1dae54456e"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/preflight.READ-ONLY.sql",
+      "size": 2072,
+      "sha256": "f92813403f252db00999a650dcc08a062498ea27aa999e31fbcbf4aaafa83650"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/proposed-config.NOT-APPROVED.json",
+      "size": 6733,
+      "sha256": "be2bd387ad100a47547fe0342679c251b925506320b4a489164ce420d01a302a"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/readiness-proof.json",
+      "size": 3134,
+      "sha256": "8199748baf72791ae09b8b669bb14196c0c628f5e5c95779e103964068965e8e"
+    },
+    {
+      "path": "doc/separation/20261106-m7-readiness/upgrade-proof.json",
+      "size": 1635,
+      "sha256": "85fe44505a5a26ad02df2efab02c58950eb83454c22878afbdf0b7135742760c"
+    },
+    {
+      "path": "doc/separation/20261106-migration6-atomic-envelope.sql",
+      "size": 23816,
+      "sha256": "dd7355c13a4384de2f5f0b863b02afd3bda46281564ed99501bd13ef575d23a5"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/activity-observation-v2.json",
+      "size": 1994,
+      "sha256": "996de15b2d718954100bf53271cdb838fe06aa452ff098d1292f907ddb21000b"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/after-snapshot.sql",
+      "size": 12641,
+      "sha256": "c46e4e8546a628345679c65fe20035c9d994fb00f37f6f025ae0b9fc2e85b716"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/baseline-browser-receipt-round2.json",
+      "size": 1211,
+      "sha256": "79661eba8d92899c3753159b8e3f19ae6304c1ede7d8565eafb8f35e02ab2f75"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/before-refresh-summary.json",
+      "size": 314,
+      "sha256": "f10e492e670bc58ff67d006eba3ea601e293c2dd412a3cbd646bc5615c2b6320"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/before-snapshot.sql",
+      "size": 11861,
+      "sha256": "09d2e7e36376569768d0b8d1005bb7cc3ed0e45748c625abd66884bb1b6509f5"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/browser-handoff-preparation.json",
+      "size": 631,
+      "sha256": "6b0e309f964f328a0abe043446cd4bb42de603b6dba44fc44bf30dfb8cdca5eb"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/candidate-checkpoint.json",
+      "size": 4412,
+      "sha256": "8b0b1ab0cb2bd4e4643662e9b9654a2c12a78840a5c83413c575b4d56513f1d0"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/candidate-independent-readback.json",
+      "size": 1615,
+      "sha256": "4447a0df4f83fcbf183b907eab20a3aba5b01e78720808411c8dd95ffbe40cd1"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/candidate-reconciliation-result.log",
+      "size": 232,
+      "sha256": "2bac54763f4639aa50d52b2110a4b53fa3a58e1ae06bb55e0269ecbcd0a025d5"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/candidate-repair-install.log",
+      "size": 758,
+      "sha256": "d36e5a69e3d1563a0ab762c56d1bfd2e1402deb5462a5d87d27143d4baff2998"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/candidate-repair-linux-tests.log",
+      "size": 6958,
+      "sha256": "49c827c52617ea9daaa8cba5e566de0c42f3f3f7e4fcacfad0a495fecf6af79c"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/current-config-readonly.json",
+      "size": 1468,
+      "sha256": "68f661007ba78b3f9264a63c7a53f92c475111abe6e77c4cbfeef070f6387cbb"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/formal-frontend-acceptance.json",
+      "size": 618,
+      "sha256": "55d4530fe902460ff9bb9c719d5eee12e0666c3c5c491f652895293f5c92f287"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/formal-frontend-result.json",
+      "size": 1482,
+      "sha256": "9281890a359fa9520494e43472f04109267fdcdf63db97052722c49a569a16b7"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/frontend-readonly-compatibility.json",
+      "size": 1328,
+      "sha256": "8cd4ad8497ab1e1ec99b05ee06f1a8214c3346e1f9b1051ef8871035af749ca4"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/installed-tools-current.json",
+      "size": 2396,
+      "sha256": "881f8208e3e777ef99af9924d6ab7b905be0d6aabb65e4dcd26901b9406ee90e"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/login-security-handoff.json",
+      "size": 2006,
+      "sha256": "2e92af8e7e61781ce5982406464de3bd77d8f2763eb449cf9c7a2b5ee810b30b"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-final-public-probe.json",
+      "size": 1451,
+      "sha256": "93974577bc6bba1d6a3a81747e3a6c8c4d0deb19dc7bdaf81acb24c72b92ca3c"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-frontend-approval.json",
+      "size": 738,
+      "sha256": "a94a28d6bbd041c18666366508f2e64bf8a7564984523701695e5b33260d5d4e"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-frontend-selection.log",
+      "size": 354,
+      "sha256": "57788b9b241bc06fb7ed9e2bbe2d63b33b7909e01b746e0f5d6aee10b684126e"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-latest-closed-readback.json",
+      "size": 1550,
+      "sha256": "d854f7b83f00f90c8dbf3d98d5e5b87d0ff499a69a52aa7453d88673e91e263a"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-opened-browser-receipt.json",
+      "size": 1211,
+      "sha256": "2a8efc3d33984fc59f9912913092562dca3c798217d81ae5b3d5f630ac84eb09"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-opened-public-probe.json",
+      "size": 2901,
+      "sha256": "25184d74a820f9d39dcf70ec8dcc71422d705b205364a370336b114f4a6cf133"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-opened-state.json",
+      "size": 1589,
+      "sha256": "09f60a9ac6c002ce0803efc5ac186a454c099120355f6f68d1ae56f29e7cbf5c"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/paired-operational-acceptance-report.json",
+      "size": 3557,
+      "sha256": "50599ece6407a9928ff14887e114e54873b26114b25a385bee983ab0439c681b"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/policy-and-backend-prepared.json",
+      "size": 1661,
+      "sha256": "08a41a8ede67d27b237eef13edbc6364c890f3b83e4e2f08ce429c5f0f1b0ccd"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/policy-install-free-quota.json",
+      "size": 724,
+      "sha256": "efc24a2f02d46ba2b8b125f081fe7a8e73f6556621fceaf87667ee8ec1878221"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/policy-review-manifest.json",
+      "size": 1992,
+      "sha256": "17991aa58804233bdeb9056875216c127aaefee4413a99c19e0bb8060d5e0167"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/policy-stage-independent-readback.json",
+      "size": 1507,
+      "sha256": "51131316555727c9226f15116fbf58dec68a0a75ba5f37354bebcda924b88ff5"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/policy.PROPOSED.json",
+      "size": 1370,
+      "sha256": "d1b8b6e709cb8f4c48ee26fdd94be7d0d53dddfb9d46bcccc1714b6718c30ffe"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/public-browser-snippet.js",
+      "size": 20721,
+      "sha256": "ecaa5700bf4e82ca20aeabbad49432cdf7dbe51613c8bc794432015954beec34"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/sealed-financial-check.sql",
+      "size": 9590,
+      "sha256": "8d37ceec23c741e78349b74d4fe69c236469591fa1c59c4870d7b09ee7c12823"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/sealed-query-review-RED.json",
+      "size": 1101,
+      "sha256": "cd9313198f6fff1354701c7a2ec013894685f23954b57f5f01b236870a67ffa9"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/sealed-query-tests.json",
+      "size": 1092,
+      "sha256": "52e7ec7e999caa43b6381651d546222cbe0bf5931755ddfd1aa58230ce6f99ff"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/secret-name-observation.json",
+      "size": 1013,
+      "sha256": "325e2724653dcec932adb70f8dfa6ad2b914ee52bb994575d3687301544f70c7"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/server-readback.json",
+      "size": 1475,
+      "sha256": "e1ca828fb65d213e06f51f998ee0c6935f70625f045a809a1880efd485f2fb51"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/switch-free-quota.json",
+      "size": 791,
+      "sha256": "f957a480f9bd8ad2d66bb153c57afedf283ad5da1371fac46a3a6c012537ff2f"
+    },
+    {
+      "path": "doc/separation/20261106-paired-preflight/switch-handoff.json",
+      "size": 1636,
+      "sha256": "4d15994955ee5abc4ea872ccf5bc98ac9184da42f6736b72a8cdf3ab8f7540cb"
+    },
+    {
+      "path": "doc/separation/20261106-paired-release-policy.draft.json",
+      "size": 3723,
+      "sha256": "6f7703f323febe71b49a464b7d36a8e7400caf68561499988dc5f5fd4b06f48f"
+    },
+    {
+      "path": "doc/separation/api-baseline.json",
+      "size": 23741,
+      "sha256": "55ecc9b028d159b4b59022ccce43678bd25f1c96845aaa0950259606dedb2a9f"
+    },
+    {
+      "path": "doc/separation/api-source-amendments.json",
+      "size": 4151,
+      "sha256": "54c173d8ee4db96483c8263ef9eb760cdf2cbe0ce4a36375c697c388b091d172"
+    },
+    {
+      "path": "doc/separation/route-policy.json",
+      "size": 3443,
+      "sha256": "1124a5c51f1cd5dc3e042343e439332156fc9dd9874938e57ea471693125077b"
+    }
+  ]
+}

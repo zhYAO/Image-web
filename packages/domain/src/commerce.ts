@@ -1,3 +1,4 @@
+import { MAX_PRODUCT_REFERENCES, MAX_STYLE_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
 import { creditConfirmationSchema } from "./credits";
 import { commerceArtDirection } from "./commerce-art-direction";
 import { commerceSafeAreaGuidance, kneeFramingGuidance } from './image-composition';
@@ -44,8 +45,8 @@ export const commerceBriefSchema = z.object({
   // Absence preserves the legacy undefined/empty/nonempty moduleCopy meaning.
   moduleTextModes: z.record(z.string(), z.enum(['auto', 'exact', 'none'])).optional(),
   placement: z.string().max(120),
-  productReferenceIds: z.array(z.uuid()).max(6),
-  styleReferenceIds: z.array(z.uuid()).max(20),
+  productReferenceIds: z.array(z.uuid()).max(MAX_PRODUCT_REFERENCES),
+  styleReferenceIds: z.array(z.uuid()).max(MAX_STYLE_REFERENCES),
 });
 export type CommerceBrief = z.infer<typeof commerceBriefSchema>;
 export const commerceSlotSchema = commerceSettingsSchema.extend({
@@ -166,12 +167,12 @@ export const commercePromoteSchema = z.object({
 export const commercePromoteResultSchema = z.object({
   id: z.uuid(),
   name: z.string(),
-  mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+  mimeType: z.enum(REFERENCE_MIME_TYPES),
   size: z
     .number()
     .int()
     .positive()
-    .max(10 * 1024 * 1024),
+    .max(MAX_UPLOAD_BYTES),
 });
 export const commerceArchiveSchema = z.object({
   requestId: z.uuid(),
