@@ -64,6 +64,18 @@ describe('preview usage guard', () => {
     expect(client.rpc).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['write_hour', '下一个整点'],
+    ['upload_user_day', '今日图片上传'],
+    ['upload_global_day', '今日平台图片上传'],
+  ])('distinguishes the %s limit from the account credit balance', async (metric, notice) => {
+    const client = rpcClient({ data: null, error: { message: 'preview_quota_exceeded:' + metric } });
+    await expect(createPreviewUsageGuard(client).reserve({
+      businessKey: `session:${correlationId}`, correlationId, createsSession: true, operation: 'session_create', userId,
+    })).rejects.toMatchObject({ status: 429, retryable: false, message: expect.stringContaining(notice) });
+    expect(client.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('maps disabled public-preview features to a fail-closed provider error', async () => {
     const client = rpcClient({ data: null, error: { message: 'feature_disabled:generation' } });
     const guard = createPreviewUsageGuard(client);

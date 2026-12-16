@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(26);
+select plan(28);
 
 select has_table('private', 'provider_runtime_config', 'provider runtime configuration is private');
 select has_table('private', 'runtime_flags', 'runtime flags are private');
@@ -145,14 +145,26 @@ begin
   end loop;
 end;
 $$;
-select throws_ok(
+select lives_ok(
   $$select public.reserve_preview_usage(
     '00000000-0000-0000-0000-0000000000c2', 'session_create', 0, true,
     'session-eleven', '10000000-0000-0000-0000-0000000000c3'
   )$$,
-  'P0001',
-  'preview_quota_exceeded:session_day',
-  'the eleventh UTC-day session is rejected'
+  'the eleventh UTC-day session is accepted'
+);
+select is(
+  public.reserve_preview_usage(
+    '00000000-0000-0000-0000-0000000000c2', 'session_create', 0, true,
+    'session-eleven', '10000000-0000-0000-0000-0000000000c3'
+  ),
+  true,
+  'replaying the eleventh creation does not reserve another session'
+);
+select is(
+  (select count(*) from private.preview_usage_ledger
+   where user_id = '00000000-0000-0000-0000-0000000000c2' and metric in ('write', 'session') and state <> 'released'),
+  22::bigint,
+  'all eleven sessions retain a single write and session reservation each'
 );
 
 do $$

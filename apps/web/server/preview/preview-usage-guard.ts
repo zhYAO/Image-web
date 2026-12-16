@@ -34,9 +34,15 @@ export interface PreviewUsageInput {
 function usageFailure(error: RpcError | null) {
   const diagnostic = `${error?.code ?? ''} ${error?.message ?? ''}`;
   if (diagnostic.includes('preview_quota_exceeded')) {
+    const messages: Record<string, string> = {
+      write_hour: '本小时操作次数已达上限，请在下一个整点后再试。',
+      upload_user_day: '今日图片上传已达上限，每天北京时间 08:00 重置。可以继续使用已上传的原图。',
+      upload_global_day: '今日平台图片上传已达上限，每天北京时间 08:00 重置。可以继续使用已上传的原图。',
+    };
+    const reason = diagnostic.match(/preview_quota_exceeded:(write_hour|upload_user_day|upload_global_day)\b/)?.[1];
     return new ApiRouteError({
       code: 'quota_exceeded',
-      message: '当前使用额度已用完，请在额度重置后重试。',
+      message: (reason && messages[reason]) || '当前使用额度已用完，请在额度重置后重试。',
       retryable: false,
       status: 429,
     });
