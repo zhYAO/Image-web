@@ -8,6 +8,7 @@ import { ApiRouteError } from '@/server/api-error';
 import { compensateReferenceWrite, referenceWriteIntent } from '@/server/assets/reference-promotion-service';
 import { validateReferenceUpload } from '@/server/assets/reference-upload-service';
 import { withUploadRequestBudget } from '@/server/assets/upload-request-budget';
+import { reportServerError } from '@/server/observability';
 import {
   createPreviewUsageGuard,
   withPreviewUsageReservation,
@@ -151,15 +152,22 @@ export async function POST(request: Request) {
           await admin.from('reference_uploads').delete().eq('id', uploadId).eq('user_id', userId);
           throw error;
         }
+        let stage: 'upload' | 'finalize' = 'upload';
         try {
           const uploaded = await admin.storage.from('uploads').upload(storagePath, bytes, {
             cacheControl: '3600', contentType: file.type, upsert: false,
           });
-          if (uploaded.error) throw temporaryFailure('参考图上传失败，请稍后重试。');
+          if (uploaded.error) throw uploaded.error;
+          stage = 'finalize';
           await referenceWriteIntent(admin, userId, uploadId, 'finalize');
-        } catch {
+        } catch (error) {
+          const cause = error && typeof error === 'object' && 'originalError' in error ? error.originalError : error;
+          const timedOut = stage === 'upload' && cause instanceof Error && cause.name === 'AbortError';
+          reportServerError(cause, { correlationId, operation: timedOut ? 'reference_upload_timeout' : `reference_${stage}` });
+          const message = timedOut ? '参考图上传超时，请检查网络或压缩图片后重试。'
+            : stage === 'upload' ? '参考图上传失败，请稍后重试。' : '暂时无法确认参考图保存状态，请稍后重试。';
           await compensateReferenceWrite(admin, userId, uploadId, storagePath,
-            temporaryFailure('参考图保存失败，请稍后重试。'));
+            temporaryFailure(message));
         }
 
         return NextResponse.json(referenceUploadResponseSchema.parse({

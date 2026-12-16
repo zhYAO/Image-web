@@ -34,10 +34,19 @@ describe('CAPTCHA survives the browser → route → Supabase boundary', () => {
     if (method === 'resetPasswordForEmail') expect(mocks.auth[method]).toHaveBeenCalledWith('audit@example.com', options);
     else expect(mocks.auth[method]).toHaveBeenCalledWith(expect.objectContaining({ email: 'audit@example.com', options }));
   });
+  it('reports a rejected dummy widget as a configuration error instead of asking for another challenge', async () => {
+    vi.stubEnv('NEXT_PUBLIC_TURNSTILE_SITE_KEY', '1x00000000000000000000AA');
+    mocks.auth.signInWithPassword.mockResolvedValue({ data: null, error: {
+      code: 'captcha_failed', status: 400, message: 'captcha protection: request disallowed (invalid-input-response)',
+    } });
+    const response = await login(request('login', 'test-token'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ message: expect.stringContaining('测试站点配置'), retryable: false });
+  });
   it.each(flows)('$name rejects missing challenges before consuming attempt limits', async ({ name, post, method }) => {
     const response = await post(request(name));
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ message: expect.stringMatching(/安全验证/) });
+    expect(await response.json()).toMatchObject({ message: expect.stringMatching(/安全验证/), details: { field: 'captchaToken' } });
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.auth[method]).not.toHaveBeenCalled();
   });
@@ -46,5 +55,30 @@ describe('CAPTCHA survives the browser → route → Supabase boundary', () => {
     const response = await post(request(name, 'fresh-challenge'));
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ message: expect.stringMatching(/安全验证/) });
+  });
+  it.each(flows)('$name reports an invalid Turnstile secret as a service failure', async ({ name, post, method }) => {
+    mocks.auth[method].mockResolvedValue({ data: null, error: {
+      code: 'captcha_failed', status: 400,
+      message: 'captcha protection: request disallowed (invalid-input-secret)',
+    } });
+    const response = await post(request(name, 'fresh-challenge'));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: 'network', message: '安全验证服务暂不可用，请稍后再试。', retryable: true,
+    });
+  });
+  it.each(['missing-input-secret', 'internal-error', 'invalid-input-response, invalid-input-secret'])('treats provider error %s as service unavailable', async reason => {
+    mocks.auth.signInWithPassword.mockResolvedValue({ data: null, error: {
+      code: 'captcha_failed', status: 400, message: `captcha protection: request disallowed (${reason})`,
+    } });
+    expect((await login(request('login', 'fresh-challenge'))).status).toBe(503);
+  });
+  it.each(['timeout-or-duplicate', 'invalid-input-response'])('allows retry with a new challenge after %s', async reason => {
+    mocks.auth.signInWithPassword.mockResolvedValue({ data: null, error: {
+      code: 'captcha_failed', status: 400, message: `captcha protection: request disallowed (${reason})`,
+    } });
+    const response = await login(request('login', 'fresh-challenge'));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'bad_request', message: expect.stringMatching(/重新验证/), details: { field: 'captchaToken' } });
   });
 });

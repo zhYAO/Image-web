@@ -15,7 +15,7 @@ const meta={schemaVersion:1,backendRelease:'a'.repeat(40),api:{major:1,minor:0},
 const descriptor={apiRequirements:{major:1,minMinor:0,capabilities:['runtime.meta.v1']},allowedBackendReleases:[meta.backendRelease]};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it('discards a late previous-owner create-session rejection',async()=>{
- clearWorkspaceAssetCaches(); window.history.replaceState(null,'','/workspace'); window.sessionStorage.clear(); useWorkspaceStore.getState().reset();
+ clearWorkspaceAssetCaches(); window.history.replaceState(null,'','/workspace?view=chat'); window.sessionStorage.clear(); useWorkspaceStore.getState().reset();
  vi.stubGlobal('matchMedia',()=>({matches:true,addEventListener(){},removeEventListener(){}}));
  vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}}); vi.stubGlobal('scrollTo',()=>{});
  let currentOwner=ownerA; let failCreate:((error:Error)=>void)|undefined;
@@ -43,7 +43,7 @@ it('discards a late previous-owner create-session rejection',async()=>{
  act(()=>notifyAuthChange(false));
  await waitFor(()=>expect(screen.queryByLabelText('创作输入')).toBeNull());
  currentOwner=ownerB;
- act(()=>{notifyAuthChange(true);window.history.pushState(null,'','/workspace');window.dispatchEvent(new PopStateEvent('popstate'));});
+ act(()=>{notifyAuthChange(true);window.history.pushState(null,'','/workspace?view=chat');window.dispatchEvent(new PopStateEvent('popstate'));});
  const bInput=await screen.findByLabelText('创作输入',{}, {timeout:20000});
  expect((bInput as HTMLTextAreaElement).value).toBe('');
  await act(async()=>{failCreate?.(new Error('late create-session connection failure'));await Promise.resolve();});
@@ -52,7 +52,7 @@ it('discards a late previous-owner create-session rejection',async()=>{
 },30000);
 
 it('does not continue previous-owner creation with a business POST',async()=>{
- clearWorkspaceAssetCaches(); window.history.replaceState(null,'','/workspace'); window.sessionStorage.clear(); useWorkspaceStore.getState().reset();
+ clearWorkspaceAssetCaches(); window.history.replaceState(null,'','/workspace?view=chat'); window.sessionStorage.clear(); useWorkspaceStore.getState().reset();
  vi.stubGlobal('matchMedia',()=>({matches:true,addEventListener(){},removeEventListener(){}}));
  vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}}); vi.stubGlobal('scrollTo',()=>{});
  let currentOwner=ownerA; let finishCreate:((response:Response)=>void)|undefined; let postedChat:unknown;
@@ -81,7 +81,7 @@ it('does not continue previous-owner creation with a business POST',async()=>{
  act(()=>notifyAuthChange(false));
  await waitFor(()=>expect(screen.queryByLabelText('创作输入')).toBeNull());
  currentOwner=ownerB;
- act(()=>{notifyAuthChange(true);window.history.pushState(null,'','/workspace');window.dispatchEvent(new PopStateEvent('popstate'));});
+ act(()=>{notifyAuthChange(true);window.history.pushState(null,'','/workspace?view=chat');window.dispatchEvent(new PopStateEvent('popstate'));});
  const bInput=await screen.findByLabelText('创作输入',{}, {timeout:20000});
  expect((bInput as HTMLTextAreaElement).value).toBe('');
  await act(async()=>{finishCreate?.(Response.json({session:{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',status:'active',title:'A session',createdAt:'2026-10-30T00:00:00.000Z',updatedAt:'2026-10-30T00:00:00.000Z'}}));await Promise.resolve();});

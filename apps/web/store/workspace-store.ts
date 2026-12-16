@@ -60,7 +60,7 @@ type WorkspaceUiState = WorkspaceSlice & ComposerSlice & {
 
 const emptyComposer = (): ComposerState => ({
   draft: '', explicitImageToolEnabled: false, selectedSkillId: undefined, skillValues: {},
-  aspectRatio: '1:1', resolution: '2K', count: 1, selectedChatModel: 'doubao',
+  aspectRatio: '1:1', resolution: '1K', count: 1, selectedChatModel: 'gpt-6.1-sol',
   selectedProvider: undefined, selectedModelId: undefined, skillPromptOverride: undefined, references: [],
 });
 export const snapshotComposer = (state: ComposerState): ComposerState => Object.fromEntries(
@@ -118,7 +118,7 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
   setCount: (count) => set({ count }),
   setSelectedProvider: (selectedProvider) => set({ selectedProvider }),
   setSelectedModelId: (selectedModelId) => set({ selectedModelId }),
-  setSelectedChatModel: (value) => set({ selectedChatModel: isActiveChatModel(value)?value:'doubao' }),
+  setSelectedChatModel: (value) => set({ selectedChatModel: isActiveChatModel(value) ? value : 'gpt-6.1-sol' }),
   setSkillPromptOverride: (skillPromptOverride) => set({ skillPromptOverride }),
   setReferences: (value) => set((state) => ({ references: typeof value === 'function' ? value(state.references) : value })),
   selectSkill: (selectedSkillId) =>

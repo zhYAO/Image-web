@@ -111,11 +111,6 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     expect(exportCall[1].p_input.selections[0].generationId).toBe(ids.generation);
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
-  it('rejects the apparel engine rather than silently exporting its ZIP', async () => {
-    expect((await POST(request({}, 'http://localhost', '?engine=apparel-catalog'), context())).status).toBe(400);
-    expect(boundary.rpc).not.toHaveBeenCalled();
-    expect(fetcher).not.toHaveBeenCalled();
-  });
   it('keeps archived tasks downloadable', async () => {
     task.archived = true;
     expect((await POST(request(), context())).status).toBe(200);

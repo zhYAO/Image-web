@@ -22,12 +22,12 @@ insert into public.commerce_tasks(id,user_id,session_id) values(pg_temp.rid('tas
 insert into public.commerce_revisions(task_id,revision,plan) values(pg_temp.rid('task'),1,'{}');
 insert into public.commerce_runs(id,task_id,revision,request_id) values(pg_temp.rid('run'),pg_temp.rid('task'),1,pg_temp.rid('run-request'));
 update private.runtime_flags set enabled=true where flag='generation_enabled';
-update private.provider_runtime_config set enabled=true where provider='gemini';
-delete from private.provider_health_windows where provider='gemini';
+update private.provider_runtime_config set enabled=true where provider='openai';
+delete from private.provider_health_windows where provider='openai';
 insert into public.generation_batches(id,user_id,session_id,source,prompt,provider,model,config,idempotency_key,request_hash)
-select pg_temp.rid('batch-'||n),pg_temp.rid('owner'),pg_temp.rid(case when n=4 then 'second' else 'session' end),'direct','Product','gemini','gemini-3-pro-image','{}','ref-'||n,'hash' from generate_series(1,4) n;
+select pg_temp.rid('batch-'||n),pg_temp.rid('owner'),pg_temp.rid(case when n=4 then 'second' else 'session' end),'direct','Product','openai','gpt-image-2.6-flare','{}','ref-'||n,'hash' from generate_series(1,4) n;
 insert into public.generations(id,batch_id,provider,model,prompt,params,status,asset_status,storage_bucket,storage_path,asset_expires_at)
-select pg_temp.rid('generation-'||n),pg_temp.rid('batch-'||n),'gemini','gemini-3-pro-image','Product','{}','succeeded','active','generated','reference-test/generated-'||n,now()+interval '1 day' from generate_series(1,4) n;
+select pg_temp.rid('generation-'||n),pg_temp.rid('batch-'||n),'openai','gpt-image-2.6-flare','Product','{}','succeeded','active','generated','reference-test/generated-'||n,now()+interval '1 day' from generate_series(1,4) n;
 insert into public.commerce_run_items(run_id,task_id,slot_id,position,batch_id,generation_id,compatibility_hash,selection_version)
 select pg_temp.rid('run'),pg_temp.rid('task'),pg_temp.rid('slot-'||n),n,pg_temp.rid('batch-'||n),pg_temp.rid('generation-'||n),'hash',0 from generate_series(1,4) n;
 

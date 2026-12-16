@@ -19,7 +19,7 @@ export interface PreviewUsageRpcClient {
   rpc(
     name: string,
     input?: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: RpcError | null }>;
+  ): PromiseLike<{ data: unknown; error: RpcError | null; status?: number }>;
 }
 
 export interface PreviewUsageInput {
@@ -36,7 +36,7 @@ function usageFailure(error: RpcError | null) {
   if (diagnostic.includes('preview_quota_exceeded')) {
     return new ApiRouteError({
       code: 'quota_exceeded',
-      message: '公开预览额度已用完，请在 UTC 窗口重置后重试。',
+      message: '当前使用额度已用完，请在额度重置后重试。',
       retryable: false,
       status: 429,
     });
@@ -51,7 +51,7 @@ function usageFailure(error: RpcError | null) {
   }
   return new ApiRouteError({
     code: 'network',
-    message: '暂时无法核验公开预览额度，请稍后重试。',
+    message: '暂时无法核验使用额度，请稍后重试。',
     retryable: true,
     status: 503,
   });
@@ -77,15 +77,36 @@ export function createPreviewUsageGuard(client: PreviewUsageRpcClient) {
     },
 
     async reserve(input: PreviewUsageInput) {
-      const { data, error } = await client.rpc('reserve_preview_usage', {
+      const args = {
         p_business_key: input.businessKey,
         p_bytes: input.bytes ?? 0,
         p_correlation_id: input.correlationId,
         p_creates_session: input.createsSession,
         p_operation: input.operation,
         p_user_id: input.userId,
-      });
-      if (error || data !== true) throw usageFailure(error);
+      };
+      // reserve_preview_usage serializes by owner and deduplicates business keys.
+      // Only replay admission, never the protected mutation or a provider call.
+      const reserve = () => client.rpc('reserve_preview_usage', args);
+      let result = await reserve();
+      if (result.error && [0, 502, 503, 504].includes(result.status ?? -1)
+        && usageFailure(result.error).code === 'network') {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        result = await reserve();
+      }
+      if (!result.error && result.data === true) return;
+      const failure = usageFailure(result.error);
+      if (failure.code === 'network') {
+        // Never log the raw PostgREST error, which can contain request details.
+        const reason = result.status === 0
+          ? (result.error?.message?.startsWith('AbortError') ? 'timeout' : 'transport')
+          : result.status ?? 'unknown';
+        reportServerError(failure, {
+          correlationId: input.correlationId,
+          operation: `preview_usage_reserve_${input.operation}_${reason}`,
+        });
+      }
+      throw failure;
     },
   };
 }

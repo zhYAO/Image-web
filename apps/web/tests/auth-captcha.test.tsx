@@ -42,6 +42,15 @@ describe('formal email authentication CAPTCHA', () => {
     expect(screen.getByRole('status')).toHaveTextContent('安全验证已通过');
   });
 
+  it.each([['110200', '当前域名未获'], ['110110', '站点配置无效']])('blocks %s without a futile retry', async (code, message) => {
+    render(<AuthPanel />);
+    const options = await solve();
+    act(() => options['error-callback'](code));
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(screen.queryByRole('button', { name: '重新验证' })).toBeNull();
+    expect(within(screen.getByLabelText('邮箱').closest('form')!).getByRole('button', { name: '登录' })).toBeDisabled();
+  });
+
   it('reports widget and script failures and keeps submission blocked', async () => {
     render(<AuthPanel />);
     const options = await solve();

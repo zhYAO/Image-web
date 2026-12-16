@@ -38,14 +38,13 @@ select ok(
   ),
   'service role can reserve usage after server authorization'
 );
-select is(public.assert_chat_provider_available('doubao'), false, 'doubao chat provider still requires explicit enablement');
--- MiniMax was retired on 2026-11-05 with its history preserved, so the runtime
--- row stays disabled and the health surface reports it unavailable.
-select is(public.assert_chat_provider_available('minimax'), false, 'retired minimax chat provider stays disabled');
+select is(public.assert_chat_provider_available('gpt-6.1-sol'), false, 'gpt-6.1-sol chat provider requires explicit enablement');
+-- Retired providers have no runtime rows and stay unavailable.
+select is(public.assert_chat_provider_available('openai'), false, 'openai image provider starts disabled');
 select is(
-  (select item ->> 'status' from jsonb_array_elements(public.get_provider_health()) item where item ->> 'provider' = 'minimax'),
+  (select item ->> 'status' from jsonb_array_elements(public.get_provider_health()) item where item ->> 'provider' = 'gpt-6.1-sol'),
   'unavailable',
-  'a retired provider surfaces unavailable instead of degraded'
+  'a disabled provider surfaces unavailable instead of degraded'
 );
 
 -- config.enabled remains the authoritative gate: a recent failure window must
@@ -53,22 +52,22 @@ select is(
 insert into private.provider_health_windows
   (provider, window_start, total_count, error_count, state)
 values
-  ('minimax', timezone('utc', now()), 10, 9, 'unavailable')
+  ('gpt-6.1-sol', timezone('utc', now()), 10, 9, 'unavailable')
 on conflict (provider, window_start) do update set state = excluded.state;
 select is(
-  public.assert_chat_provider_available('minimax'),
+  public.assert_chat_provider_available('gpt-6.1-sol'),
   false,
-  'a recent unavailable window cannot re-enable a retired provider'
+  'a recent unavailable window cannot re-enable a disabled provider'
 );
 select is(
-  (select item ->> 'status' from jsonb_array_elements(public.get_provider_health()) item where item ->> 'provider' = 'minimax'),
+  (select item ->> 'status' from jsonb_array_elements(public.get_provider_health()) item where item ->> 'provider' = 'gpt-6.1-sol'),
   'unavailable',
-  'a retired provider stays unavailable regardless of recent samples'
+  'a disabled provider stays unavailable regardless of recent samples'
 );
 select is(
-  (select item ->> 'status' from jsonb_array_elements(public.get_provider_health()) item where item ->> 'provider' = 'gemini'),
+  (select item ->> 'status' from jsonb_array_elements(public.get_provider_health()) item where item ->> 'provider' = 'openai'),
   'unavailable',
-  'disabled image providers are reported unavailable'
+  'disabled image provider is reported unavailable'
 );
 select ok(
   exists (

@@ -11,15 +11,15 @@
       "path": "/api/chat",
       "source": "apps/web/app/api/chat/route.ts",
       "beforeSha256": "25d68df36cce9849a4189d803b23391609747f1b9083d04365f95d5020ee3dcb",
-      "afterSha256": "7fd2ceb5b7ab7d546260c8c6992589a73d0db4b2b8409987a52a0fd98f3c2231",
-      "reason": "2026-11-05 user-approved MiniMax retirement and OpenAI chat additions; preserve historical recovery and existing DTO methods, new providers disabled pending safe configuration. OpenAI relay requires a funded chat request; unsupported unfunded and optimization paths fail before new work. Doubao transport also requires a durable funded request; unpriced preview fails closed before session or quota mutation. Route duration allows a healthy metered stream to finish within the bounded relay budget."
+      "afterSha256": "dfae09e11670cebc87a5b7636d53dba7c0427be0cd14f52e94b73d42f109cae4",
+      "reason": "2026-12-10 user-approved OpenAI-only refactor (gpt-6.1-sol) rebased on latest main: removed MiniMax/Doubao/gpt-6-astra chat branches while preserving verified identity, origin checks, SSE contract, bounded stream duration, and billed Edge relay guard."
     },
     {
       "path": "/api/uploads",
       "source": "apps/web/app/api/uploads/route.ts",
       "beforeSha256": "66ad3c251ab5adc663ccd1ecd948d8ea1ce416d5ca05d97e07bf9793cdab0c66",
-      "afterSha256": "488b9ace5a963671cc067cda87ab40ea6ef935f60bd6de1add35606566631b5b",
-      "reason": "Bound upload ingestion before parsing and retain route-owned identity/cookie checks, GET/POST DTOs and durable reference intents."
+      "afterSha256": "aa3746a2396fe26ea2ae4159f6e6d8eb7ffe93330e0883082f2c952e52e96242",
+      "reason": "Bound upload ingestion before parsing and retain route-owned identity/cookie checks, GET/POST DTOs and durable reference intents. Distinguish upload timeouts from finalization failures, retaining compensation and safe diagnostics."
     },
     {
       "path": "/api/creative-tasks/mock-apparel-render",
@@ -32,22 +32,22 @@
       "path": "/api/creative-text/optimize",
       "source": "apps/web/app/api/creative-text/optimize/route.ts",
       "beforeSha256": "d980214308fa1b2418062f3c3cb603427f2a6ecaed1ed03c9870a40c6f2ea4ec",
-      "afterSha256": "6ac3b5a3c3231a42378a905bc540dc4ed3e468a69674ce9edbabbb38decbebfd",
-      "reason": "2026-11-05 user-approved MiniMax retirement: prevent new retired provider calls while preserving historical recovery and existing method contracts. OpenAI relay requires a funded chat request; unsupported unfunded and optimization paths fail before new work. Doubao transport also requires a durable funded request; unpriced preview fails closed before session or quota mutation."
+      "afterSha256": "097c1bcd30175ec45d824e7f7135986017596f0cb8e4522ccfe5cd8f5296bb6e",
+      "reason": "2026-12-10 user-approved OpenAI-only refactor (gpt-6.1-sol): removed Doubao/MiniMax/gpt-6-astra branches and reasoningSplit option while preserving verified identity, origin checks, and billed Edge relay."
     },
     {
       "path": "/api/health/providers",
       "source": "apps/web/app/api/health/providers/route.ts",
       "beforeSha256": "8008ff38d2ade0e0cf382f073102988694665d77dd907b605212c651c1b43fda",
-      "afterSha256": "18515f3c6928ea3bdfaf8bf54b16a72f1f91a42adb0ffdf64595f16df5880d37",
-      "reason": "2026-11-05 user-approved MiniMax retirement: prevent new retired provider calls while preserving historical recovery and existing method contracts."
+      "afterSha256": "20fa5e83fe4c5007dc83d30396389b546040879379884bd80bb8efa05d93bd05",
+      "reason": "Only return health for active GPT Image providers and publish current model capabilities. Preserve the verified-user check and provider status response contract."
     },
     {
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "8fc6545d7934854030e103cbb513619f69be44316a02bc4ac6b86a79f8b2a81d",
-      "reason": "Read authorized export metadata in batches and stream private Storage objects within the existing byte and expiry limits."
+      "afterSha256": "b495a8f37bbc389beace38d0e2de4ab7bc60b1d4bdb8f6cf4223c39cbcd363ce",
+      "reason": "Read authorized export metadata in batches and overlap up to two private Storage reads with rendering. Preserve selection order, byte limits and expiry checks."
     },
     {
       "path": "/api/creative-batches/[id]/download",

@@ -15,7 +15,7 @@ function validate(ledger) {
   const requests = new Set();
   for (const item of ledger.attempts) {
     if (!item.caseId || ids.has(item.caseId) || !item.requestId || requests.has(item.requestId)
-      || item.provider !== 'seedream' || !Object.hasOwn(IMAGE_LIMITS, item.category)
+      || item.provider !== 'openai' || !Object.hasOwn(IMAGE_LIMITS, item.category)
       || !Number.isInteger(item.count) || item.count < 1 || !statuses.has(item.status)) {
       throw new Error('Invalid or duplicated attempt in budget ledger.');
     }
@@ -47,7 +47,7 @@ export function updateBudget(file, command, input = {}) {
     }
     const ledger = readBudget(file);
     if (command === 'reserve') {
-      if (input.provider !== 'seedream') throw new Error('Only Seedream is authorized.');
+      if (input.provider !== 'openai') throw new Error('Only OpenAI is authorized.');
       if (!input.caseId || !Object.hasOwn(IMAGE_LIMITS, input.category)
         || !Number.isInteger(input.count) || input.count < 1) throw new Error('Require case ID, category and positive image count.');
       const existing = ledger.attempts.find(x => x.caseId === input.caseId);

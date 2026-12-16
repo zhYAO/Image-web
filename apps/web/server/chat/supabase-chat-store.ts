@@ -82,7 +82,7 @@ export class SupabaseChatStore {
     if (data !== true) {
       throw new ApiRouteError({
         code: 'provider_error',
-        message: '所选聊天服务暂时不可用，请选择其他 provider。',
+        message: '聊天服务暂未启用，请稍后重试。',
         retryable: true,
         status: 503,
       });

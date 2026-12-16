@@ -34,7 +34,7 @@ interface ChatTurnDependencies {
         aspectRatio: '1:1';
         count: 1;
         referenceIds?: string[];
-        resolution: '2K';
+        resolution: '1K';
       };
       prompt: string;
       provider?: string;
@@ -88,7 +88,7 @@ export function createChatTurnRunner(dependencies: ChatTurnDependencies) {
             aspectRatio: '1:1',
             count: 1,
             referenceIds: input.images?.length ? input.images : undefined,
-            resolution: '2K',
+            resolution: '1K',
           },
           prompt: input.message,
           provider: input.imageProvider,
@@ -108,7 +108,7 @@ export function createChatTurnRunner(dependencies: ChatTurnDependencies) {
       return;
     }
 
-    const provider = input.chatModel ?? 'doubao';
+    const provider = input.chatModel ?? 'gpt-6.1-sol';
     const recordResult = async (isError: boolean) => {
       try {
         await dependencies.recordProviderResult(provider, isError);
@@ -129,7 +129,7 @@ export function createChatTurnRunner(dependencies: ChatTurnDependencies) {
         if (!content) throw new ChatProviderFailure('stream_interrupted', false);
       } catch (error: unknown) {
         const retryable = error instanceof ChatProviderFailure && error.retryable;
-        if (provider==='doubao' && attempt === 0 && !emittedThisAttempt && retryable) continue;
+        if (attempt === 0 && !emittedThisAttempt && retryable) continue;
         console.warn('[chat] provider failed', { correlationId: input.correlationId, provider, code: error instanceof ChatProviderFailure ? error.code : 'unexpected_error' });
         await recordResult(true);
         yield streamError(error);

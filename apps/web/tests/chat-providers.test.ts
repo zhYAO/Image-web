@@ -15,21 +15,23 @@ async function collect(stream: AsyncIterable<string>) {
 describe('chat provider SSE adapter', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it('separates compatible reasoning from structured field output when requested', async () => {
-    const frames = [
-      { choices: [{ delta: { reasoning_details: [{ text: 'internal analysis' }] } }] },
-      { choices: [{ delta: { content: '{"text":"清晰标题"}' }, finish_reason: 'stop' }] },
-    ];
-    const fetcher = vi.fn().mockResolvedValue(new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')));
-    const result = await collect(streamOpenAiCompatibleChat({ apiKey: 'test', endpoint: 'https://provider.example', fetcher, message: 'title', model: 'chat-model', reasoningSplit: true }));
-    expect(result.join('')).toBe('{"text":"清晰标题"}');
-    expect(JSON.parse(fetcher.mock.calls[0]?.[1]?.body ?? '{}').reasoning_split).toBe(true);
+  it('resolves gpt-6.1-sol to the OpenAI chat edge relay when enabled', () => {
+    vi.stubEnv('ZIMAGE_OPENAI_ENABLED', 'true');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://project.supabase.co');
+    vi.stubEnv('SUPABASE_SECRET_KEY', 'sb_secret_test');
+    expect(resolveChatProvider('gpt-6.1-sol')).toMatchObject({
+      apiKey: 'sb_secret_test',
+      edgeRelay: true,
+      endpoint: 'https://project.supabase.co/functions/v1/openai-chat',
+      model: 'gpt-6.1-sol',
+      provider: 'gpt-6.1-sol',
+    });
   });
 
-  it('rejects retired MiniMax even when credentials remain configured', () => {
-    vi.stubEnv('MINIMAX_API_KEY','retained-test-key');
-    vi.stubEnv('ZIMAGE_MINIMAX_CHAT_MODEL','MiniMax-M3');
-    expect(()=>resolveChatProvider('minimax')).toThrow(ChatProviderFailure);
+  it('rejects unsupported legacy providers', () => {
+    expect(() => resolveChatProvider('doubao')).toThrow(ChatProviderFailure);
+    expect(() => resolveChatProvider('minimax')).toThrow(ChatProviderFailure);
+    expect(() => resolveChatProvider('gpt-6-astra')).toThrow(ChatProviderFailure);
   });
 
   it('parses fragmented OpenAI-compatible SSE and ignores terminal usage chunks', async () => {

@@ -126,6 +126,15 @@ function streamingEmphasis(this: { parse: (source: string) => MarkdownNode }) {
   };
 }
 
+// Stable renderer identities keep paragraphs and links mounted across SSE deltas.
+const MarkdownLink: NonNullable<Components['a']> = ({ href, children, title }) =>
+  <a href={href} title={title} rel="noopener noreferrer" target="_blank">{children}</a>;
+const MarkdownParagraph: NonNullable<Components['p']> = ({ node, children }) => {
+  const hasImage = (element: NonNullable<typeof node>): boolean => element.children.some((child) =>
+    child.type === 'element' && (child.tagName === 'img' || hasImage(child)));
+  return node && hasImage(node) ? <div>{children}</div> : <p>{children}</p>;
+};
+
 export function SafeMarkdown({ children, className, imageComponent, streaming = false }: {
   children: string;
   streaming?: boolean;
@@ -136,14 +145,10 @@ export function SafeMarkdown({ children, className, imageComponent, streaming = 
     remarkPlugins={streaming ? [remarkGfm, streamingEmphasis] : [remarkGfm]}
     urlTransform={safeMarkdownUrl}
     components={{
-      a: ({ href, children, title }) => <a href={href} title={title} rel="noopener noreferrer" target="_blank">{children}</a>,
+      a: MarkdownLink,
       img: imageComponent ?? SafeImage,
       pre: CodeBlock,
-      p: ({ node, children }) => {
-        const hasImage = (element: NonNullable<typeof node>): boolean => element.children.some((child) =>
-          child.type === 'element' && (child.tagName === 'img' || hasImage(child)));
-        return node && hasImage(node) ? <div>{children}</div> : <p>{children}</p>;
-      },
+      p: MarkdownParagraph,
     }}
   >{children}</ReactMarkdown></div>;
 }

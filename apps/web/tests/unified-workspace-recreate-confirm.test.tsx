@@ -16,8 +16,8 @@ vi.mock('@/features/workspace/WorkspaceTimeline', () => ({
   </>,
 }));
 const batch: GenerationBatch = {
-  id: 'batch-1', sessionId: 'source-session', source: 'direct', prompt: 'test', provider: 'seedream', model: 'seedream-5.0-flash',
-  config: { aspectRatio: '1:1', count: 3, resolution: '2K' }, createdAt: '2026-10-29T00:00:00Z', status: 'failed',
+  id: 'batch-1', sessionId: 'source-session', source: 'direct', prompt: 'test', provider: 'openai', model: 'gpt-image-2.6-flare',
+  config: { aspectRatio: '1:1', count: 3, resolution: '1K' }, createdAt: '2026-10-29T00:00:00Z', status: 'failed',
   assets: [{ id: 'asset-1', status: 'failed' }, { id: 'asset-2', status: 'failed', error: { code: 'CONFLICT', message: 'reconcile', retryable: false } }, { id: 'asset-3', status: 'succeeded' }],
 };
 class Gateway extends CapturingGateway {

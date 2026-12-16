@@ -252,38 +252,56 @@
   cursor: pointer;
 }
 .thumbnails {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-  text-align: left;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(82px, 100%), 1fr));
+  gap: 14px 12px;
+  margin: 2px 3px 10px;
 }
 .thumbnails > div {
   position: relative;
-  width: 76px;
+  min-width: 0;
 }
-.thumbnails img {
-  object-fit: cover;
-  border-radius: 7px;
+.thumbnails .thumbnailPreview, .thumbnails > div > svg {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 11px;
+  border: 1px solid var(--z-border);
+  background: var(--z-panel);
+  overflow: hidden;
+  cursor: zoom-in;
 }
-.thumbnails button {
+.thumbnails .thumbnailPreview:hover { border-color: var(--z-primary); }
+.thumbnails .thumbnailPreview img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.thumbnails .thumbnailRemove {
   position: absolute;
-  right: -5px;
-  top: -5px;
-  border: 0;
+  right: -6px;
+  top: -6px;
+  border: 1px solid var(--z-border);
   background: var(--z-panel);
   color: var(--z-text);
   box-shadow: 0 1px 5px #0002;
   border-radius: 50%;
-  width: 21px;
-  height: 21px;
+  width: 23px;
+  height: 23px;
+  padding: 0;
   display: grid;
   place-items: center;
-  z-index: 1;
+  cursor: pointer;
 }
+.thumbnails .thumbnailRemove:hover { color: var(--z-primary); }
 .thumbnails small {
   display: block;
-  max-width: 76px;
+  margin-top: 5px;
+  max-width: 100%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2559,3 +2577,5 @@ height: calc(100svh - var(--shell-pad) * 2 - var(--topbar-height));
 .emptyProductPreview > .mainArt { width:100%; flex:1; }
 .uploadHint { margin:0; font-size:11px; line-height:1.7; text-align:center; color:var(--z-muted); }
 @media(max-width:767px) { .settingGrid:has([aria-label="A+ 输出规格"]) { grid-template-columns:minmax(0,1fr); } .sceneGrid small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.65; } }
+
+.referenceKind { display: block; color: var(--z-muted); font-size: 11px; }

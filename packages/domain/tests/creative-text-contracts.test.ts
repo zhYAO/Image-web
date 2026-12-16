@@ -49,4 +49,11 @@ describe('structured commerce copy contracts', () => {
     expect(() => creativeListingCopySchema.parse({ ...listing, title: '字'.repeat(301) })).toThrow();
     expect(() => creativeListingCopySchema.parse({ ...listing, extra: '' })).toThrow();
   });
+
+  it('accepts only gpt-6.1-sol for chatModel and rejects removed non-GPT models', () => {
+    expect(creativeTextOptimizeRequestSchema.parse({ field: 'name', text: '陶瓷杯', chatModel: 'gpt-6.1-sol' }).chatModel).toBe('gpt-6.1-sol');
+    expect(() => creativeTextOptimizeRequestSchema.parse({ field: 'name', text: '陶瓷杯', chatModel: 'doubao' })).toThrow();
+    expect(() => creativeTextOptimizeRequestSchema.parse({ field: 'name', text: '陶瓷杯', chatModel: 'minimax' })).toThrow();
+    expect(() => creativeTextOptimizeRequestSchema.parse({ field: 'name', text: '陶瓷杯', chatModel: 'gpt-6-astra' })).toThrow();
+  });
 });

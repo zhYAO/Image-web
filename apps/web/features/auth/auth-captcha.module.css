@@ -28,6 +28,8 @@
 }
 .challenge:is(
     [data-status="failed"],
+    [data-status="domain"],
+    [data-status="site-key"],
     [data-status="expired"],
     [data-status="script-failed"]
   )

@@ -29,6 +29,19 @@ function sse(frames: string[]): Response {
 }
 
 describe('HttpWorkspaceGateway', () => {
+  it('shares an in-flight status request but refreshes after activation', async () => {
+    const status = (state: string) => json({
+      registryVersion: 'v1', capabilities: [],
+      health: [{ provider: 'openai', checkedAt: '2026-12-13T01:02:03Z', status: state }],
+    });
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(status('unavailable')).mockResolvedValueOnce(status('healthy'));
+    const gateway = new HttpWorkspaceGateway({ fetcher });
+    const [, health] = await Promise.all([gateway.getProviderCapabilities(), gateway.getProviderHealth()]);
+    expect(health[0]?.status).toBe('unavailable');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await gateway.getProviderHealth())[0]?.status).toBe('healthy');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
   it('normalizes the upload copy used by direct images while retaining the original reference', async () => {
     const file = new File([referencePng], 'reference.jpg', { type: 'image/jpeg' });
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
@@ -40,10 +53,10 @@ describe('HttpWorkspaceGateway', () => {
         return json({ id: generationId, name: uploaded.name, mimeType: uploaded.type, size: uploaded.size, width: 64, height: 48, expiresAt: '2026-11-01T00:00:00Z' }, 201);
       }
       if (path === '/api/image') return json({ batchId, sessionId, status: 'pending' }, 202);
-      return json({ batch: { id: batchId, sessionId, provider: 'seedream', model: 'doubao-seedream-5.0-pro', prompt: '商品图', source: 'direct', status: 'pending', config: { aspectRatio: '1:1', count: 1, resolution: '2K' }, createdAt: '2026-10-12T00:00:00Z', assets: [{ id: generationId, status: 'pending' }] } });
+      return json({ batch: { id: batchId, sessionId, provider: 'openai', model: 'gpt-image-2.6-flare', prompt: '商品图', source: 'direct', status: 'pending', config: { aspectRatio: '1:1', count: 1, resolution: '1K' }, createdAt: '2026-10-12T00:00:00Z', assets: [{ id: generationId, status: 'pending' }] } });
     });
     const gateway = new HttpWorkspaceGateway({ fetcher });
-    await expect(gateway.submitImage({ sessionId, prompt: '商品图', aspectRatio: '1:1', resolution: '2K', count: 1, references: [{ file, name: file.name, mimeType: file.type, size: file.size }] })).resolves.toMatchObject({ id: batchId });
+    await expect(gateway.submitImage({ sessionId, prompt: '商品图', aspectRatio: '1:1', resolution: '1K', count: 1, references: [{ file, name: file.name, mimeType: file.type, size: file.size }] })).resolves.toMatchObject({ id: batchId });
     expect(file.name).toBe('reference.jpg');
     expect(file.type).toBe('image/jpeg');
     expect(fetcher).toHaveBeenCalledTimes(3);
@@ -117,12 +130,12 @@ describe('HttpWorkspaceGateway', () => {
     let signatures = 0;
     const batch = {
       assets: [{ id: generationId, status: 'succeeded' }, { id: '40000000-0000-4000-8000-0000000000a2', status: 'processing' }],
-      config: { aspectRatio: '1:1', count: 2, resolution: '2K' },
+      config: { aspectRatio: '1:1', count: 2, resolution: '1K' },
       createdAt: '2026-09-16T09:00:00.000Z',
       id: batchId,
-      model: 'seedream-5.0-flash',
+      model: 'gpt-image-2.6-flare',
       prompt: '商品图',
-      provider: 'seedream',
+      provider: 'openai',
       sessionId,
       source: 'direct',
       status: 'processing',
@@ -179,12 +192,12 @@ describe('HttpWorkspaceGateway', () => {
       .mockResolvedValueOnce(json({ batchId, sessionId, status: 'pending' }, 202))
       .mockResolvedValueOnce(json({ batch: {
         assets: [{ id: '40000000-0000-4000-8000-0000000000a1', status: 'pending' }],
-        config: { aspectRatio: '1:1', count: 1, resolution: '2K' },
+        config: { aspectRatio: '1:1', count: 1, resolution: '1K' },
         createdAt: '2026-08-24T00:00:00.000Z',
         id: batchId,
-        model: 'doubao-seedream-5.0-pro',
+        model: 'gpt-image-2.6-flare',
         prompt: '商品图',
-        provider: 'seedream',
+        provider: 'openai',
         sessionId,
         source: 'direct',
         status: 'pending',
@@ -197,7 +210,7 @@ describe('HttpWorkspaceGateway', () => {
       count: 1,
       prompt: '商品图',
       references: [{ file, mimeType: file.type, name: file.name, size: file.size }],
-      resolution: '2K',
+      resolution: '1K',
       sessionId,
     })).resolves.toMatchObject({ id: batchId, status: 'pending' });
 
@@ -231,12 +244,12 @@ describe('HttpWorkspaceGateway', () => {
       .mockResolvedValueOnce(json({ batchId, sessionId, status: 'pending' }, 202))
       .mockResolvedValueOnce(json({ batch: {
         assets: [{ id: generationId, status: 'pending' }],
-        config: { aspectRatio: '1:1', count: 1, resolution: '2K' },
+        config: { aspectRatio: '1:1', count: 1, resolution: '1K' },
         createdAt: '2026-08-24T00:00:00.000Z',
         id: batchId,
-        model: 'doubao-seedream-5.0-pro',
+        model: 'gpt-image-2.6-flare',
         prompt: '商品图',
-        provider: 'seedream',
+        provider: 'openai',
         sessionId,
         source: 'direct',
         status: 'pending',

@@ -993,6 +993,16 @@ export type Database = {
         }
         Returns: Json
       }
+      openai_text_relay: {
+        Args: {
+          p_action: string
+          p_operation: string
+          p_payload?: Json
+          p_request_id: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
       promote_commerce_reference: {
         Args: {
           p_generation_id: string

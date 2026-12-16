@@ -23,10 +23,12 @@ export async function GET() {
         status: 503,
       });
     }
-    return NextResponse.json(providerStatusResponseSchema.parse({
+    const status = providerStatusResponseSchema.parse({
       capabilities: IMAGE_PROVIDER_CAPABILITIES,
-      health: (data as Array<{provider:string}>).filter(item => item.provider !== 'minimax'),
+      health: data,
       registryVersion: MODEL_REGISTRY_VERSION,
-    }));
+    });
+    status.health = status.health.filter(item => status.capabilities.some(entry => entry.provider === item.provider));
+    return NextResponse.json(status);
   });
 }

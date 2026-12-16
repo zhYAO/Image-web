@@ -1,0 +1,105 @@
+.studioHome { width: min(960px, calc(100% - 72px)); margin: 0 auto; padding: clamp(42px, 8.5vh, 104px) 0 42px; }
+
+.mark {
+  display: inline-grid; place-content: center; width: 31px; height: 31px; box-sizing: border-box;
+  color: #7050ad; font-size: 20px; font-weight: 750; line-height: 1; border: 2px solid #7050ad; border-radius: 10px;
+}
+.nav { display: grid; flex: none; gap: 3px; margin: 15px 0 0; padding-bottom: 13px; border-bottom: 1px solid #eeecf1; }
+.nav button, .help, .account, .tabs button, .shortcuts button, .tools a, .library :is(a, button), .sectionTitle {
+  display: inline-flex; align-items: center; gap: 8px; font-size: 14px; line-height: 1.45; font-weight: 450;
+  background: none; text-decoration: none; border: none; cursor: pointer; color: #484353; padding: 0;
+}
+.nav button { width: 100%; min-height: 39px; border-radius: 10px; padding: 0 13px; gap: 12px; }
+.nav[data-collapsed="true"] button { padding: 0; justify-content: center; }
+.nav button svg { stroke-width: 1.75; color: #706a7c; }
+.nav button:not(.navTitle):hover { background: #f7f5fa; }
+.nav button[aria-current="page"] { color: #65439c; background: #f2ecfb; font-weight: 600; }
+.nav button[aria-current="page"] svg { color: #7050ad; }
+.nav .navTitle { color: #847e8e; font-size: 12px; margin-top: 8px; justify-content: space-between; }
+.navTitle span { color: #7050ad; opacity: 0; }
+.navTitle:is(:hover, :focus-visible) span { opacity: 1; }
+.account { padding: 13px 4px; border-top: 1px solid #eceaf2; font-size: 14px; color: #292631; gap: 10px; flex: none; }
+.account > span { display: grid; place-content: center; width: 34px; height: 34px; border-radius: 50%; background: #eee7fa; color: #7050ad; font-size: 17px; font-weight: 650; }
+.account div { flex: 1; font-weight: 550; }
+.account small { display: block; font-size: 12px; color: #777283; font-weight: 400; margin-top: 2px; }
+.account svg { color: #8b8695; }
+.help { font-size: 14px; color: #6c6779; min-height: 36px; }
+.help:hover, .library :is(a,button):hover, .example:hover, .account:hover { color: #65439c; }
+.guide { margin: 0; color: #514a61; padding-left: 21px; line-height: 1.75; }
+.guide li+li { margin-top: 12px; }
+.welcome { display: flex; gap: 11px; margin: 0 0 38px; justify-content: center; align-items: center; font-size: clamp(25px, 2.45vw, 34px); font-weight: 650; letter-spacing: -.04em; color: #272330; }
+.welcome svg { color: #7050ad; fill: #f0e8fc; }
+.modeBar, .tabs, .shortcuts, .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.modeBar { justify-content: space-between; margin-bottom: 13px; }
+.tabs { background: #eeedf3; padding: 4px; border-radius: 13px; gap: 2px; }
+.tabs button { border-radius: 10px; padding: 9px 20px; color: #6d667a; }
+.tabs button[aria-pressed="true"] { background: white; color: #65439c; box-shadow: 0 2px 5px #3527580c; font-weight: 600; }
+.shortcuts .example { padding: 9px; font-size: 13px; color: #716a7e; }
+.shortcuts .makeSet { padding: 10px 16px; background: #7050ad; color: white; border-radius: 11px; font-weight: 550; }
+.shortcuts .makeSet:hover { background: #604098; }
+.tools { margin: 20px auto 0; justify-content: center; }
+.tools a { border-radius: 999px; background: #fff; border: 1px solid #e5e2ec; font-size: 13px; min-height: 39px; padding: 0 18px; }
+.tools a svg { color: #7050ad; }
+.tools a:hover { border-color: #b39bd9; background: #fcfbff; }
+.library { width: min(1152px,calc(100% - 64px)); margin: 35px auto 24px; color: #26232f; }
+.library[data-section="recent"] { width: 100%; margin: clamp(32px, 6vh, 62px) 0 0; }
+.sectionTitle { width: 100%; justify-content: space-between; cursor: default; margin-bottom: 15px; }
+.sectionTitle h2 { margin: 0; font-size: 18px; font-weight: 620; }
+.sectionTitle :is(button,a) { color: #7050ad; font-size: 13px; }
+.library p { font-size: 14px; color: #716a7e; }
+.taskList { display: grid; gap: 12px; }
+.task, .taskList .draft { display: flex; gap: 20px; align-items: center; background: white; border: 1px solid #e4e1eb; border-radius: 16px; min-width: 0; padding: 16px 20px; }
+.cover { display: grid; place-items: center; width: 80px; height: 80px; flex: none; background: #faf9fc; border-radius: 12px; color: #9f91b9; overflow: hidden; }
+.cover :is(button, img, span) { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.taskName { display: grid; min-width: 0; flex: 1; gap: 5px; }
+.taskName a, .draft > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #282432; font-size: 15px; font-weight: 550; }
+.taskName span, .task time, .taskName small { color: #777181; font-size: 13px; }
+.taskState { background: #f3effb; color: #6746a0; font-size: 12px; border-radius: 7px; padding: 5px 9px; white-space: nowrap; }
+.taskState[data-ready="true"] { color: #21664b; background: #eaf7ef; }
+.taskLinks { display: flex; align-items: center; gap: 14px; }
+.taskLinks :is(a,button), .library .more { color: #65439c; font-size: 13px; min-height: 34px; }
+.taskLinks button { color: white; background: #7050ad; padding: 8px 14px; border-radius: 10px; }
+.taskLinks button:hover:not(:disabled) { background: #604098; color: white; }
+.library .draft { justify-content: center; font-size: 14px; color: #65439c; padding: 18px 12px; gap: 10px; }
+.library .draft svg { flex-shrink: 0; }
+.library[data-section="recent"] .taskList { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.library[data-section="recent"] .task { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 9px; padding: 10px 12px 12px; position: relative; }
+.library[data-section="recent"] .cover { width: 100%; height: clamp(112px,11vw,158px); grid-column: 1/-1; }
+.library[data-section="recent"] .taskState { position: absolute; left: 19px; top: 18px; }
+.library[data-section="recent"] .taskName span { font-size: 12px; }
+.library[data-section="recent"] .taskLinks button {
+  position: absolute; top: 16px; right: 18px; padding: 8px; min-width: 34px; justify-content: center;
+  background: #fffffff2; border: 1px solid #e4e1eb; color: #65439c;
+}
+.library[data-section="recent"] .taskLinks button:hover:not(:disabled) { background: #f3effb; }
+.library button:disabled { opacity: .55; cursor: wait; }
+.noTasks { min-height: 206px; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; background: white; border: 1px solid #e4e1eb; border-radius: 18px; }
+.noTasks :is(a, svg) { color: #7050ad; }
+@media (max-height: 780px) {
+  .nav { gap: 2px; margin-top: 9px; padding-bottom: 8px; }
+  .nav button { min-height: 34px; }
+  .studioHome { padding-top: 40px; }
+  .welcome { margin-bottom: 24px; }
+}
+@media (max-width: 1080px) {
+  .library[data-section="recent"] .taskList { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .task { gap: 10px; padding: 12px; }
+  .task time { display: none; }
+  .studioHome, .library { width: calc(100% - 42px); }
+}
+@media (max-width: 780px) {
+  .studioHome { width: calc(100% - 28px); padding-top: 34px; }
+  .library { width: calc(100% - 28px); }
+  .welcome { margin-bottom: 22px; }
+  .shortcuts .example { display: none; }
+  .task { flex-wrap: wrap; }
+  .taskName { flex-basis: 40%; }
+  .taskLinks { margin-left: auto; }
+  .cover { width: 50px; height: 50px; }
+  .tabs button { padding: 8px 12px; font-size: 13px; }
+  .shortcuts .makeSet { padding: 10px; font-size: 13px; }
+  .tools { gap: 8px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .tools a { justify-content: center; }
+  .help { font-size: 0; gap: 0; }
+  .taskState { font-size: 11px; }
+}

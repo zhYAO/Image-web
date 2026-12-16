@@ -36,7 +36,7 @@ export function LegalPage({
         <span className="zi-eyebrow">未批准草案 · 不构成正式协议</span>
         <h2>{title}草案</h2>
         <p>
-          本文本尚未经过正式审批，仅用于隔离开发与测试，不能作为公开发布版本。
+          条款仍在审核中，当前草案不能作为公开发布版本。
         </p>
         {kind === "terms" ? (
           <p>

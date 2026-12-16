@@ -13,10 +13,10 @@ const brief = {
   styleReferenceIds: [],
 };
 const settings = {
-  provider: "seedream",
-  model: "doubao-seedream-5.0-pro",
+  provider: "openai",
+  model: "gpt-image-2.6-flare",
   aspectRatio: "1:1" as const,
-  resolution: "2K" as const,
+  resolution: "1K" as const,
 };
 const plan = {
   scene: "product-set" as const,
@@ -35,11 +35,11 @@ describe("trusted commerce service", () => {
       expect(rpc).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); }
   });
-  it("reads a historical 4.5 plan but requires an explicit upgrade before saving a new revision", async () => {
-    const legacy={...plan,slots:plan.slots.map(slot=>({...slot,model:'seedream-4.5'})),id:crypto.randomUUID(),sessionId,revision:1,createdAt:'now',updatedAt:'now',runs:[],selections:[]};
+  it("reads a historical retired-model plan but rejects saving a new revision until updated", async () => {
+    const legacy={...plan,slots:plan.slots.map(slot=>({...slot,model:'legacy-image-model'})),id:crypto.randomUUID(),sessionId,revision:1,createdAt:'now',updatedAt:'now',runs:[],selections:[]};
     const rpc=vi.fn().mockResolvedValueOnce({data:legacy,error:null}).mockResolvedValueOnce({data:null,error:null});
     expect(await createCommerceService({rpc}).dispatch(userId,'get',legacy.id,{},crypto.randomUUID())).toMatchObject({slots:legacy.slots});
-    await expect(createCommerceService({rpc}).dispatch(userId,'save',legacy.id,{requestId:crypto.randomUUID(),expectedRevision:1,plan:legacy},crypto.randomUUID())).rejects.toThrow("所选图片模型已停止新生成，请主动更新为 Seedream 5.0 Pro 并保存新版本。");
+    await expect(createCommerceService({rpc}).dispatch(userId,'save',legacy.id,{requestId:crypto.randomUUID(),expectedRevision:1,plan:legacy},crypto.randomUUID())).rejects.toThrow("当前图片模型不受支持或已停用，请选择可用图片模型后重试。");
     expect(rpc.mock.calls).toHaveLength(2);
   });
 

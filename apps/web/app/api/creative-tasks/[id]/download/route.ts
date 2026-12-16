@@ -5,9 +5,10 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
 import { createCommerceService } from '@/server/commerce/commerce-service';
-import { renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream, type ExportImage } from '@/server/commerce/commerce-export';
+import { renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream } from '@/server/commerce/commerce-export';
 import { createApparelService } from '@/server/apparel/apparel-service';
 import { ApiRouteError } from '@/server/api-error';
+import { mapInOrder } from '@/features/commerce/map-in-order';
 import { canExportCommerceSafePng } from '@/features/commerce/commerce-safe-export';
 import { downloadExportSource } from '@/server/commerce/export-source';
 import { readCommerceSafeSource } from '@/server/commerce/commerce-safe-export';
@@ -54,7 +55,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
     const manifest = await service.dispatch(userId, 'export', id, input, correlationId) as { items: Array<{ slotId: string; generationId: string }> };
     const origin = input.safeExport ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!) : undefined;
-    const images: Array<ExportImage & { spec?: string }> = [];
     const metadata = await admin.from('generations').select('id,storage_bucket,storage_path,asset_status,asset_expires_at')
       .in('id',manifest.items.map(item => item.generationId));
     if (metadata.error) throw new Error('commerce_generation_unavailable');
@@ -80,16 +80,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (source.length > 20 * 1024 * 1024) throw new Error('export_source_too_large');
       return { source, slot };
     }
-    for (let start = 0; start < input.selections.length; start += 2) {
-      const pair = await Promise.allSettled(input.selections.slice(start, start + 2).map(loadSelection));
-      for (const [offset, result] of pair.entries()) {
-        if (result.status === 'rejected') throw result.reason;
-        const { source, slot } = result.value;
-        const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight } : undefined;
-        const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport);
-        images.push({ ...rendered, name: `${String(start + offset + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec });
-      }
-    }
+    // Overlap private Storage reads with rendering, keeping at most two sources
+    // in flight. Finish every selection before returning a successful response.
+    const images = await mapInOrder(input.selections, 2, async (selection, index) => {
+      const { source, slot } = await loadSelection(selection);
+      const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight } : undefined;
+      const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport);
+      return { ...rendered, name: `${String(index + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec };
+    });
     let output: Uint8Array;
     let mime: string;
     let filename: string;

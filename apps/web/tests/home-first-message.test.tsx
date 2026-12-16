@@ -32,11 +32,11 @@ describe("first message on home", () => {
     render(
       <UnifiedWorkspace
         gateway={gateway}
-        route={{ kind: "home" }}
+        route={{ kind: "home", view: "chat" }}
         onNavigate={vi.fn()}
       />,
     );
-    await screen.findByText("你好，想创作什么？");
+    await screen.findByText("今天想创作什么？");
     await waitFor(() =>
       expect(screen.queryByText("正在加载模型配置…")).not.toBeInTheDocument(),
     );
@@ -47,7 +47,7 @@ describe("first message on home", () => {
       key: "Enter",
     });
     expect(screen.getByText("帮我构思春日配色")).toBeInTheDocument();
-    expect(screen.queryByText("你好，想创作什么？")).not.toBeInTheDocument();
+    expect(screen.queryByText("今天想创作什么？")).not.toBeInTheDocument();
     expect(screen.getByLabelText("AI 正在思考")).toBeInTheDocument();
     await act(async () => release());
     await waitFor(() =>
@@ -83,7 +83,7 @@ describe("first message on home", () => {
       const { rerender } = render(
         <UnifiedWorkspace
           gateway={gateway}
-          route={{ kind: "home" }}
+          route={{ kind: "home", view: "chat" }}
           onNavigate={navigate}
         />,
       );

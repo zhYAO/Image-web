@@ -108,6 +108,14 @@ describe("wallet reads that can initialize credit state", () => {
 });
 
 describe("strict read-only catalog probes", () => {
+  it("omits retired model prices while keeping the live version and unit amount", async () => {
+    const active = { operation: "image", provider: "openai", model: "gpt-image-2.6-flare", resolution: "1K", unitMinor: 109, label: "Flare" };
+    mocks.rpc.mockResolvedValueOnce({ data: { ...catalogData, prices: [
+      active, { ...active, model: "retired" }, { ...active, resolution: "2K" }, { ...active, provider: "retired" },
+    ] }, error: null });
+    await expect(readPrices({ rpc: mocks.rpc }, userId)).resolves.toMatchObject({ version: catalogData.version, prices: [active] });
+  });
+
   it.each(["PGRST202", "42883"])("returns 503 instead of the trial fallback when the RPC is missing (%s)", async code => {
     mocks.maintenance = true;
     mocks.rpc.mockResolvedValue({ data: null, error: { code } });
@@ -191,7 +199,7 @@ describe("credit quote POST admission and Origin checks", () => {
   const request = (origin?: string) => new Request("https://app.test/api/credits/quote", {
     method: "POST",
     headers: { "content-type": "application/json", [probeHeader]: "catalog-v1", ...(origin ? { origin } : {}) },
-    body: JSON.stringify({ items: [{ operation: "chat", provider: "doubao", model: "doubao", count: 1 }] }),
+    body: JSON.stringify({ items: [{ operation: "chat", provider: "gpt-6.1-sol", model: "gpt-6.1-sol", count: 1 }] }),
   });
 
   it("still blocks a quote during maintenance before SDK work", async () => {
@@ -222,7 +230,7 @@ describe("credit quote POST admission and Origin checks", () => {
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("credit_dispatch", {
       p_user_id: userId,
       p_action: "quote",
-      p_input: { items: [{ operation: "chat", provider: "doubao", model: "doubao", resolution: "", count: 1 }] },
+      p_input: { items: [{ operation: "chat", provider: "gpt-6.1-sol", model: "gpt-6.1-sol", resolution: "", count: 1 }] },
     });
   });
 });

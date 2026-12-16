@@ -2,7 +2,7 @@ import type { GenerationBatch, TimelineItem } from '@zimage/domain';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { UnifiedWorkspace } from '@/features/workspace/UnifiedWorkspace';
-import { setupWorkspaceTest, CapturingGateway, SeedreamOnlyGateway, UnavailableImageGateway, PlanOnlyGateway, ControlledImageGateway, FailOnceImageGateway, createTestGateway } from './workspace-test-fixtures';
+import { setupWorkspaceTest, CapturingGateway, OpenAiDegradedGateway, UnavailableImageGateway, PlanOnlyGateway, ControlledImageGateway, FailOnceImageGateway, createTestGateway } from './workspace-test-fixtures';
 
 describe('UnifiedWorkspace', () => {
   setupWorkspaceTest();
@@ -17,9 +17,9 @@ describe('UnifiedWorkspace', () => {
           sessionId,
           source: 'direct' as const,
           prompt: '商品图',
-          provider: 'seedream',
-          model: 'seedream-5.0-flash',
-          config: { aspectRatio: '1:1' as const, count: 2, resolution: '2K' as const },
+          provider: 'openai',
+          model: 'gpt-image-2.6-flare',
+          config: { aspectRatio: '1:1' as const, count: 2, resolution: '1K' as const },
           createdAt: new Date().toISOString(),
         };
         this.batches = [
@@ -125,8 +125,22 @@ describe('UnifiedWorkspace', () => {
     expect(screen.getAllByText('生成需要重试的商品图')).toHaveLength(1);
   });
 
+  it.each([
+    ['尚无近期运行样本，请在提交前确认。', '已启用'],
+    ['近期错误率升高，提交前请确认。', '服务降级'],
+  ])('presents image health for %s', async (message, label) => {
+    const gateway = createTestGateway(OpenAiDegradedGateway);
+    const health = await gateway.getProviderHealth();
+    gateway.getProviderHealth = async () => health.map(item => ({ ...item, message }));
+    render(<UnifiedWorkspace gateway={gateway} />);
+    await screen.findByText('你好，想创作什么？');
+    fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /^生成模型/ }));
+    expect(screen.getByRole('option', { name: /GPT Image 2\.6 Flare/ })).toHaveTextContent(label);
+  });
+
   it('uses the first available image provider for the initial image request', async () => {
-    const gateway = createTestGateway(SeedreamOnlyGateway);
+    const gateway = createTestGateway(OpenAiDegradedGateway);
     render(<UnifiedWorkspace gateway={gateway} />);
     await screen.findByText('你好，想创作什么？');
 
@@ -137,7 +151,7 @@ describe('UnifiedWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
 
     await waitFor(() => expect(gateway.lastImageRequest).toBeDefined());
-    expect(gateway.lastImageRequest?.provider).toBe('seedream');
+    expect(gateway.lastImageRequest?.provider).toBe('openai');
   });
 
   it('blocks a direct image request for an unavailable image provider', async () => {
@@ -151,8 +165,15 @@ describe('UnifiedWorkspace', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
 
-    expect(await screen.findByText('所选服务暂时不可用，请选择其他 provider。')).toBeInTheDocument();
+    expect(await screen.findByText('生图服务暂未启用，已保留你的输入。')).toBeInTheDocument();
     expect(gateway.lastImageRequest).toBeUndefined();
+    gateway.getProviderHealth = () => createTestGateway(OpenAiDegradedGateway).getProviderHealth();
+    fireEvent.click(screen.getByRole('button', { name: '刷新模型状态' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送创作请求' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: '创作输入' })).toHaveValue('请生成一张白底马克杯商品图');
+    expect(gateway.lastImageRequest).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
+    await waitFor(() => expect(gateway.lastImageRequest?.provider).toBe('openai'));
   });
 
   it('allows ordinary chat when only the selected image provider is unavailable', async () => {
@@ -177,10 +198,10 @@ describe('UnifiedWorkspace', () => {
     const pending = await gateway.submitImage({
       aspectRatio: '1:1',
       count: 1,
-      model: 'doubao-seedream-5.0-pro',
+      model: 'gpt-image-2.6-flare',
       prompt: '失败图片',
-      provider: 'seedream',
-      resolution: '2K',
+      provider: 'openai',
+      resolution: '1K',
       scenario: 'provider-unavailable',
       sessionId: session.id,
     });
@@ -209,13 +230,13 @@ describe('UnifiedWorkspace', () => {
     await screen.findByText('你好，想创作什么？');
     fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '生成参数 1:1 2K' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成参数 1:1 1K' }));
     fireEvent.click(screen.getByRole('button', { name: '比例 16:9' }));
     fireEvent.click(screen.getByRole('combobox', { name: /^生成模型/ }));
-    fireEvent.click(screen.getByRole('option', { name: /Seedream 5.0 Pro/ }));
-    expect(screen.getByRole('button', { name: '生成参数 16:9 2K' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /GPT Image 2\.6 Flare/ }));
+    expect(screen.getByRole('button', { name: '生成参数 16:9 1K' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '生成参数 16:9 2K' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成参数 16:9 1K' }));
     fireEvent.click(screen.getByRole('button', { name: '比例 3:4' }));
     expect(screen.queryByRole('button', { name: /生成数量/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: '创作输入' }), {
@@ -227,9 +248,9 @@ describe('UnifiedWorkspace', () => {
     expect(gateway.lastImageRequest).toMatchObject({
       aspectRatio: '3:4',
       count: 1,
-      model: 'doubao-seedream-5.0-pro',
-      provider: 'seedream',
-      resolution: '2K',
+      model: 'gpt-image-2.6-flare',
+      provider: 'openai',
+      resolution: '1K',
     });
   }, 60_000);
 

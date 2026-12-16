@@ -19,7 +19,7 @@ export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,
  });
 }
 
-export async function loadOwnedAnalysisReferences(admin:SupabaseClient,userId:string,request:ReferenceRequest) {
+export async function loadOwnedAnalysisReferences(admin:SupabaseClient,userId:string,request:ReferenceRequest, maxSide = 2048) {
  const references=await ownedReferenceMetadata(admin,userId,request);
  const results=[]; let total=0,normalized=0;
  for(const {ref,row} of references) {
@@ -30,7 +30,7 @@ export async function loadOwnedAnalysisReferences(admin:SupabaseClient,userId:st
   const file = source.data;
   const bytes = await withRasterWork(async () => {
    const { pixels, meta } = await decodeRaster(new Uint8Array(await file.arrayBuffer()), { ...RASTER_LIMITS, maxBytes:MAX_UPLOAD_BYTES, expectedFormat:row.mime_type.slice(6) as RasterFormat });
-   return writeRaster(fitInsideRaster(orientRaster(pixels,meta.orientation),2048,2048,false),'png');
+   return writeRaster(fitInsideRaster(orientRaster(pixels,meta.orientation),maxSide,maxSide,false),'png');
   });
   normalized+=bytes.length;
   if(normalized>16*1024*1024)throw Error('analysis_input_too_large');

@@ -3,8 +3,8 @@ import { createImageService, hashCanonicalRequest } from '@/server/image/image-s
 
 const userId = crypto.randomUUID(), sessionId = crypto.randomUUID();
 const request = { prompt: '成年女性穿米白衬衫和白裤，头到膝盖构图，右上只写“午后穿搭”',
-  model: 'doubao-seedream-5.0-pro', provider: 'seedream', sessionId,
-  params: { aspectRatio: '1:1' as const, resolution: '2K' as const, count: 1 } };
+  model: 'gpt-image-2.6-flare', provider: 'openai', sessionId,
+  params: { aspectRatio: '1:1' as const, resolution: '1K' as const, count: 1 } };
 
 describe('direct image composition', () => {
   it('prepares the actual direct provider prompt with complete knees while hashing the unchanged user request', async () => {

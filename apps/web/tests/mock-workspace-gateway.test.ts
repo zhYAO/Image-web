@@ -57,7 +57,7 @@ describe('MockWorkspaceGateway', () => {
       aspectRatio: '1:1',
       count: 3,
       prompt: 'partial result',
-      resolution: '2K',
+      resolution: '1K',
       scenario: 'partial',
       sessionId: session.id,
     });
@@ -80,7 +80,7 @@ describe('MockWorkspaceGateway', () => {
       aspectRatio: '3:4',
       count: 1,
       prompt: '刷新后仍然存在',
-      resolution: '2K',
+      resolution: '1K',
       sessionId: session.id,
     });
 
@@ -172,30 +172,35 @@ describe('MockWorkspaceGateway', () => {
     const batch = await gateway.submitImage({
       aspectRatio: '16:9',
       count: 1,
-      model: 'doubao-seedream-5.0-pro',
+      model: 'gpt-image-2.6-flare',
       prompt: '可重生成',
-      provider: 'seedream',
-      resolution: '2K',
+      provider: 'openai',
+      resolution: '1K',
       sessionId: session.id,
     });
     expect(batch).toMatchObject({
-      config: { aspectRatio: '16:9', count: 1, resolution: '2K' },
-      model: 'doubao-seedream-5.0-pro',
-      provider: 'seedream',
+      config: { aspectRatio: '16:9', count: 1, resolution: '1K' },
+      model: 'gpt-image-2.6-flare',
+      provider: 'openai',
     });
     await vi.runAllTimersAsync();
     expect(await gateway.recreateGeneration({ batchId: batch.id, scope: 'all' })).toMatchObject({
-      config: { aspectRatio: '16:9', count: 1, resolution: '2K' },
-      model: 'doubao-seedream-5.0-pro',
-      provider: 'seedream',
+      config: { aspectRatio: '16:9', count: 1, resolution: '1K' },
+      model: 'gpt-image-2.6-flare',
+      provider: 'openai',
       status: 'pending',
     });
     expect(await gateway.getSkills()).toHaveLength(3);
     expect(await gateway.getProviderCapabilities()).toEqual([
-      expect.objectContaining({ provider: 'seedream', models: [expect.objectContaining({ id: 'doubao-seedream-5.0-pro', resolutions: ['2K'] })] }),
-      expect.objectContaining({provider:'openai',models:expect.arrayContaining([expect.objectContaining({id:'gpt-image-2.6-flare'})])}),
+      expect.objectContaining({
+        provider: 'openai',
+        models: [
+          expect.objectContaining({ id: 'gpt-image-2.6-flare', resolutions: ['1K'] }),
+          expect.objectContaining({ id: 'gpt-image-2.6-sunburst', resolutions: ['1K'] }),
+        ],
+      }),
     ]);
-    expect((await gateway.getProviderHealth()).map(({ provider }) => provider)).toEqual(['seedream', 'openai', 'doubao','gpt-6-astra','gpt-6.1-sol']);
+    expect((await gateway.getProviderHealth()).map(({ provider }) => provider)).toEqual(['openai', 'gpt-6.1-sol']);
     expect(await gateway.getQuota()).toMatchObject({ limit: 30 });
   });
 });

@@ -2,7 +2,7 @@ import { commerceSceneSchema, COMMERCE_PLATFORMS, type CommerceBrief, type Comme
 
 export type CommerceView = 'examples' | 'plan' | 'results';
 export type WorkspaceRoute =
-  | { kind: 'home' }
+  | { kind: 'home'; view?: 'tasks' | 'start' | 'image' | 'chat' }
   | { kind: 'catalogue' }
   | { kind: 'assets' }
   | { kind: 'commerce'; scene: CommerceScene; platform?: CommerceBrief['platform']; template?: string }
@@ -14,7 +14,10 @@ export function workspaceRoute(pathname: string, search = ''): WorkspaceRoute {
   const query = new URLSearchParams(search);
   if (pathname === '/assets' || pathname === '/assets/') return { kind: 'assets' };
   if (pathname === '/create' || pathname === '/create/') return { kind: 'catalogue' };
-  if (pathname === '/workspace' && !query.has('scene')) return { kind: 'home' };
+  if (pathname === '/workspace' && !query.has('scene')) {
+    const view = query.get('view');
+    return view === 'tasks' || view === 'start' || view === 'image' || view === 'chat' ? { kind: 'home', view } : { kind: 'home' };
+  }
   if ((pathname === '/' && query.has('scene')) || pathname === '/workspace' || pathname.startsWith('/create/')) {
     if (pathname !== '/' && pathname !== '/workspace' && !/^\/create\/[^/]+\/?$/.test(pathname)) return { kind: 'invalid' };
     const scene = commerceSceneSchema.safeParse((pathname === '/' || pathname === '/workspace') ? query.get('scene') : pathname.split('/')[2]);

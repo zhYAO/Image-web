@@ -12,7 +12,7 @@ function fixture(t) {
   updateBudget(file, 'init');
   return file;
 }
-const attempt = (caseId, category = 'ordinary', count = 1) => ({ caseId, category, count, provider: 'seedream' });
+const attempt = (caseId, category = 'ordinary', count = 1) => ({ caseId, category, count, provider: 'openai' });
 
 test('reinitialization preserves consumed budget and duplicate cases cannot submit again', t => {
   const file = fixture(t);
@@ -29,9 +29,9 @@ test('24 image ceiling and category ceilings survive separate calls', t => {
   assert.throws(() => updateBudget(file, 'reserve', attempt('extra')), /Budget exceeded/);
   assert.equal(readBudget(file).attempts.length, 4);
 });
-test('Gemini and malformed counts fail before reserving budget', t => {
+test('non-OpenAI providers and malformed counts fail before reserving budget', t => {
   const file = fixture(t);
-  assert.throws(() => updateBudget(file, 'reserve', { ...attempt('gemini'), provider: 'gemini' }), /Only Seedream/);
+  assert.throws(() => updateBudget(file, 'reserve', { ...attempt('other'), provider: 'other' }), /Only OpenAI/);
   for (const count of [0, -1, 1.5, NaN]) assert.throws(() => updateBudget(file, 'reserve', attempt('invalid', 'ordinary', count)));
   assert.equal(readBudget(file).attempts.length, 0);
 });

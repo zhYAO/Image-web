@@ -15,7 +15,7 @@ export function safeExportTask(): CommerceTask {
     createdAt: '2026-10-14', updatedAt: '2026-10-14', archived: false,
     scene: 'social', templateId: 'detail-module', slotHashes: {},
     brief: { name: '合成夹具', facts: '', sellingPoints: '', platform: 'taobao', placement: '细节说明', productReferenceIds: [], styleReferenceIds: [] },
-    slots: [{ id: safeExportIds.slot, role: '细节', instruction: '', exactText: '', referenceIds: [], provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '3:4', resolution: '2K' }],
+    slots: [{ id: safeExportIds.slot, role: '细节', instruction: '', exactText: '', referenceIds: [], provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '3:4', resolution: '1K' }],
     selections: [{ slotId: safeExportIds.slot, generationId: safeExportIds.generation, compatibilityHash: 'synthetic', version: 1 }],
     runs: [{ id: safeExportIds.request, requestId: safeExportIds.request, revision: 1, createdAt: '2026-10-14', items: [{ slotId: safeExportIds.slot, batchId: safeExportIds.request, generationId: safeExportIds.generation, status: 'succeeded', expired: false, compatibilityHash: 'synthetic', selectionVersion: 1 }] }],
   };

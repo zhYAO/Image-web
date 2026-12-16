@@ -1,5 +1,6 @@
 import type {
   ProviderCapability,
+  ProviderHealth,
   RecreateRequest,
   Session,
 } from '@zimage/domain';
@@ -54,22 +55,19 @@ export class CapturingGateway extends MockWorkspaceGateway {
   }
 }
 
-export class SeedreamOnlyGateway extends CapturingGateway {
-  override async getProviderHealth() {
+export class OpenAiDegradedGateway extends CapturingGateway {
+  override async getProviderHealth(): Promise<ProviderHealth[]> {
     return [
-      { checkedAt: '2026-08-28', provider: 'gemini', status: 'unavailable' as const },
-      { checkedAt: '2026-08-28', provider: 'openai', status: 'unavailable' as const },
-      { checkedAt: '2026-08-28', provider: 'seedream', status: 'degraded' as const },
-      { checkedAt: '2026-08-28', provider: 'doubao', status: 'healthy' as const },
-      { checkedAt: '2026-08-28', provider: 'minimax', status: 'healthy' as const },
+      { checkedAt: '2026-08-28', provider: 'openai', status: 'degraded' },
+      { checkedAt: '2026-08-28', provider: 'gpt-6.1-sol', status: 'healthy' },
     ];
   }
 }
 
-export class UnavailableImageGateway extends SeedreamOnlyGateway {
-  override async getProviderHealth() {
-    return (await super.getProviderHealth()).map((health) => health.provider === 'seedream'
-      ? { ...health, status: 'unavailable' as const }
+export class UnavailableImageGateway extends OpenAiDegradedGateway {
+  override async getProviderHealth(): Promise<ProviderHealth[]> {
+    return (await super.getProviderHealth()).map((health) => health.provider === 'openai'
+      ? { ...health, status: 'unavailable' }
       : health);
   }
 }
@@ -79,15 +77,15 @@ export class PlanOnlyGateway extends CapturingGateway {
     return [
       {
         models: [
-          { aspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'], id: 'doubao-seedream-5.0-pro', label: 'Seedream 5.0 Pro', maxImages: 4, resolutions: ['2K'] },
+          { aspectRatios: ['1:1', '3:4', '4:3', '9:16', '16:9'], id: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare', maxImages: 4, maxReferences: 10, resolutions: ['1K'] },
         ],
-        provider: 'seedream',
+        provider: 'openai',
       },
     ];
   }
 
-  override async getProviderHealth() {
-    return [{ checkedAt: '2026-08-23', provider: 'seedream', status: 'healthy' as const }];
+  override async getProviderHealth(): Promise<ProviderHealth[]> {
+    return [{ checkedAt: '2026-08-23', provider: 'openai', status: 'healthy' }];
   }
 }
 

@@ -4,8 +4,16 @@ import { generationQueueRpc, parseClaim, processClaim, type ClaimedGeneration, t
 
 const id = '11111111-1111-4111-8111-111111111111';
 const claim: ClaimedGeneration = { action: 'process', generationId: id, batchId: id, sessionId: id, userId: id,
-  claimToken: id, messageId: 1, readCount: 1, provider: 'gemini', model: 'model', prompt: 'product',
+  claimToken: id, messageId: 1, readCount: 1, provider: 'openai', model: 'gpt-image-2.6-flare', prompt: 'product',
   params: { aspectRatio: '1:1', resolution: '1K' }, references: [] };
+it.each([
+  { provider: 'seedream' }, { provider: 'gemini' }, { model: 'other-image-model' },
+  { params: { ...claim.params, resolution: '2K' } },
+  { params: { ...claim.params, referenceIds: Array(11).fill(id) } },
+])('rejects unsupported queue work before any provider access: %o', patch => {
+  expect(() => parseClaim({ ...claim, ...patch })).toThrow('invalid_queue_claim');
+});
+
 const result = { bytesBase64: 'aW1hZ2U=', mimeType: 'image/png', providerRequestId: 'request-1' } as const;
 
 // Only the external RPC/storage/provider boundary is replaced. The production runner

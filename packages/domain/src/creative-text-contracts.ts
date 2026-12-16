@@ -61,8 +61,13 @@ export const creativeTextOptimizeRequestSchema = z
     requestId: z.uuid().optional(),
     billing: creditConfirmationSchema.optional(),
     field: creativeTextFieldSchema,
-    chatModel: z.enum(["doubao", "minimax"]).optional(),
-    text: z.string().trim().min(1).max(6000),
+    chatModel: z.enum(["gpt-6.1-sol"]).optional(),
+    text: z.string().trim().max(6000),
+    imageContext: z.object({
+      sessionId: z.uuid(),
+      references: z.array(z.object({ id: z.uuid(), role: z.enum(['product','style']) }).strict())
+        .min(1).max(3).refine(refs => new Set(refs.map(ref => ref.id)).size === refs.length),
+    }).strict().optional(),
     context: z.string().max(2000).optional(),
     expectedModules: expectedModulesSchema.optional(),
     productContext: z.object({
@@ -81,6 +86,8 @@ export const creativeTextOptimizeRequestSchema = z
   })
   .strict()
   .superRefine((input, ctx) => {
+    if (!input.text && !input.imageContext)
+      ctx.addIssue({ code: 'custom', message: 'Provide text or images', path: ['text'] });
     if (input.expectedModules && input.field !== 'strategy')
       ctx.addIssue({ code: 'custom', message: 'Expected modules are only valid for strategy requests', path: ['expectedModules'] });
     if (input.text.length > creativeTextFieldLimits[input.field])

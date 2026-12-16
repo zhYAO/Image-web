@@ -4,7 +4,7 @@ import {useState}from'react';
 import {CommercePackagePanel}from'@/features/commerce/CommercePackagePanel';
 const ref={id:'44444444-4444-4444-8444-444444444444',role:'product' as const};
 const oid='11111111-1111-4111-8111-111111111111',qid='55555555-5555-4555-8555-555555555555';
-const quote={id:qid,expiresAt:'2099-01-01',imageModel:'doubao-seedream-5.0-pro',totalMinor:250,minimumMinor:50,settlementMode:'actual_capped',outputCount:2,selection:{modules:['品牌首屏','核心卖点'],advanced:false,referenceCount:1},imagePrices:[],rule:'fixture'};
+const quote={id:qid,expiresAt:'2099-01-01',imageModel:'gpt-image-2.6-flare',totalMinor:250,minimumMinor:50,settlementMode:'actual_capped',outputCount:2,selection:{modules:['品牌首屏','核心卖点'],advanced:false,referenceCount:1},imagePrices:[],rule:'fixture'};
 const analysis={observations:[{sourceId:ref.id,text:'白色杯身',kind:'visible'}],styleSummary:'',missing:['容量'],conflicts:[]};
 const order=(analyzed=false)=>({id:oid,revision:analyzed?3:1,status:'active',settled:false,quote,sessionId:'33333333-3333-4333-8333-333333333333',referenceSignature:'server-frozen',references:[ref],stages:[{key:'analysis',kind:'analysis',status:analyzed?'succeeded':'pending',amountMinor:0},{key:'planning',kind:'planning',status:'pending',amountMinor:0},{key:'image:0',kind:'image',status:'pending',amountMinor:125},{key:'image:1',kind:'image',status:'pending',amountMinor:125}],settlement:{captureMinor:0,releaseMinor:0,pendingMinor:250},...(analyzed?{analysis}:{})});
 function harness(saved?:Record<string,unknown>,fingerprint='original',lost=false){

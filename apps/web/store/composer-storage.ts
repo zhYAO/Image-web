@@ -1,4 +1,4 @@
-import { isActiveChatModel } from '@zimage/domain';
+import { IMAGE_PROVIDER_CAPABILITIES, isActiveChatModel } from '@zimage/domain';
 import type { ComposerState } from './workspace-store';
 
 const PREFIX = 'zimage:composer:v1:';
@@ -34,14 +34,15 @@ export function loadComposer(sessionId: string): Partial<ComposerState> | undefi
       || !['1:1', '3:4', '4:3', '9:16', '16:9'].includes(draft.aspectRatio)
       || !['1K', '2K'].includes(draft.resolution)
       || !Number.isInteger(draft.count) || draft.count < 1 || draft.count > 4
-      || !(draft.selectedChatModel==='minimax'||isActiveChatModel(draft.selectedChatModel))) return;
+      || typeof draft.selectedChatModel !== 'string') return;
     // Whitelist fields: stored data cannot introduce actions or attachment URLs.
+    const provider = IMAGE_PROVIDER_CAPABILITIES.find(group => group.provider === draft.selectedProvider);
     return {
       draft: draft.draft, explicitImageToolEnabled: draft.explicitImageToolEnabled,
-      aspectRatio: draft.aspectRatio, resolution: draft.resolution, count: 1,
-      selectedChatModel: isActiveChatModel(draft.selectedChatModel)?draft.selectedChatModel:'doubao',
-      selectedProvider: typeof draft.selectedProvider === 'string' ? draft.selectedProvider : undefined,
-      selectedModelId: typeof draft.selectedModelId === 'string' ? draft.selectedModelId : undefined,
+      aspectRatio: draft.aspectRatio, resolution: '1K', count: 1,
+      selectedChatModel: isActiveChatModel(draft.selectedChatModel) ? draft.selectedChatModel : 'gpt-6.1-sol',
+      selectedProvider: provider?.provider,
+      selectedModelId: provider?.models.find(model => model.id === draft.selectedModelId)?.id,
     };
   } catch { return; }
 }

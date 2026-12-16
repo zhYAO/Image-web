@@ -4,7 +4,7 @@ import { chatRecoveryActions, reconcileChatTimeline, type FailedChatAttempt } fr
 
 const user: MessageTimelineItem = { type: 'message', role: 'user', id: 'local-user', sessionId: 'session-a', sequence: 1, createdAt: '2026-09-09', content: '同一句问题' };
 const error: ErrorTimelineItem = { type: 'error', id: 'local-error', sessionId: 'session-a', sequence: 3, createdAt: '2026-09-09', error: { code: 'PROVIDER_UNAVAILABLE', message: '服务暂不可用', retryable: true } };
-const attempt: FailedChatAttempt = { user, error, knownItemIds: [], request: { sessionId: 'session-a', chatModel: 'doubao', message: user.content, imageToolEnabled: false } };
+const attempt: FailedChatAttempt = { user, error, knownItemIds: [], request: { sessionId: 'session-a', chatModel: 'gpt-6.1-sol', message: user.content, imageToolEnabled: false } };
 const persistedUser = { ...user, id: 'saved-user' };
 const persistedError = { ...error, id: 'saved-error' };
 
@@ -30,7 +30,7 @@ describe('chat error reconciliation', () => {
     const partial: MessageTimelineItem = { ...user, id: 'assistant-stream-id', role: 'assistant', sequence: 2, content: '收到的部分回复' };
     const result = reconcileChatTimeline([persistedUser, persistedError], [user, partial, error], [{ ...attempt, assistantId: partial.id }]);
     expect(result.timeline.map((item) => item.id)).toEqual(['saved-user', 'assistant-stream-id', 'saved-error']);
-    expect(chatRecoveryActions(result.timeline, result.chatFailures)['saved-error']).toMatchObject({ label: '重试', prompt: '同一句问题', attempt: { request: { chatModel: 'doubao' } } });
+    expect(chatRecoveryActions(result.timeline, result.chatFailures)['saved-error']).toMatchObject({ label: '重试', prompt: '同一句问题', attempt: { request: { chatModel: 'gpt-6.1-sol' } } });
   });
 
   it('deduplicates partial text by the SSE message identity, not by its content', () => {

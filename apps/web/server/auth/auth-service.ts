@@ -27,7 +27,7 @@ export class AuthService {
 
   async signIn(input: { email: string; password: string; captchaToken?: string }) {
     const result = await this.client.auth.signInWithPassword?.({ email: input.email, password: input.password, options: { captchaToken: input.captchaToken } });
-    if (result?.error?.code === 'captcha_failed') throwCaptchaError();
+    if (result?.error?.code === 'captcha_failed') throwCaptchaError(result.error);
     if (result?.error || !result?.data?.user) throw new PublicAuthError('invalid_credentials');
     return result.data.user;
   }
@@ -60,8 +60,8 @@ export class AuthService {
   }
 }
 
-function throwMailError(error: { code?: string; status?: number }): never {
-  if (error.code === 'captcha_failed') throwCaptchaError();
+function throwMailError(error: { code?: string; message?: string; status?: number }): never {
+  if (error.code === 'captcha_failed') throwCaptchaError(error);
   const limited = error.status === 429 || error.code === 'over_email_send_rate_limit';
   throw new ApiRouteError({
     code: 'network',
@@ -71,8 +71,20 @@ function throwMailError(error: { code?: string; status?: number }): never {
   });
 }
 
-export function throwCaptchaError(): never {
-  throw new ApiRouteError({ code: 'bad_request', message: '安全验证未完成或已过期，请重新验证后再试。', retryable: true, status: 400 });
+export function throwCaptchaError(error?: { message?: string }): never {
+  // Supabase Auth includes the provider's error codes in its CAPTCHA rejection.
+  // Only classify known service errors and keep upstream text out of the response.
+  const reason = /^captcha protection: request disallowed \(([^)]+)\)$/i.exec(error?.message ?? '')?.[1];
+  if (reason === 'invalid-input-response' && /^[123]x0{10}/.test(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? '')) {
+    throw new ApiRouteError({ code: 'network', message: '安全验证使用了测试站点配置，请联系管理员检查验证环境。', retryable: false, status: 503 });
+  }
+  if (reason?.split(/[,\s]+/).some(code => ['invalid-input-secret', 'missing-input-secret', 'internal-error'].includes(code))) {
+    throw new ApiRouteError({ code: 'network', message: '安全验证服务暂不可用，请稍后再试。', retryable: true, status: 503 });
+  }
+  throw new ApiRouteError({
+    code: 'bad_request', message: '安全验证未完成或已过期，请重新验证后再试。',
+    details: { field: 'captchaToken' }, retryable: true, status: 400,
+  });
 }
 
 export type AuthenticatedAccount = Account;

@@ -6,10 +6,10 @@ import { readReferenceBytes, referencePng, stubReferenceBitmap } from './referen
 beforeEach(() => stubReferenceBitmap());
 afterEach(() => vi.unstubAllGlobals());
 const settings = {
-  provider: "seedream",
-  model: "seedream-5.0-flash",
+  provider: "openai",
+  model: "gpt-image-2.6-flare",
   aspectRatio: "1:1" as const,
-  resolution: "2K" as const,
+  resolution: "1K" as const,
 };
 const brief = {
   name: "杯子",

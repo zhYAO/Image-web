@@ -23,8 +23,6 @@ interface OpenAiCompatibleChatInput {
   message: string;
   messages?: Array<{ content: string; role: 'assistant' | 'user' }>;
   model: string;
-  /** MiniMax structured-output callers need reasoning outside delta.content. */
-  reasoningSplit?: boolean;
   /**
    * Optional stall budget (ms) for each chunk read. Defaults to
    * `ZIMAGE_CHAT_PROVIDER_STALL_TIMEOUT_MS` (20000 ms). A stalled upstream
@@ -68,7 +66,6 @@ export async function* streamOpenAiCompatibleChat(
         model: input.model,
         stream: true,
         stream_options: { include_usage: true },
-        ...(input.reasoningSplit ? { reasoning_split: true } : {}),
       }),
       headers: {
         ...(input.edgeRelay?{apikey:input.apiKey}:{authorization:`Bearer ${input.apiKey}`}),
@@ -158,8 +155,7 @@ export async function* streamOpenAiCompatibleChat(
           parsed && typeof parsed === "object"
             ? (parsed as Record<string, unknown>)
             : undefined;
-        const baseResponse = envelope?.base_resp as { status_code?: unknown } | undefined;
-        if (envelope?.error || (typeof baseResponse?.status_code === 'number' && baseResponse.status_code !== 0)) {
+        if (envelope?.error) {
           throw new ChatProviderFailure('provider_error', false);
         }
         const choice = Array.isArray(envelope?.choices)
@@ -169,7 +165,6 @@ export async function* streamOpenAiCompatibleChat(
         if (finishReason === 'content_filter') throw new ChatProviderFailure('moderation', false);
         const delta = contentDelta(parsed);
         if (delta) yield delta;
-        // MiniMax can finish with stop + usage + EOF, without a [DONE] sentinel.
         // Text alone (or EOF alone) is never proof of a completed reply.
         if (finishReason === "stop") {
           terminal = true;
@@ -255,17 +250,24 @@ function requiredEnvironment(name: string) {
   return value;
 }
 
-export type ChatProviderId = "doubao" | "gpt-6-astra" | "gpt-6.1-sol";
+export type ChatProviderId = "gpt-6.1-sol";
 export function resolveChatProvider(chatModel?: string) {
-  if(chatModel==='gpt-6-astra'||chatModel==='gpt-6.1-sol') {
-    if(process.env.ZIMAGE_OPENAI_ENABLED!=='true')throw new ChatProviderFailure('provider_unavailable',false,'rejected');
-    const url=new URL(requiredEnvironment('NEXT_PUBLIC_SUPABASE_URL'));
-    if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw new ChatProviderFailure('provider_unavailable',false,'rejected');
-    return {apiKey:requiredEnvironment('SUPABASE_SECRET_KEY'),endpoint:url.origin+'/functions/v1/openai-chat',model:chatModel,provider:chatModel,edgeRelay:true};
+  const model = chatModel ?? 'gpt-6.1-sol';
+  if (model !== 'gpt-6.1-sol') {
+    throw new ChatProviderFailure('provider_error', false, 'rejected');
   }
-  if (chatModel && chatModel !== 'doubao') throw new ChatProviderFailure('provider_error', false, 'rejected');
-  if(process.env.ZIMAGE_DOUBAO_EDGE_ENABLED!=='true')throw new ChatProviderFailure('provider_unavailable',false,'rejected');
-  const url=new URL(requiredEnvironment('NEXT_PUBLIC_SUPABASE_URL'));
-  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw new ChatProviderFailure('provider_unavailable',false,'rejected');
-  return {apiKey:requiredEnvironment('SUPABASE_SECRET_KEY'),endpoint:url.origin+'/functions/v1/doubao-chat',model:'doubao',provider:'doubao' as const,edgeRelay:true};
+  if (process.env.ZIMAGE_OPENAI_ENABLED !== 'true') {
+    throw new ChatProviderFailure('provider_unavailable', false, 'rejected');
+  }
+  const url = new URL(requiredEnvironment('NEXT_PUBLIC_SUPABASE_URL'));
+  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new ChatProviderFailure('provider_unavailable', false, 'rejected');
+  }
+  return {
+    apiKey: requiredEnvironment('SUPABASE_SECRET_KEY'),
+    endpoint: url.origin + '/functions/v1/openai-chat',
+    model: 'gpt-6.1-sol' as const,
+    provider: 'gpt-6.1-sol' as const,
+    edgeRelay: true,
+  };
 }

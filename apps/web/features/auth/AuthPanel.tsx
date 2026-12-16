@@ -2,9 +2,9 @@
 
 import { AuthShell } from '@/features/brand/AuthShell';
 
-import { useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { authFeedback } from './feedback';
+import { authFeedback, isRejectedCaptcha, type AuthFeedbackInput, type AuthFeedbackMessage } from './feedback';
 import { notifyAuthChange } from './AuthStatusProvider';
 import { safeReturnTo } from './return-to';
 import { useAuthCaptcha } from './use-auth-captcha';
@@ -16,45 +16,49 @@ export function AuthPanel({ legalVersion = null }: { legalVersion?: string | nul
   const router = useRouter();
   const [mode, setMode] = useState<Mode>('login');
   const [channel, setChannel] = useState<'email' | 'phone'>('email');
-  const [message, setMessage] = useState('');
+  const [feedback, setFeedback] = useState<AuthFeedbackMessage>();
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const submitting = useRef(false);
   const [nextStep, setNextStep] = useState<string | null>(null);
-  const { captcha, captchaToken, captchaPending, resetCaptcha } = useAuthCaptcha();
+  const clearPreviousChallengeFeedback = useCallback(() => {
+    setFeedback(previous => previous?.replaceOnChallenge ? undefined : previous);
+  }, []);
+  const { captcha, captchaToken, captchaPending, resetCaptcha } = useAuthCaptcha(clearPreviousChallengeFeedback);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (channel !== 'email' || pending || captchaPending) return;
-    if (mode === 'login') prefetchWorkspace();
-    setMessage(''); setFailed(false); setNextStep(null);
+    if (channel !== 'email' || submitting.current || captchaPending) return;
+    setFeedback(undefined); setNextStep(null);
     const data = new FormData(event.currentTarget);
     const endpoint = mode === 'register' ? 'register' : mode === 'recovery' ? 'recovery' : 'login';
     const body: Record<string, unknown> = { email: data.get('email'), captchaToken };
     if (mode !== 'recovery') body.password = data.get('password');
     if (mode === 'register') {
-      if (!legalVersion) { setFailed(true); setMessage('注册暂未开放，请等待服务条款确认后再试。'); return; }
-      if (!data.get('legal')) { setFailed(true); setMessage('请先同意服务条款与隐私政策。'); return; }
-      if (data.get('password') !== data.get('confirmPassword')) { setFailed(true); setMessage('两次输入的密码不一致。'); return; }
+      if (!legalVersion) { setFeedback({ error: true, text: '注册暂未开放，请等待服务条款确认后再试。' }); return; }
+      if (!data.get('legal')) { setFeedback({ error: true, text: '请先同意服务条款与隐私政策。' }); return; }
+      if (data.get('password') !== data.get('confirmPassword')) { setFeedback({ error: true, text: '两次输入的密码不一致。' }); return; }
       body.legalVersion = legalVersion;
     }
+    submitting.current = true;
     setPending(true);
     try {
+      if (mode === 'login') prefetchWorkspace();
       const response = await fetch(`/api/auth/${endpoint}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const result = await response.json() as { accepted?: boolean; authenticated?: boolean; reason?: string; message?: string };
+      const result = await response.json() as AuthFeedbackInput & { accepted?: boolean; authenticated?: boolean };
       if (!response.ok || (mode === 'login' ? result.authenticated !== true : result.accepted !== true)) {
-        setFailed(true);
-        setMessage(authFeedback(result, mode === 'login' ? '邮箱或密码不正确，请重试。' : '暂时无法处理，请稍后重试。'));
+        setFeedback({ error: true, replaceOnChallenge: isRejectedCaptcha(response.status, result),
+          text: authFeedback(result, mode === 'login' ? '邮箱或密码不正确，请重试。' : '暂时无法处理，请稍后重试。') });
         return;
       }
       const returnTo = safeReturnTo(new URLSearchParams(window.location.search).get('returnTo'));
       if (mode === 'login') { notifyAuthChange(true); router.push(returnTo); return; }
       const query = new URLSearchParams({ email: String(body.email), returnTo });
       setNextStep(`${mode === 'register' ? '/auth/verify' : '/auth/reset'}?${query}`);
-      setMessage('如果该邮箱可以接收此类邮件，你将收到验证码。请检查收件箱和垃圾邮件。');
+      setFeedback({ text: '如果该邮箱可以接收此类邮件，你将收到验证码。请检查收件箱和垃圾邮件。' });
     } catch {
-      setFailed(true); setMessage('网络连接失败，请检查网络后重试。');
-    } finally { setPending(false); resetCaptcha(); }
+      setFeedback({ error: true, text: '网络连接失败，请检查网络后重试。' });
+    } finally { resetCaptcha(); submitting.current = false; setPending(false); }
   }
-  function changeMode(value: Mode) { setMode(value); setMessage(''); setFailed(false); setNextStep(null); resetCaptcha(); }
+  function changeMode(value: Mode) { setMode(value); setFeedback(undefined); setNextStep(null); resetCaptcha(); }
 
   return <AuthShell>
     <section className="zi-auth-content"><p className="zi-eyebrow">ZIMAGE · 中国大陆公开 BETA</p>
@@ -71,7 +75,7 @@ export function AuthPanel({ legalVersion = null }: { legalVersion?: string | nul
         <label className="zi-legal-consent"><input name="legal" type="checkbox" />我已阅读并同意 <a href="/terms">服务条款</a> 与 <a href="/privacy">隐私政策</a></label></>}
       {mode === 'register' && !legalVersion && <p className="zi-feedback" role="alert">注册暂未开放，请等待服务条款确认后再试。</p>}
       {captcha}
-      {message && <p className={failed ? 'zi-feedback' : 'zi-register-note'} role={failed ? 'alert' : 'status'}>{message}</p>}
+      {feedback && <p className={feedback.error ? 'zi-feedback' : 'zi-register-note'} role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
       {nextStep && <a href={nextStep}>输入邮箱验证码</a>}<button className="zi-button zi-primary zi-auth-submit" disabled={pending || captchaPending || (mode === 'register' && !legalVersion)} type="submit">{mode === 'login' ? '登录' : mode === 'register' ? '注册' : '发送重置邮件'}</button></form>
     <nav className="zi-auth-tabs" aria-label="账号操作"><button aria-pressed={mode === 'login'} disabled={pending} onClick={() => changeMode('login')} type="button">登录</button><button aria-pressed={mode === 'register'} disabled={pending} onClick={() => changeMode('register')} type="button">注册</button><button aria-pressed={mode === 'recovery'} disabled={pending} onClick={() => changeMode('recovery')} type="button">忘记密码</button></nav>
     </div>

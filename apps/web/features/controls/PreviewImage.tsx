@@ -18,7 +18,7 @@ import { createPortal } from "react-dom";
 import { useDialogLifecycle } from "./NativeControls";
 import "./image-preview.css";
 
-type Entry = { src: string; alt: string };
+type Entry = { src: string; alt: string; order?: number };
 type Gallery = {
   register: (id: string, image: Entry) => void;
   unregister: (id: string) => void;
@@ -62,7 +62,8 @@ export function ImageGallery({
   );
   const entries: [string, Entry][] = sources
     ? sources.map((image, index) => [`source-${index}`, image])
-    : [...images];
+    // Images may finish loading in a different order than their gallery slots.
+    : [...images].sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0));
   // Explicit source identities belong to the list, never to mounted thumbnails.
   // Resolve the opener once at activation; later URL refreshes and deferred
   // registrations cannot replace the selected list slot's identity.
@@ -93,6 +94,7 @@ export function PreviewImage({
   src,
   alt = "",
   fullSource,
+  previewOrder,
   rootClassName = "",
   className = "",
   onClick,
@@ -101,6 +103,7 @@ export function PreviewImage({
 }: ImgHTMLAttributes<HTMLImageElement> & {
   src?: string;
   fullSource?: string;
+  previewOrder?: number;
   rootClassName?: string;
   previewEnabled?: boolean;
 }) {
@@ -110,9 +113,9 @@ export function PreviewImage({
   const opener = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (src && previewEnabled)
-      group?.register(id, { src: fullSource ?? src, alt });
+      group?.register(id, { src: fullSource ?? src, alt, order: previewOrder });
     else group?.unregister(id);
-  }, [group, id, src, fullSource, alt, previewEnabled]);
+  }, [group, id, src, fullSource, alt, previewEnabled, previewOrder]);
   useEffect(() => () => group?.unregister(id), [group, id]);
   const image = (
     <img

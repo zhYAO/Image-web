@@ -14,7 +14,6 @@ import {
   ArrowUp,
   ArrowDown,
   Check,
-  ImagePlus,
   Minus,
   Plus,
   Upload,
@@ -25,6 +24,7 @@ import {
   DETAIL_MODULES,
   SELLING_LAYOUTS,
   templatesForScene,
+  type CommerceGateway,
   type CommerceBrief,
   type CommercePlan,
   type CommerceScene,
@@ -33,6 +33,7 @@ import {
   type ProviderCapability,
   type UploadReference,
 } from "@zimage/domain";
+import { ReferenceThumbnail } from "./ReferenceThumbnail";
 import { CommerceExample } from "./CommerceExample";
 import { CommerceSelect } from "./CommerceSelect";
 import { CreativeTextField } from "./CreativeTextField";
@@ -44,6 +45,7 @@ type Settings = Pick<
 >;
 type Counts = Record<"white" | "selling" | "scene" | "other", number>;
 export interface CommerceEditorProps {
+  gateway?: CommerceGateway;
   analysisPanel?: ReactNode;
   packageFlow?:boolean;
   referenceSource: "files" | "url";
@@ -95,7 +97,7 @@ export interface CommerceEditorProps {
   textFee: ReactNode;
   fee: ReactNode;
   productContext: CreativeTextOptimizeRequest["productContext"];
-  chatModel: 'doubao' | 'minimax';
+  chatModel: 'gpt-6.1-sol';
   setChatModel: (value: string) => void;
   busy: boolean;
   recovering: boolean;
@@ -103,7 +105,6 @@ export interface CommerceEditorProps {
   error?: string;
   total: number;
   unavailableModel?: boolean;
-  resetModel?: () => void;
 }
 
 function Section({
@@ -171,38 +172,25 @@ function Uploader({
           <div className={styles.thumbnails}>
             {entries.map(({ ref, index }) => (
               <div key={`${ref.name}:${index}`}>
-                {ref.previewUrl ? (
-                  <PreviewImage
-                    src={ref.previewUrl}
-                    width={76}
-                    height={76}
-                    alt={ref.name}
-                  />
-                ) : (
-                  <ImagePlus aria-hidden />
-                )}
+                <ReferenceThumbnail key={ref.previewUrl ?? ref.id} reference={ref} gateway={p.gateway} className={styles.thumbnailPreview} />
                 <button
                   type="button"
+                  className={styles.thumbnailRemove}
+                  disabled={p.busy || p.recovering}
                   aria-label={`移除参考图 ${index + 1}`}
                   onClick={() => p.remove(index)}
                 >
                   <X size={12} />
                 </button>
                 <small title={ref.name}>{ref.name}</small>
-                <CommerceSelect
-                  aria-label={`参考图 ${index + 1} 用途`}
-                  value={role}
-                  disabled
-                  onChange={() => {}}
-                >
-                  <option value="product">真实商品图</option>
-                  <option value="style">风格参考图</option>
-                </CommerceSelect>
+                <span className={styles.referenceKind} aria-label={`参考图 ${index + 1} 用途`}>
+                  {role === 'product' ? '商品图' : '风格参考图'}
+                </span>
               </div>
             ))}
           </div>
         )}
-        {!existingOnly && <label className={styles.uploadButton}>
+        {!existingOnly && entries.length < max && <label className={styles.uploadButton}>
           <Upload size={16} aria-hidden />
           {entries.length
             ? "继续添加"
@@ -211,6 +199,7 @@ function Uploader({
               : "上传参考图"}
           <input
             aria-label={label}
+            disabled={p.busy || p.recovering}
             type="file"
             multiple
             accept={REFERENCE_MIME_TYPES.join(',')}
@@ -277,7 +266,7 @@ function GenerationSettings({ p }: { p: CommerceEditorProps }) {
 function Description({ p }: { p: CommerceEditorProps }) {
   return (
     <Section title="商品卖点 & 要求">
-      <CreativeTextField allowOptimization={!p.packageFlow}
+      <CreativeTextField
         field="description"
         chatModel={p.chatModel}
         label="商品描述"
@@ -379,10 +368,10 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
       </Section>
       <details className={styles.more}>
         <summary>商品上架文案（可选）</summary>
-        <p>依据已填写资料生成，文字费用单独计算。</p>
+        <p>结合商品图片和已填写资料生成，文字费用单独计算。</p>
         {p.textFee}
-        <button type="button" onClick={p.generateListing}>
-          AI 编写上架文案
+        <button type="button" onClick={p.generateListing} disabled={p.busy} aria-busy={p.busy}>
+          {p.busy ? "正在生成…" : "AI 编写上架文案"}
         </button>
         {(["title", "highlights", "description", "keywords"] as const).map(
           (key) => (
@@ -395,7 +384,7 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
                   keywords: "关键词",
                 }[key]
               }
-              <textarea
+              <CreativeTextField multiline field="content" productContext={p.productContext} context={`上架文案 · ${({ title: "标题", highlights: "核心卖点", description: "详情描述", keywords: "关键词" })[key]}`}
                 aria-label={`上架文案${key}`}
                 rows={3}
                 maxLength={
@@ -408,7 +397,7 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
                         : 1000
                 }
                 value={p.brief.listingCopy?.[key] ?? ""}
-                onChange={(event) =>
+                onChange={(text) =>
                   p.patch({
                     listingCopy: {
                       title: "",
@@ -416,7 +405,7 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
                       description: "",
                       keywords: "",
                       ...p.brief.listingCopy,
-                      [key]: event.target.value,
+                      [key]: text,
                     },
                   })
                 }
@@ -476,18 +465,18 @@ export function DetailFlow({ p }: { p: CommerceEditorProps }) {
         <Section title="模块策略与设计规范">
           <p>{p.brief.description || p.brief.name}</p>
           {p.textFee}
-          <button type="button" onClick={p.generateStrategy}>
-            AI 生成视觉策略与模块文案
+          <button type="button" onClick={p.generateStrategy} disabled={p.busy} aria-busy={p.busy}>
+            {p.busy ? "正在生成…" : "AI 生成视觉策略与模块文案"}
           </button>
           <label>
             视觉策略
-            <textarea
+            <CreativeTextField multiline field="instruction" productContext={p.productContext} context="详情页视觉策略"
               aria-label="视觉策略"
               value={p.brief.visualStrategy ?? ""}
               maxLength={2000}
               rows={4}
-              onChange={(event) =>
-                p.patch({ visualStrategy: event.target.value })
+              onChange={(text) =>
+                p.patch({ visualStrategy: text })
               }
             />
           </label>
@@ -543,18 +532,18 @@ export function DetailFlow({ p }: { p: CommerceEditorProps }) {
                   <option value="none">不显示文字</option>
                 </CommerceSelect>
               </label>
-              <textarea
+              <CreativeTextField multiline field="exactText" productContext={p.productContext} context={`${module}模块短文案`}
                 aria-label={`${module}模块文案`}
                 rows={3}
                 maxLength={1000}
                 placeholder={textMode === 'auto' ? '由商品资料生成；输入内容将切换为指定文案' : textMode === 'none' ? '此模块不显示文字' : '填写此模块要呈现的准确文案'}
                 disabled={textMode === 'none'}
                 value={textMode === 'exact' ? copy ?? previousSlot?.exactText ?? '' : ''}
-                onChange={(event) =>
+                onChange={(text) =>
                   p.patch({
                     moduleCopy: {
                       ...p.brief.moduleCopy,
-                      [module]: event.target.value,
+                      [module]: text,
                     },
                     moduleTextModes: { ...p.brief.moduleTextModes, [module]: 'exact' },
                   })
@@ -672,7 +661,7 @@ export function CloneFlow({ p }: { p: CommerceEditorProps }) {
           ))}
         </div>
       </Section>
-      <CreativeTextField allowOptimization={!p.packageFlow}
+      <CreativeTextField
         field="instruction"
         label="统一复刻要求（选填）"
         chatModel={p.chatModel}
@@ -688,14 +677,14 @@ export function CloneFlow({ p }: { p: CommerceEditorProps }) {
           .map((ref, index) => (
             <label key={`${ref.name}:${index}`}>
               参考图 {index + 1} · {ref.name}
-              <textarea
+              <CreativeTextField multiline field="instruction" productContext={p.productContext} focusImage={ref} context={`第 ${index + 1} 张风格参考图的复刻要求`}
                 aria-label={`参考图 ${index + 1} 要求`}
                 value={p.referenceInstruction(ref)}
                 maxLength={2000}
                 rows={2}
                 placeholder="补充这张图的替换内容、排版或颜色要求"
-                onChange={(event) =>
-                  p.setReferenceInstruction(ref, event.target.value)
+                onChange={(text) =>
+                  p.setReferenceInstruction(ref, text)
                 }
               />
             </label>
@@ -758,7 +747,7 @@ export function ProductImageFlow({ p }: { p: CommerceEditorProps }) {
           </div>
         )}
         {mode === "custom" && (
-          <CreativeTextField allowOptimization={!p.packageFlow}
+          <CreativeTextField
             field="instruction"
             label="场景描述"
             chatModel={p.chatModel}
@@ -841,7 +830,6 @@ export function CommerceEditor(p: CommerceEditorProps) {
           </fieldset>
         </div>
         <footer className={styles.actionBar}>
-          {p.unavailableModel && <p role="alert">历史图片模型已停止新生成，请主动更新为 Seedream 5.0 Pro 并保存新版本。<button type="button" disabled={p.busy || p.recovering} onClick={p.resetModel}>使用当前默认参数创建新版本</button></p>}
           {p.error && (
             <p role="alert" className={styles.error}>
               {p.error}

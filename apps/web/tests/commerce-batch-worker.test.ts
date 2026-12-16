@@ -9,7 +9,7 @@ const makeRow = () => {
     platform: 'taobao' as const, placement: '商品展示', productReferenceIds: [referenceId], styleReferenceIds: [] };
   const plan = { scene: 'product-set' as const, brief, templateId: 'soft-studio',
     slots: buildCommerceSlots(brief, 'product-set', 1, {
-      provider: 'gemini', model: 'gemini-3-pro-image', aspectRatio: '1:1', resolution: '2K',
+      provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K',
     }) };
   return { id: crypto.randomUUID(), user_id: userId, session_id: crypto.randomUUID(),
     request_id: crypto.randomUUID(), request_hash: 'hash', workflow: 'product-set',

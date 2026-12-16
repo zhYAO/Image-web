@@ -34,7 +34,6 @@ export async function POST(request: Request) {
     const input = creativeTextOptimizeRequestSchema.parse(
       await readJson(request),
     );
-    if(input.chatModel?.startsWith('gpt-6'))throw new ApiRouteError({code:'bad_request',status:400,retryable:false,message:"\u6b64\u6587\u5b57\u4f18\u5316\u6682\u4e0d\u652f\u6301\u6240\u9009\u6a21\u578b\uff0c\u8bf7\u9009\u62e9\u8c46\u5305\u3002"});
     if (creditsEnabled())
       return Response.json(
         await billedOptimize(
@@ -74,7 +73,6 @@ export async function POST(request: Request) {
               providerStarted = true;
               yield* streamOpenAiCompatibleChat({
                 ...provider,
-                reasoningSplit: false,
                 message,
                 signal,
               });

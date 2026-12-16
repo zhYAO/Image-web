@@ -43,10 +43,8 @@ describe('cleanup worker fencing and compensation', () => {
     await processCleanup(f.admin, orphan);
     expect(f.objects.size).toBe(0); expect(f.accountExists).toBe(true);
   });
-  it('accepts apparel tombstone claims and removes delayed layout writes without Auth deletion',async()=>{
-    const f=fixture(),apparel={...claim,jobType:'orphan_apparel' as const};
-    expect(parseClaim(apparel)).toMatchObject({jobType:'orphan_apparel'});
-    await processCleanup(f.admin,apparel);f.objects.add('user/session/result.png');
-    await processCleanup(f.admin,apparel);expect(f.objects.size).toBe(0);expect(f.accountExists).toBe(true);
+  it('rejects retired apparel cleanup job types during claim parsing', () => {
+    expect(() => parseClaim({ ...claim, jobType: 'orphan_apparel' })).toThrow('invalid_cleanup_claim');
+    expect(() => parseClaim({ ...claim, jobType: 'apparel_expiry' })).toThrow('invalid_cleanup_claim');
   });
 });

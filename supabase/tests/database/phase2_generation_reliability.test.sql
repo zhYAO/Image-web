@@ -6,7 +6,7 @@ set local timezone='UTC';
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 update private.runtime_flags set enabled=true where flag='generation_enabled';
-update private.provider_runtime_config set enabled=true where provider='gemini';
+update private.provider_runtime_config set enabled=true where provider='openai';
 
 -- Transaction-local fixtures: execute real queue/worker/cleanup RPCs, never inspect
 -- function definition strings. Safe to run only against an isolated local stack.
@@ -21,10 +21,10 @@ declare sid uuid:=gen_random_uuid(); bid uuid:=gen_random_uuid(); gid uuid:=gen_
 begin
   insert into public.sessions(id,user_id) values(sid,'a1000000-0000-4000-8000-000000000001');
   insert into public.generation_batches(id,user_id,session_id,source,prompt,provider,model,config,idempotency_key,request_hash)
-    values(bid,'a1000000-0000-4000-8000-000000000001',sid,'direct','test','gemini','test-model',
+    values(bid,'a1000000-0000-4000-8000-000000000001',sid,'direct','test','openai','gpt-image-2.6-flare',
       '{"count":1,"aspectRatio":"1:1","resolution":"1K"}',bid::text,bid::text);
   insert into public.generations(id,batch_id,provider,model,prompt,params)
-    values(gid,bid,'gemini','test-model','test','{"aspectRatio":"1:1","resolution":"1K"}');
+    values(gid,bid,'openai','gpt-image-2.6-flare','test','{"aspectRatio":"1:1","resolution":"1K"}');
   insert into private.quota_ledger(user_id,batch_id,generation_id,entry_type,amount,business_key)
     values('a1000000-0000-4000-8000-000000000001',bid,gid,'reserve',1,'reserve:'||gid);
   mid:=pgmq.send('image_generation',jsonb_build_object('generationId',gid));

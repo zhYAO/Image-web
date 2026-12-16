@@ -5,30 +5,31 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreativeTextField } from '@/features/commerce/CreativeTextField';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { CommerceWizard } from '@/features/commerce/CommerceWizard';
+import * as copyFiles from '@/features/commerce/copy-image-file';
 
 function Harness({ initial = '旧文案', field = 'title' }: { initial?: string; field?: CreativeTextFieldName }) {
   const [value, setValue] = useState(initial);
   return <CreativeTextField field={field} label="标题" value={value} onChange={setValue} />;
 }
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); useWorkspaceStore.setState({ selectedChatModel: 'doubao' }); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); useWorkspaceStore.setState({ selectedChatModel: 'gpt-6.1-sol' }); });
 describe('current-field AI editing', () => {
-  it.each(['product-set', 'clone', 'product-main'] as const)('uses Doubao for %s field optimization without changing the homepage model', async scene => {
-    useWorkspaceStore.setState({ selectedChatModel: 'minimax' });
+  it.each(['product-set', 'clone', 'product-main'] as const)('uses GPT-6.1 Sol for %s field optimization without changing the homepage model', async scene => {
+    useWorkspaceStore.setState({ selectedChatModel: 'gpt-6.1-sol' });
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: '已优化陶瓷杯', mock: false })));
     vi.stubGlobal('fetch', fetcher);
     render(<CommerceWizard scene={scene} sessionId={crypto.randomUUID()} references={[{ id: crypto.randomUUID(), name: 'product.png', mimeType: 'image/png', size: 1, status: 'ready' }]}
-      promotedStyleIds={scene === 'clone' ? [] : undefined} capabilities={IMAGE_PROVIDER_CAPABILITIES} settings={{ provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1', resolution: '2K' }}
+      promotedStyleIds={scene === 'clone' ? [] : undefined} capabilities={IMAGE_PROVIDER_CAPABILITIES} settings={{ provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K' }}
       onReferenceAdd={vi.fn()} onReferenceRemove={vi.fn()} onReferenceUploaded={vi.fn()} onSaved={vi.fn()} onClose={vi.fn()} />);
     if (scene === 'product-main') fireEvent.click(screen.getByRole('button', { name: '自定义' }));
     const field = screen.getByLabelText(scene === 'clone' ? '统一复刻要求（选填）' : scene === 'product-main' ? '场景描述' : '商品描述');
     fireEvent.change(field, { target: { value: '陶瓷杯' } });
     fireEvent.click(within(field.parentElement!).getByRole('button', { name: 'AI 优化当前内容' }));
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(fetcher.mock.calls[0]![1].body).chatModel).toBe('doubao');
-    expect(useWorkspaceStore.getState().selectedChatModel).toBe('minimax');
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body).chatModel).toBe('gpt-6.1-sol');
+    expect(useWorkspaceStore.getState().selectedChatModel).toBe('gpt-6.1-sol');
   });
-  it('uses the workspace chat model without creating a conversation message', async () => {
-    useWorkspaceStore.setState({ selectedChatModel: 'minimax' });
+  it('uses GPT-6.1 Sol without creating a conversation message', async () => {
+    useWorkspaceStore.setState({ selectedChatModel: 'gpt-6.1-sol' });
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: '优化文案', mock: false })));
     vi.stubGlobal('fetch', fetcher);
     render(<Harness />);
@@ -37,7 +38,7 @@ describe('current-field AI editing', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     const [url, options] = fetcher.mock.calls[0]!;
     expect(url).toBe('/api/creative-text/optimize');
-    expect(JSON.parse(options.body)).toMatchObject({ chatModel: 'doubao', field: 'title', text: '旧文案' });
+    expect(JSON.parse(options.body)).toMatchObject({ chatModel: 'gpt-6.1-sol', field: 'title', text: '旧文案' });
   });
   it.each([
     ['旧文案', '原文已保留', false],
@@ -130,4 +131,67 @@ describe('current-field AI editing', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('优化失败'));
     expect(screen.getByRole('textbox')).toHaveValue('旧文案');
   });
+});
+
+it('drafts from an empty field with a private upload, shows progress and supports undo', async () => {
+  const sessionId = crypto.randomUUID(), id = crypto.randomUUID();
+  const file = new File(['original image'], 'coat.png', {type:'image/png'});
+  const copy = new File(['copy'], 'copy-analysis.webp', {type:'image/webp'});
+  vi.spyOn(copyFiles, 'createCopyImageFile').mockResolvedValue(copy);
+  const originalId = crypto.randomUUID();
+  const onReferenceUploaded = vi.fn();
+  const create = vi.fn().mockResolvedValue({});
+  let uploaded!: (id: string) => void;
+  const upload = vi.fn().mockImplementationOnce(() => new Promise<string>(resolve => { uploaded = resolve; }))
+    .mockResolvedValue(originalId);
+  const ensureSession = vi.fn().mockResolvedValue(sessionId);
+  let finish!: (response: Response) => void;
+  const fetcher = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() => new Promise(resolve => { finish = resolve; }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<CommerceWizard scene="product-set" sessionId="commerce-draft:images" ensureSession={ensureSession}
+    gateway={{upload, create} as unknown as import('@zimage/domain').CommerceGateway}
+    references={[{ file, name:file.name, mimeType:'image/png', size:file.size, status:'ready', previewUrl:'blob:local-coat' }]}
+    capabilities={IMAGE_PROVIDER_CAPABILITIES} settings={{provider:'openai',model:'gpt-image-2.6-flare',aspectRatio:'1:1',resolution:'1K'}}
+    onReferenceAdd={vi.fn()} onReferenceRemove={vi.fn()} onReferenceUploaded={onReferenceUploaded} onSaved={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByRole('img',{name:'coat.png'})).toHaveAttribute('src','blob:local-coat');
+  const field = screen.getByLabelText('商品描述');
+  const button = within(field.parentElement!).getByRole('button',{name:'AI 看图写文案'});
+  fireEvent.click(button);
+  expect(button).toHaveAttribute('aria-busy','true');
+  fireEvent.click(button);
+  expect(await screen.findByText('正在上传分析图（1/1）…')).toBeInTheDocument();
+  expect(fetcher).not.toHaveBeenCalled();
+  await act(async () => uploaded(id));
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  expect(screen.getByText('正在看图撰写…')).toBeInTheDocument();
+  expect(upload).toHaveBeenCalledWith(sessionId,{file:copy,name:copy.name,size:copy.size,mimeType:copy.type,status:'ready'});
+  expect(upload.mock.calls[0]![1].file).toBe(copy);
+  expect(onReferenceUploaded).not.toHaveBeenCalled();
+  const body = String(fetcher.mock.calls[0]![1].body);
+  expect(body).not.toContain('blob:');
+  expect(JSON.parse(body)).toMatchObject({text:'',field:'description',imageContext:{sessionId,references:[{id,role:'product'}]}});
+  await act(async () => finish(Response.json({text:'米色翻领外套，轮廓利落。',mock:false})));
+  expect(field).toHaveValue('米色翻领外套，轮廓利落。');
+  fireEvent.click(screen.getByRole('button',{name:'撤销优化'}));
+  expect(field).toHaveValue('');
+  fireEvent.click(button);
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  expect(upload).toHaveBeenCalledTimes(1);
+  await act(async () => finish(Response.json({text:'米色翻领外套，轮廓利落。',mock:false})));
+  fireEvent.click(screen.getByRole('button', {name:'保存草稿'}));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  expect(upload.mock.calls[1]![1].file).toBe(file);
+  expect(onReferenceUploaded).toHaveBeenCalledExactlyOnceWith(expect.anything(),originalId,'commerce-draft:images');
+  expect(create.mock.calls[0]![0].plan.brief.productReferenceIds).toEqual([originalId]);
+  expect(JSON.stringify(create.mock.calls[0])).not.toContain(id);
+});
+
+it('recovers a saved thumbnail through a private reference URL', async () => {
+  const { ReferenceThumbnail } = await import('@/features/commerce/ReferenceThumbnail');
+  const referenceUrl = vi.fn().mockResolvedValue({url:'https://example.invalid/private',expired:false});
+  const id = crypto.randomUUID();
+  render(<ReferenceThumbnail reference={{id,name:'saved.png',mimeType:'image/png',size:1,status:'ready'}}
+    gateway={{referenceUrl} as unknown as import('@zimage/domain').CommerceGateway}/>);
+  expect(await screen.findByRole('img',{name:'saved.png'})).toHaveAttribute('src','https://example.invalid/private');
+  expect(referenceUrl).toHaveBeenCalledWith(id,false);
 });

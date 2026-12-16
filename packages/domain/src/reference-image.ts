@@ -1,3 +1,4 @@
+export const MAX_CONCURRENT_UPLOADS = 2;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_REFERENCE_EDGE = 16_384;
 export const MAX_DIRECT_REFERENCES = 4;

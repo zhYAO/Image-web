@@ -1,3 +1,4 @@
+import { CreativeTextField } from "./CreativeTextField";
 import {useEffect,useRef,useState}from'react';
 import {formatCredits,packageOrderViewSchema,packageQuoteResponseSchema,packageRequestSchema,type PackageOrderView,type PackageQuoteView}from'@zimage/domain';
 import {defaultPackageClient,packageRecoverySchema,type PackageRecovery,type PackageClient}from'@/gateways/commerce-package-gateway';
@@ -67,12 +68,12 @@ export function CommercePackagePanel(props:Props){
   })}>取消未出图订单并退回预算</button>}
   {order?.billingReviewReason&&<p role="alert">供应商用量待核对，暂不继续付费操作。出图前仍可取消并全额退回。</p>}
   {order&&<p>已扣 {formatCredits(order.settled?order.settlement.captureMinor:0)} · 已退 {formatCredits(order.settled?order.settlement.releaseMinor:0)} · 待核对或仍冻结 {formatCredits(order.settled?order.settlement.pendingMinor:order.quote.totalMinor)} 积分</p>}
-  <label>确认商品名称<input aria-label="确认商品名称" value={order?.review?.name??name} maxLength={160} disabled={busy||Boolean(order?.review)} onChange={e=>setName(e.target.value)}/></label>
+  <CreativeTextField field="name" label="确认商品名称" context="商品名称" value={order?.review?.name??name} maxLength={160} disabled={busy||Boolean(order?.review)} onChange={setName}/>
   <CommerceAnalysisPanel key={(order?.id??'new')+(order?.analysis?':analyzed':':pending')}
    signature={props.fingerprint} initialSignature={recovery?.resumeFingerprint??recovery?.fingerprint}
    initialResult={order?.analysis} initialFacts={order?.review?.facts} initialStyle={order?.review?.styleSummary}
    confirmed={Boolean(order?.review)} disabled={busy||!available||!order||!matches||Boolean(order?.billingReviewReason)}
-   notice="分析和策划包含在整套预算中，不单独扣费。先核实商品资料，再生成策划。"
+   notice="分析和策划包含在整套预算中。主动点击单栏 AI 优化时另计文字费用。先核实商品资料，再生成策划。"
    onAnalyze={async()=>{if(!order||!recovery)throw Error('请先确认整套最高预算。');return analyzed(order,recovery);}}
    onConfirm={async(facts,style)=>{
     if(!order||!recovery||!matches)throw Error('请先恢复原订单。');

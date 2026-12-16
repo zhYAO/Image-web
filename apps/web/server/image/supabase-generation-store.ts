@@ -1,6 +1,5 @@
 import { creditsEnabled, creditCall } from "@/server/credits/credit-service";
 import type { CreditConfirmation } from "@zimage/domain";
-import { IMAGE_MODEL_UPGRADE_MESSAGE } from "@zimage/domain";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
@@ -17,8 +16,8 @@ const submissionResultSchema = z.object({
 
 function submissionFailure(error: { code?: string; message?: string } | null) {
   const diagnostic = `${error?.code ?? ""} ${error?.message ?? ""}`;
-  if (/seedream_upgrade_required|image_model_upgrade_required|image_model_unavailable/.test(diagnostic))
-    return new ApiRouteError({ code: 'bad_request', status: 400, message: IMAGE_MODEL_UPGRADE_MESSAGE, retryable: false });
+  if (/image_model_upgrade_required|image_model_unavailable/.test(diagnostic))
+    return new ApiRouteError({ code: 'bad_request', status: 400, message: '当前图片模型不受支持或已停用，请选择可用图片模型后重试。', retryable: false });
   if (diagnostic.includes('quota_exceeded')) {
     return new ApiRouteError({
       code: 'quota_exceeded',
@@ -30,7 +29,7 @@ function submissionFailure(error: { code?: string; message?: string } | null) {
   if (diagnostic.includes('provider_unavailable')) {
     return new ApiRouteError({
       code: 'provider_error',
-      message: '所选图片服务暂时不可用，请选择其他 provider。',
+      message: '生图服务暂时不可用，请稍后重试。',
       retryable: true,
       status: 503,
     });

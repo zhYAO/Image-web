@@ -3,7 +3,7 @@ import type { Session } from "@zimage/domain";
 
 import Link from "next/link";
 import {
-  Pencil,
+  Pencil, ChevronRight, Plus,
   ArrowUpRight,
   Trash2,
   MoreHorizontal,
@@ -17,6 +17,9 @@ import styles from "./workspace.module.css";
 import filters from "./session-sidebar.module.css";
 import { CategoryFilters, type Category } from "./CategoryFilters";
 
+import { StudioNav } from './StudioHome';
+import studio from './studio.module.css';
+import type { WorkspaceRoute } from './workspace-route';
 import { sessionCategory } from "./session-category";
 
 const activityLabels = {
@@ -26,6 +29,8 @@ const activityLabels = {
 } as const;
 
 interface SessionSidebarProps {
+  route?: WorkspaceRoute;
+  onNavigate?: (target: string) => void;
   collapsed?: boolean;
   activeSessionId?: string;
   commerceDraftIds?: ReadonlySet<string>;
@@ -43,6 +48,7 @@ interface SessionSidebarProps {
 }
 
 export function SessionSidebar({
+  route, onNavigate,
   collapsed = false,
   activeSessionId,
   busySessionIds,
@@ -58,6 +64,7 @@ export function SessionSidebar({
   onRename,
   onSelect,
 }: SessionSidebarProps) {
+  const inStudio = Boolean(route && onNavigate);
   const [editingId, setEditingId] = useState<string>();
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<Category>("all");
@@ -79,12 +86,13 @@ export function SessionSidebar({
 
   return (
     <div
+      data-studio-sidebar={inStudio}
       className={`${styles.panelInner} ${collapsed ? filters.collapsed : ""}`}
     >
       <div className={styles.brandRow}>
         {!collapsed && (
           <Link href="/home" className={styles.sidebarHeading}>
-            <BrandMark/><span>ZImage<span className={styles.brandCaption}>灵感，让创作发生</span></span>
+            {inStudio ? <span className={studio.mark}>Z</span> : <BrandMark/>}<span>ZImage<span className={styles.brandCaption}>灵感，让创作发生</span></span>
           </Link>
         )}
         {onCollapse && (
@@ -100,17 +108,18 @@ export function SessionSidebar({
           </SidebarTooltip>
         )}
       </div>
-      <SidebarTooltip enabled={collapsed} title="新对话">
+      <SidebarTooltip enabled={collapsed} title={inStudio ? "新建创作" : "新对话"}>
         <ActionButton
-          aria-label="新对话"
+          aria-label={inStudio ? "新建创作" : "新对话"}
           className={styles.newButton}
-          icon={<WorkspaceIcon name="create" />}
+          icon={inStudio ? <Plus size={18} /> : <WorkspaceIcon name="create" />}
           onClick={onCreate}
           variant="default"
         >
-          {!collapsed && "新对话"}
+          {!collapsed && (inStudio ? "新建创作" : "新对话")}
         </ActionButton>
       </SidebarTooltip>
+      {route && onNavigate ? <StudioNav collapsed={collapsed} route={route} go={onNavigate} /> :
       <SidebarTooltip enabled={collapsed} title="电商生图">
         <Link
           aria-label="电商生图"
@@ -125,7 +134,7 @@ export function SessionSidebar({
             </>
           )}
         </Link>
-      </SidebarTooltip>
+      </SidebarTooltip>}
       {collapsed ? (
         <SidebarTooltip enabled={collapsed} title="筛选会话"><AnchoredPanel
 
@@ -144,9 +153,11 @@ export function SessionSidebar({
         </AnchoredPanel></SidebarTooltip>
       ) : (
         <>
-          <CategoryFilters value={category} onChange={(value) => { setCategory(value); setEditingId(undefined); }} />
+          {!inStudio && <CategoryFilters value={category} onChange={(value) => { setCategory(value); setEditingId(undefined); }} />}
           <div className={styles.sectionLabel}>
-            最近会话{!loading && !error && <span>{visibleSessions.length}</span>}
+            最近会话{inStudio ? <AnchoredPanel placement="rightTop" content={<CategoryFilters value={category} onChange={value => { setCategory(value); setEditingId(undefined); }} />}>
+              <ActionButton aria-label="筛选会话" variant="text" icon={<WorkspaceIcon name="filter" />} />
+            </AnchoredPanel> : !loading && !error && <span>{visibleSessions.length}</span>}
           </div>
         </>
       )}
@@ -311,7 +322,7 @@ export function SessionSidebar({
                     />
                   )}
                 </div>
-                <div className={filters.badges} aria-label="会话类型">
+                <div className={inStudio ? styles.srOnly : filters.badges} aria-label="会话类型">
                   <span className={filters.badge}>
                     {activityLabels[typeOf(session)]}
                   </span>
@@ -352,6 +363,9 @@ export function SessionSidebar({
           </div>
         ))}
       </div>
+      {inStudio && <Link className={studio.account} href="/account" aria-label="个人账户与积分明细">
+        <span>Z</span>{!collapsed && <><div>个人账户<small>积分明细</small></div><ChevronRight size={16} /></>}
+      </Link>}
     </div>
   );
 }

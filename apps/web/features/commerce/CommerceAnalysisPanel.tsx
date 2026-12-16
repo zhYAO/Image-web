@@ -1,3 +1,4 @@
+import { CreativeTextField } from "./CreativeTextField";
 import { useState } from 'react';
 import { commerceAnalysisResultSchema, type CommerceAnalysisResult } from '@zimage/domain';
 export function CommerceAnalysisPanel({signature,onAnalyze,onConfirm,onManual,initialResult,initialSignature,initialFacts,initialStyle,confirmed=false,disabled=false,notice}:{signature:string;initialResult?:CommerceAnalysisResult;initialSignature?:string;initialFacts?:string;initialStyle?:string;confirmed?:boolean;disabled?:boolean;notice?:string;onManual?:()=>void;onAnalyze:()=>Promise<unknown>;onConfirm:(facts:string,style:string,signature:string)=>void|Promise<void>}) {
@@ -12,8 +13,8 @@ export function CommerceAnalysisPanel({signature,onAnalyze,onConfirm,onManual,in
   {result&&<><p>{current?'以下内容是待核实的图片观察，尚未作为商品事实。':'图片或用途已变化，旧分析不能确认；手动资料仍保留。'}</p>
    <ul>{result.data.observations.map((o,i)=><li key={i}>{o.text} · {o.kind==='inferred'?'推断，勿直接采用':o.kind==='printed'?'图中文字，需核实':'可见外观'} · 商品图片观察</li>)}</ul>
    <p>未提取到：{result.data.missing.join('、')||'无明确缺项'}</p><p>冲突：{result.data.conflicts.join('；')||'无'}</p>
-   <label>检查并修改商品事实<textarea disabled={busy||disabled||confirmed} value={facts} maxLength={4000} onChange={e=>setFacts(e.target.value)}/></label>
-   <label>风格摘要<textarea disabled={busy||disabled||confirmed} value={style} maxLength={2000} onChange={e=>setStyle(e.target.value)}/></label>
+   <CreativeTextField field="facts" multiline label="检查并修改商品事实" disabled={busy||disabled||confirmed} value={facts} maxLength={4000} onChange={setFacts}/>
+   <CreativeTextField field="instruction" multiline label="风格摘要" context="画面风格摘要" disabled={busy||disabled||confirmed} value={style} maxLength={2000} onChange={setStyle}/>
    <button type="button" disabled={!current||busy||disabled||confirmed||!facts.trim()} onClick={async()=>{setBusy(true);setError('');try{await onConfirm(facts,style,result.signature);}catch(e){setError(e instanceof Error?e.message:'Confirmation failed');}finally{setBusy(false);}}}>确认商品资料，继续策划</button>
   </>}
  </section>;

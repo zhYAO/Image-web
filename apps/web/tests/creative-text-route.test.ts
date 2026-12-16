@@ -5,7 +5,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: mocks.user
 vi.mock('@/lib/supabase/admin', () => ({ createSupabaseAdminClient: mocks.admin }));
 vi.mock('@/server/observability', () => ({ reportServerError: vi.fn() }));
 // Synthetic adapter keeps lifecycle tests separate from the funded Edge admission tests.
-vi.mock('@/server/chat/chat-providers',async importOriginal=>{const real=await importOriginal<typeof import('@/server/chat/chat-providers')>();return{...real,resolveChatProvider:(model?:string)=>{if(model&&model!=='doubao')throw Error('retired');return{edgeRelay:false,apiKey:'synthetic',endpoint:'https://synthetic.invalid',model:'synthetic',provider:'doubao'};}};});
+vi.mock('@/server/chat/chat-providers',async importOriginal=>{const real=await importOriginal<typeof import('@/server/chat/chat-providers')>();return{...real,resolveChatProvider:(model?:string)=>{if(model&&model!=='gpt-6.1-sol')throw Error('retired');return{edgeRelay:false,apiKey:'synthetic',endpoint:'https://synthetic.invalid',model:'gpt-6.1-sol',provider:'gpt-6.1-sol'};}};});
 import { POST } from '@/app/api/creative-text/optimize/route';
 const userId = '10000000-0000-4000-8000-000000000001';
 function request(body: unknown = { field: 'title', text: '旧标题' }, origin = 'https://app.test') {
@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.clearAllMocks(); operations = [];
   mocks.user.mockResolvedValue({ rpc: async () => ({ data: userId, error: null }) });
   mocks.admin.mockReturnValue({ rpc: async (name: string, input: Record<string, unknown>) => { operations.push({ name, input }); return { data: true, error: null }; } });
-  vi.stubEnv('ARK_API_KEY', 'test'); vi.stubEnv('ZIMAGE_DOUBAO_CHAT_MODEL', 'test');
+  vi.stubEnv('ZIMAGE_OPENAI_ENABLED', 'true');
   vi.stubGlobal('fetch', vi.fn(async () => new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: JSON.stringify({ text: '新标题' }) } }] })}\n\ndata: [DONE]\n\n`)));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
@@ -91,6 +91,6 @@ describe('stateless field optimization route', () => {
   });
 });
 
-it('rejects unsupported OpenAI optimization before admin or provider work',async()=>{
+it('rejects unsupported legacy optimization model before admin or provider work',async()=>{
  vi.stubEnv('ZIMAGE_CREDITS_ENABLED','true');const r=await POST(request({field:'title',text:'x',chatModel:'gpt-6-astra',requestId:crypto.randomUUID()}));expect(r.status).toBe(400);expect(mocks.admin).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
 });

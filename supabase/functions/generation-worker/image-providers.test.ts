@@ -1,95 +1,56 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  buildGeminiRequest,
-  buildSeedreamRequest,
-  decodeGeminiResponse,
-  decodeSeedreamResponse,
-  generateSeedreamImage,
+  generateOpenAiImage,
   ImageProviderError,
+  resolveOpenAiImageSize,
   type ProviderImageInput,
 } from '../_shared/image-providers';
 
 const input: ProviderImageInput = {
   aspectRatio: '3:4',
-  model: 'deployment-model',
+  model: 'gpt-image-2.6-flare',
   prompt: 'A clean product photograph',
-  references: [{ bytesBase64: 'aW1hZ2U=', mimeType: 'image/png' }],
-  resolution: '2K',
+  references: [{ bytesBase64: 'iVBORw0KGgoAAA==', mimeType: 'image/png' }],
+  resolution: '1K',
 };
 
-describe('image provider adapters', () => {
-  it('maps Gemini image configuration and inline references', () => {
-    expect(buildGeminiRequest(input)).toEqual({
-      contents: [{ parts: [
-        { inlineData: { data: 'aW1hZ2U=', mimeType: 'image/png' } },
-        { text: 'A clean product photograph' },
-      ] }],
-      generationConfig: {
-        imageConfig: { aspectRatio: '3:4', imageSize: '2K' },
-        responseModalities: ['IMAGE'],
-      },
+describe('OpenAI image provider adapter', () => {
+  it.each([
+    ['1:1', '1024x1024', 1024, 1024],
+    ['3:4', '1024x1536', 1024, 1536],
+    ['9:16', '1024x1536', 1024, 1536],
+    ['4:3', '1536x1024', 1536, 1024],
+    ['16:9', '1536x1024', 1536, 1024],
+  ] as const)('maps aspect ratio %s to %s', (aspectRatio, size, width, height) => {
+    expect(resolveOpenAiImageSize({ aspectRatio })).toEqual({ size, width, height });
+  });
+
+  it('maps A+ targetWidth and targetHeight by orientation', () => {
+    expect(resolveOpenAiImageSize({ aspectRatio: '1:1', targetWidth: 1464, targetHeight: 600 })).toEqual({
+      size: '1536x1024',
+      width: 1536,
+      height: 1024,
+    });
+    expect(resolveOpenAiImageSize({ aspectRatio: '1:1', targetWidth: 800, targetHeight: 1200 })).toEqual({
+      size: '1024x1536',
+      width: 1024,
+      height: 1536,
+    });
+    expect(resolveOpenAiImageSize({ aspectRatio: '16:9', targetWidth: 970, targetHeight: 970 })).toEqual({
+      size: '1024x1024',
+      width: 1024,
+      height: 1024,
     });
   });
 
-  it('returns the last non-thought Gemini image and request id', () => {
-    expect(decodeGeminiResponse({
-      candidates: [{ content: { parts: [
-        { inlineData: { data: 'dGhvdWdodA==', mimeType: 'image/png' }, thought: true },
-        { inlineData: { data: 'ZmluYWw=', mimeType: 'image/webp' } },
-      ] } }],
-      responseId: 'gemini-request',
-    })).toEqual({
-      bytesBase64: 'ZmluYWw=',
-      mimeType: 'image/webp',
-      providerRequestId: 'gemini-request',
-    });
-  });
-
-  it('maps Seedream size and reference data URLs', () => {
-    expect(buildSeedreamRequest(input)).toEqual({
-      image: ['data:image/png;base64,aW1hZ2U='],
-      model: 'deployment-model',
-      prompt: 'A clean product photograph',
-      response_format: 'b64_json',
-      size: '1728x2304',
-      watermark: false,
-    });
-  });
-
-  it('promotes Seedream 1K requests to the provider minimum supported size', () => {
-    expect(buildSeedreamRequest({ ...input, references: [], resolution: '1K' }).size)
-      .toBe('1728x2304');
-  });
-
-  it('omits the optional Seedream image field for text-to-image requests', () => {
-    expect(buildSeedreamRequest({ ...input, references: [] })).not.toHaveProperty('image');
-  });
-
-  it('decodes a Seedream base64 response without trusting remote URLs', () => {
-    expect(decodeSeedreamResponse({
-      created: 123,
-      data: [{ b64_json: 'iVBORw0KGgo=', size: '1728x2304' }],
-      id: 'seedream-request',
-    })).toEqual({
-      bytesBase64: 'iVBORw0KGgo=',
-      mimeType: 'image/png',
-      providerRequestId: 'seedream-request',
-    });
-  });
-
-  it('preserves the JPEG format returned by Seedream 4.5', () => {
-    expect(decodeSeedreamResponse({ data: [{ b64_json: '/9j/4AAQSkZJRg==' }] })).toEqual({
-      bytesBase64: '/9j/4AAQSkZJRg==',
-      mimeType: 'image/jpeg',
-      providerRequestId: undefined,
-    });
-  });
-
-  it('rejects provider responses that contain no image bytes', () => {
-    expect(() => decodeGeminiResponse({ candidates: [] })).toThrow('provider_response_missing_image');
-    expect(() => decodeSeedreamResponse({ data: [{ url: 'https://example.com/result.png' }] }))
-      .toThrow('provider_response_missing_image');
+  it('rejects partial or out-of-range A+ target dimensions before transport', () => {
+    expect(() => resolveOpenAiImageSize({ aspectRatio: '1:1', targetWidth: 1464 })).toThrow(
+      'openai_configuration_or_geometry_invalid',
+    );
+    expect(() => resolveOpenAiImageSize({ aspectRatio: '1:1', targetWidth: 0, targetHeight: 600 })).toThrow(
+      'openai_configuration_or_geometry_invalid',
+    );
   });
 
   it('normalizes a provider safety response without retaining its prompt, URL or token', async () => {
@@ -106,7 +67,7 @@ describe('image provider adapters', () => {
 
     let failure: unknown;
     try {
-      await generateSeedreamImage(input, 'provider-secret', fetcher as typeof fetch);
+      await generateOpenAiImage(input, 'provider-secret', fetcher as typeof fetch);
     } catch (error: unknown) {
       failure = error;
     }
@@ -116,11 +77,13 @@ describe('image provider adapters', () => {
       code: 'moderation',
       message: 'provider_content_blocked',
       retryable: false,
+      outcome: 'rejected',
     });
     expect(JSON.stringify(failure)).not.toContain('sensitive prompt');
     expect(JSON.stringify(failure)).not.toContain('private.example');
     expect(JSON.stringify(failure)).not.toContain('provider-secret');
   });
+
   it.each([
     [200, '{}', 'unknown'],
     [200, 'not-json', 'unknown'],
@@ -129,8 +92,7 @@ describe('image provider adapters', () => {
     [429, '{"error":{"type":"rate_limit"}}', 'rejected'],
   ] as const)('classifies HTTP %s with body %s as %s', async (status, body, outcome) => {
     const fetcher = async () => new Response(body, { status });
-    await expect(generateSeedreamImage(input, 'test-key', fetcher as typeof fetch))
+    await expect(generateOpenAiImage(input, 'test-key', fetcher as typeof fetch))
       .rejects.toMatchObject({ outcome });
   });
-
 });

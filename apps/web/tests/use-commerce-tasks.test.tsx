@@ -19,10 +19,10 @@ const brief: CommerceBrief = {
 };
 function task(active = false): CommerceTask {
   const slots = buildCommerceSlots(brief, "product-set", 1, {
-    provider: "gemini",
-    model: "gemini-3-pro-image",
+    provider: "openai",
+    model: "gpt-image-2.6-flare",
     aspectRatio: "1:1",
-    resolution: "2K",
+    resolution: "1K",
   });
   const slot = slots[0]!;
   return {

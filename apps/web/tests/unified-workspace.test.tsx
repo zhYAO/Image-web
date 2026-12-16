@@ -19,7 +19,9 @@ describe('UnifiedWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
     await screen.findByText('回复连接已中断');
     await waitFor(() => expect(screen.queryByTestId('chat-stream-cursor')).not.toBeInTheDocument());
-    expect(await screen.findByText('已收到的部分回复')).toBeInTheDocument();
+    const answer = await screen.findByText('已收到的部分回复');
+    expect(answer.closest('article')?.parentElement).toBe(screen.getByText('解释构图').closest('article')?.parentElement);
+    expect(screen.queryByText(/✦ .* 张|最高冻结/)).toBeNull();
     expect(screen.getByText('回复连接已中断')).toBeInTheDocument();
   });
 

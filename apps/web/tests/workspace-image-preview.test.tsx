@@ -21,8 +21,8 @@ beforeEach(() => {
 afterEach(() => { observers.length = 0; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function batch(status: 'processing' | 'succeeded' = 'succeeded'): GenerationBatch {
   return { id: '40000000-0000-4000-8000-000000000002', sessionId: '40000000-0000-4000-8000-000000000003',
-    createdAt: new Date().toISOString(), source: 'direct', provider: 'seedream', model: 'doubao-seedream-5.0-pro',
-    prompt: '本地合成预览', status, config: { aspectRatio: '1:1', resolution: '2K', count: 1 }, assets: [{ id: generationId, status }] };
+    createdAt: new Date().toISOString(), source: 'direct', provider: 'openai', model: 'gpt-image-2.6-flare',
+    prompt: '本地合成预览', status, config: { aspectRatio: '1:1', resolution: '1K', count: 1 }, assets: [{ id: generationId, status }] };
 }
 function view(resolve: (id: string, refresh?: boolean) => Promise<string | undefined>, status: 'processing' | 'succeeded' = 'succeeded', scope = 'account-a:session-a') {
   const value = batch(status);

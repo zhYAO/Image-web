@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 update private.runtime_flags set enabled=true where flag='generation_enabled';
-update private.provider_runtime_config set enabled=true where provider='gemini';
+update private.provider_runtime_config set enabled=true where provider='openai';
 select ok(not has_table_privilege('authenticated','public.creative_batches','select'),'legacy batch table has no direct browser SELECT');
 select ok(not has_function_privilege('authenticated','public.get_creative_batch_progress(uuid,uuid)','execute'),'history projection remains service-only');
 
@@ -17,11 +17,11 @@ insert into public.sessions(id,user_id,title) values
  ('a5000000-0000-4000-8000-000000000011','a5000000-0000-4000-8000-000000000001','Owner read fixture'),
  ('a5000000-0000-4000-8000-000000000012','a5000000-0000-4000-8000-000000000002','Other read fixture');
 insert into public.generation_batches(id,user_id,session_id,source,prompt,provider,model,config,idempotency_key,request_hash) values
- ('a5000000-0000-4000-8000-000000000021','a5000000-0000-4000-8000-000000000001','a5000000-0000-4000-8000-000000000011','direct','fixture','gemini','test-model','{}','read-owner','read-owner'),
- ('a5000000-0000-4000-8000-000000000022','a5000000-0000-4000-8000-000000000002','a5000000-0000-4000-8000-000000000012','direct','fixture','gemini','test-model','{}','read-other','read-other');
+ ('a5000000-0000-4000-8000-000000000021','a5000000-0000-4000-8000-000000000001','a5000000-0000-4000-8000-000000000011','direct','fixture','openai','gpt-image-2.6-flare','{}','read-owner','read-owner'),
+ ('a5000000-0000-4000-8000-000000000022','a5000000-0000-4000-8000-000000000002','a5000000-0000-4000-8000-000000000012','direct','fixture','openai','gpt-image-2.6-flare','{}','read-other','read-other');
 insert into public.generations(id,batch_id,provider,model,prompt,params) values
- ('a5000000-0000-4000-8000-000000000031','a5000000-0000-4000-8000-000000000021','gemini','test-model','fixture','{}'),
- ('a5000000-0000-4000-8000-000000000032','a5000000-0000-4000-8000-000000000022','gemini','test-model','fixture','{}');
+ ('a5000000-0000-4000-8000-000000000031','a5000000-0000-4000-8000-000000000021','openai','gpt-image-2.6-flare','fixture','{}'),
+ ('a5000000-0000-4000-8000-000000000032','a5000000-0000-4000-8000-000000000022','openai','gpt-image-2.6-flare','fixture','{}');
 insert into public.reference_uploads(id,user_id,session_id,storage_path,original_filename,mime_type,size_bytes,width,height) values
  ('a5000000-0000-4000-8000-000000000041','a5000000-0000-4000-8000-000000000001','a5000000-0000-4000-8000-000000000011','synthetic/owner.png','owner.png','image/png',1,1,1),
  ('a5000000-0000-4000-8000-000000000042','a5000000-0000-4000-8000-000000000002','a5000000-0000-4000-8000-000000000012','synthetic/other.png','other.png','image/png',1,1,1);

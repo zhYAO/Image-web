@@ -4,9 +4,9 @@ import { processClaim, type AdminClient, type ClaimedGeneration } from '../_shar
 const id = '11111111-1111-4111-8111-111111111111';
 const claim: ClaimedGeneration = {
   action: 'process', generationId: id, batchId: id, sessionId: id, userId: id,
-  claimToken: id, messageId: 1, readCount: 1, provider: 'seedream',
-  model: 'doubao-seedream-5.0-pro', prompt: 'synthetic regression input',
-  params: { aspectRatio: '1:1', resolution: '2K', referenceIds: [id] },
+  claimToken: id, messageId: 1, readCount: 1, provider: 'openai',
+  model: 'gpt-image-2.6-flare', prompt: 'synthetic regression input',
+  params: { aspectRatio: '1:1', resolution: '1K', referenceIds: [id] },
   references: [{ id, bucket: 'uploads', path: 'synthetic.webp', mimeType: 'image/webp' }],
 };
 
@@ -68,9 +68,9 @@ describe('safe preparation failure diagnostics', () => {
     expect(f.provider).not.toHaveBeenCalled();
   });
 
-  it('marks a missing Plan credential as configuration failure before storage or provider use', async () => {
+  it('marks a missing OpenAI credential as configuration failure before storage or provider use', async () => {
     const values: Record<string, string> = {
-      ZIMAGE_SEEDREAM_PLAN_IMAGE_ENDPOINT: 'https://unapproved.invalid/private',
+      ZIMAGE_OPENAI_ENABLED: 'true',
     };
     vi.stubGlobal('Deno', { env: { get: (name: string) => values[name] } });
     const f = boundary(async () => { throw new Error('download must remain uncalled'); });
@@ -79,6 +79,5 @@ describe('safe preparation failure diagnostics', () => {
       preparation: { stage: 'provider_configuration', reason: 'missing_environment' } });
     expect(f.operations).toEqual(['renew', 'retry']);
     expect(JSON.stringify(outcome)).not.toContain('synthetic-key');
-    expect(JSON.stringify(outcome)).not.toContain('unapproved.invalid');
   });
 });

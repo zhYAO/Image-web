@@ -1,6 +1,6 @@
 import {
   hasReferenceExtension, MAX_REFERENCE_EDGE, MAX_UPLOAD_BYTES, referenceExtensions,
-  referenceMimeFromHeader, WorkspaceError,
+  referenceMimeFromHeader, type ReferenceMime, WorkspaceError,
 } from '@zimage/domain';
 
 function unreadable(message = '这张图片无法读取，请另存为 PNG、JPEG 或 WebP 后重试。') {
@@ -16,10 +16,27 @@ function readHeader(file: Blob): Promise<Uint8Array> {
   });
 }
 
-async function dimensions(blob: Blob): Promise<{ width: number; height: number }> {
+export async function withReferenceImage<T>(file: File, read: (
+  image: ImageBitmap | HTMLImageElement, width: number, height: number, mime: ReferenceMime,
+) => T | Promise<T>): Promise<T> {
+  if (file.size > MAX_UPLOAD_BYTES) throw unreadable('每张参考图不能超过 10 MB。');
+  if (file.size === 0) throw unreadable();
+  const mime = referenceMimeFromHeader(await readHeader(file));
+  if (!mime) throw unreadable();
+  // Decode only raster bytes with the detected MIME, even if the filename lies.
+  const blob = new Blob([file], { type: mime });
+  const inspect = (image: ImageBitmap | HTMLImageElement, width: number, height: number) => {
+    if (width < 1 || height < 1) throw unreadable();
+    if (width > MAX_REFERENCE_EDGE || height > MAX_REFERENCE_EDGE) {
+      throw unreadable(`图片尺寸过大，最长边不能超过 ${MAX_REFERENCE_EDGE} 像素。`);
+    }
+    return read(image, width, height, mime);
+  };
   if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(blob);
-    try { return { width: bitmap.width, height: bitmap.height }; }
+    let bitmap: ImageBitmap;
+    try { bitmap = await createImageBitmap(blob); }
+    catch { throw unreadable(); }
+    try { return await inspect(bitmap, bitmap.width, bitmap.height); }
     finally { bitmap.close(); }
   }
   const image = new Image();
@@ -31,7 +48,7 @@ async function dimensions(blob: Blob): Promise<{ width: number; height: number }
     });
     image.src = url;
     await loaded;
-    return { width: image.naturalWidth, height: image.naturalHeight };
+    return await inspect(image, image.naturalWidth, image.naturalHeight);
   } finally {
     image.onload = image.onerror = null;
     image.removeAttribute('src');
@@ -39,20 +56,25 @@ async function dimensions(blob: Blob): Promise<{ width: number; height: number }
   }
 }
 
-export async function normalizeReferenceUploadFile(file: File): Promise<File> {
-  if (file.size > MAX_UPLOAD_BYTES) throw unreadable('每张参考图不能超过 10 MB。');
-  if (file.size === 0) throw unreadable();
-  const mime = referenceMimeFromHeader(await readHeader(file));
-  if (!mime) throw unreadable();
-  // Decode only supported raster contents with the detected MIME. The original
-  // filename/type may be incorrect; neither authorizes untrusted contents.
-  let decoded: { width: number; height: number };
-  try { decoded = await dimensions(new Blob([file], { type: mime })); }
-  catch { throw unreadable(); }
-  if (decoded.width < 1 || decoded.height < 1) throw unreadable();
-  if (decoded.width > MAX_REFERENCE_EDGE || decoded.height > MAX_REFERENCE_EDGE) {
-    throw unreadable(`图片尺寸过大，最长边不能超过 ${MAX_REFERENCE_EDGE} 像素。`);
-  }
+// A File's bytes are immutable. Reuse successful validation, including metadata-only
+// copies, across the picker and the gateway. Rejected or aborted reads may retry.
+const preparedReferences = new WeakMap<File, Promise<File>>();
+export function normalizeReferenceUploadFile(file: File): Promise<File> {
+  const existing = preparedReferences.get(file);
+  if (existing) return existing;
+  const result = prepareReference(file).then(prepared => {
+    if (prepared !== file) preparedReferences.set(prepared, Promise.resolve(prepared));
+    return prepared;
+  }, error => {
+    preparedReferences.delete(file);
+    throw error;
+  });
+  preparedReferences.set(file, result);
+  return result;
+}
+
+async function prepareReference(file: File): Promise<File> {
+  const mime = await withReferenceImage(file, (_image, _width, _height, type) => type);
   const suffix = referenceExtensions[mime][0];
   const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
   if (file.type === mime && hasReferenceExtension(mime, extension)

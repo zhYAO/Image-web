@@ -13,7 +13,9 @@ export const commercePackageConfigSchema = z.object({
     imageModel: version, imageResolution:z.enum(['1K','2K','4K']).optional(), imageOutputNano: nano, extraReferenceNano: nano,
     imageOutputLowNano: nano.optional(), imagePixelThreshold:z.number().int().min(1).max(100000000).optional(),
     visionModel: version, visionInputPerMillionNano: nano, visionOutputPerMillionNano: nano,
+    visionCachedInputPerMillionNano: nano.optional(), visionCacheWritePerMillionNano: nano.optional(),
     plannerModel: version, plannerInputPerMillionNano: nano, plannerOutputPerMillionNano: nano,
+    plannerCachedInputPerMillionNano: nano.optional(), plannerCacheWritePerMillionNano: nano.optional(),
     visionMaxInputTokens: tokens, visionMaxOutputTokens: tokens,
     plannerMaxInputTokens: tokens, plannerMaxOutputTokens: tokens,
     evidence: z.string().trim().min(10).max(2000),
@@ -37,6 +39,18 @@ export const commercePackageConfigSchema = z.object({
   }
   if(v.sale.settlement==='actual_capped' && (!v.sale.sharedCostPolicy || !v.sale.minimumPolicy || !v.costs.imagePixelThreshold || !v.costs.imageResponseModels || !v.costs.visionResponseModels || !v.costs.plannerResponseModels))
     c.addIssue({code:'custom',message:'Explicit shared-cost, minimum and image tier policies are required'});
+  for (const [label, input, cached, write] of [
+    ['vision', v.costs.visionInputPerMillionNano, v.costs.visionCachedInputPerMillionNano, v.costs.visionCacheWritePerMillionNano],
+    ['planner', v.costs.plannerInputPerMillionNano, v.costs.plannerCachedInputPerMillionNano, v.costs.plannerCacheWritePerMillionNano],
+  ] as const) {
+    if ((cached === undefined) !== (write === undefined)) {
+      c.addIssue({ code: 'custom', message: `${label} cached input and cache write tariffs must be configured together` });
+    } else if (cached !== undefined && write !== undefined) {
+      if (BigInt(cached) > BigInt(input) || BigInt(write) < BigInt(input)) {
+        c.addIssue({ code: 'custom', message: `Invalid ${label} cache tariff bounds` });
+      }
+    }
+  }
 });
 export type CommercePackageConfig = z.infer<typeof commercePackageConfigSchema>;
 export const commercePackageSelectionSchema = z.object({
@@ -64,9 +78,9 @@ export function buildCommercePackageQuote(rawConfig: unknown, rawSelection: unkn
   const count = selection.modules.length * (selection.advanced ? 2 : 1);
   const costs = config.costs;
   const analysis = tokenCostNano(costs.visionMaxInputTokens, costs.visionMaxOutputTokens,
-    costs.visionInputPerMillionNano, costs.visionOutputPerMillionNano);
+    costs.visionCacheWritePerMillionNano ?? costs.visionInputPerMillionNano, costs.visionOutputPerMillionNano);
   const planning = tokenCostNano(costs.plannerMaxInputTokens, costs.plannerMaxOutputTokens,
-    costs.plannerInputPerMillionNano, costs.plannerOutputPerMillionNano);
+    costs.plannerCacheWritePerMillionNano ?? costs.plannerInputPerMillionNano, costs.plannerOutputPerMillionNano);
   const high=BigInt(costs.imageOutputNano),low=BigInt(costs.imageOutputLowNano??'0');
   const image = (high>low?high:low) + BigInt(selection.referenceCount - 1) * BigInt(costs.extraReferenceNano);
   const totalCost = analysis + planning + image * BigInt(count);

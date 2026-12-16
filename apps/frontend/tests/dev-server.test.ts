@@ -31,12 +31,22 @@ it('serves only reviewed public media and rejects excluded sources, traversal an
   const source = join(directory, 'public'); await mkdir(join(source, 'commerce/apparel-v2'), { recursive: true });
   await writeFile(join(source, 'commerce/apparel-v2/main-1.webp'), 'approved-image');
   await writeFile(join(source, 'commerce/apparel-v2/source-hero.png'), 'private-source');
-  await writeFile(join(directory, 'outside.webp'), 'outside');
-  await symlink(join(directory, 'outside.webp'), join(source, 'commerce/apparel-v2/main-2.webp'));
+  // Unprivileged Windows accounts can create a directory junction, but may
+  // not create file symlinks. Both targets contain a real, allowlisted URL.
+  const linked = process.platform === 'win32' ? 'commerce/meitu-v1/kit-product.webp' : 'commerce/apparel-v2/main-2.webp';
+  if (process.platform === 'win32') {
+    const outside = join(directory, 'outside');
+    await mkdir(outside);
+    await writeFile(join(outside, 'kit-product.webp'), 'outside');
+    await symlink(outside, join(source, 'commerce/meitu-v1'), 'junction');
+  } else {
+    await writeFile(join(directory, 'outside.webp'), 'outside');
+    await symlink(join(directory, 'outside.webp'), join(source, linked));
+  }
   const origin = await startFrontend([devAssets(source)]);
   const image = await fetch(`${origin}/commerce/apparel-v2/main-1.webp`);
   expect(image.status).toBe(200); expect(image.headers.get('content-type')).toBe('image/webp'); expect(await image.text()).toBe('approved-image');
-  for (const path of ['/commerce/apparel-v2/source-hero.png', '/commerce/apparel-v2/main-2.webp', '/commerce/%2e%2e%2foutside.webp', '/commerce/unknown.webp']) expect((await fetch(`${origin}${path}`)).status).toBe(404);
+  for (const path of ['/commerce/apparel-v2/source-hero.png', '/' + linked, '/commerce/%2e%2e%2foutside.webp', '/commerce/unknown.webp']) expect((await fetch(`${origin}${path}`)).status).toBe(404);
   const head = await fetch(`${origin}/commerce/apparel-v2/main-1.webp`, { method: 'HEAD' });
   expect(head.status).toBe(200); expect(await head.text()).toBe('');
 });

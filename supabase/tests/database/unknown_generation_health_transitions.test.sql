@@ -4,24 +4,24 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 update private.runtime_flags set enabled=true where flag='generation_enabled';
-update private.provider_runtime_config set enabled=true where provider='gemini';
+update private.provider_runtime_config set enabled=true where provider='openai';
 update private.credit_settings set enabled=false where singleton;
 delete from pgmq.q_image_generation;
 insert into auth.users(id,email,email_confirmed_at,is_anonymous)
  values('a6100000-0000-4000-8000-000000000001','health-transitions@example.invalid',now(),false);
 create temporary table transition_health_before as
  select coalesce(sum(total_count),0)::bigint total,coalesce(sum(error_count),0)::bigint errors
- from private.provider_health_windows where provider='gemini';
+ from private.provider_health_windows where provider='openai';
 
 create function pg_temp.health_job() returns jsonb language plpgsql as $$
 declare sid uuid:=gen_random_uuid(); bid uuid:=gen_random_uuid(); gid uuid:=gen_random_uuid(); mid bigint;
 begin
  insert into public.sessions(id,user_id) values(sid,'a6100000-0000-4000-8000-000000000001');
  insert into public.generation_batches(id,user_id,session_id,source,prompt,provider,model,config,idempotency_key,request_hash)
-  values(bid,'a6100000-0000-4000-8000-000000000001',sid,'direct','health fixture','gemini','test-model',
+  values(bid,'a6100000-0000-4000-8000-000000000001',sid,'direct','health fixture','openai','gpt-image-2.6-flare',
    '{"count":1,"aspectRatio":"1:1","resolution":"1K"}',bid::text,bid::text);
  insert into public.generations(id,batch_id,provider,model,prompt,params)
-  values(gid,bid,'gemini','test-model','health fixture','{"aspectRatio":"1:1","resolution":"1K"}');
+  values(gid,bid,'openai','gpt-image-2.6-flare','health fixture','{"aspectRatio":"1:1","resolution":"1K"}');
  insert into private.quota_ledger(user_id,batch_id,generation_id,entry_type,amount,business_key)
   values('a6100000-0000-4000-8000-000000000001',bid,gid,'reserve',1,'reserve:'||gid);
  mid:=pgmq.send('image_generation',jsonb_build_object('generationId',gid));
@@ -60,7 +60,7 @@ select is((select count(*) from private.unknown_generation_health_receipts where
 select pg_temp.expire_health_job(job) from health_cases where name='legacy_first';
 update health_cases set reclaim=public.claim_image_generation() where name='legacy_first';
 select public.archive_image_message((job->>'messageId')::bigint) from health_cases where name='legacy_first';
-select is((select coalesce(sum(total_count),0)::bigint from private.provider_health_windows where provider='gemini')-(select total from transition_health_before),2::bigint,'two distinct new unknown transitions sample twice');
+select is((select coalesce(sum(total_count),0)::bigint from private.provider_health_windows where provider='openai')-(select total from transition_health_before),2::bigint,'two distinct new unknown transitions sample twice');
 
 insert into health_cases values('old_unknown_journal',pg_temp.health_job(),null,null);
 update health_cases set claim=public.claim_image_generation() where name='old_unknown_journal';
@@ -126,8 +126,8 @@ end;
 $$;
 select is((select count(*) from private.unknown_generation_health_receipts where generation_id in
  (select (job->>'generationId')::uuid from health_cases where name in ('deleted','terminal'))),0::bigint,'deletion and terminal archives create no unknown receipts');
-select is((select coalesce(sum(total_count),0)::bigint from private.provider_health_windows where provider='gemini')-(select total from transition_health_before),2::bigint,'recovery/old unknown/deleted/terminal paths add no total samples');
-select is((select coalesce(sum(error_count),0)::bigint from private.provider_health_windows where provider='gemini')-(select errors from transition_health_before),2::bigint,'only two newly unknown events add errors');
+select is((select coalesce(sum(total_count),0)::bigint from private.provider_health_windows where provider='openai')-(select total from transition_health_before),2::bigint,'recovery/old unknown/deleted/terminal paths add no total samples');
+select is((select coalesce(sum(error_count),0)::bigint from private.provider_health_windows where provider='openai')-(select errors from transition_health_before),2::bigint,'only two newly unknown events add errors');
 select is((select count(*) from private.quota_ledger where user_id='a6100000-0000-4000-8000-000000000001' and entry_type='release'),0::bigint,'unknown health does not release quota');
 select * from finish();
 rollback;

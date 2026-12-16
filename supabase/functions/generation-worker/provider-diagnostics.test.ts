@@ -3,20 +3,20 @@ import { handleProviderDiagnostic } from '../_shared/provider-diagnostics';
 import { createHash } from 'node:crypto';
 
 const campaignId = '11111111-1111-4111-8111-111111111111';
-const expectedBody = (model = 'gpt-6-astra') => ({ model, messages: [{ role: 'user', content: 'Reply with the single word OK.' }], n: 1, stream: true, service_tier: 'default', stream_options: { include_usage: true }, max_completion_tokens: 128, prompt_cache_options: { mode: 'implicit', ttl: '30m' }, store: false });
+const expectedBody = (model = 'gpt-6.1-sol') => ({ model, messages: [{ role: 'user', content: 'Reply with the single word OK.' }], n: 1, stream: true, service_tier: 'default', stream_options: { include_usage: true }, max_completion_tokens: 128, prompt_cache_options: { mode: 'implicit', ttl: '30m' }, store: false });
 const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const envValues = { ZIMAGE_PROVIDER_DIAGNOSTICS_ENABLED: 'true', ZIMAGE_PROVIDER_DIAGNOSTICS_CAMPAIGN_ID: campaignId, OPENAI_API_KEY: 'synthetic-not-a-real-key' };
-const request = (extra = {}, url = 'https://diagnostic.invalid/') => new Request(url, { method: 'POST', body: JSON.stringify({ campaignId, slot: 'astra', action: 'run', ...extra }) });
-const receipt = { providerRequestId: 'chatcmpl-synthetic', resolvedModel: 'gpt-6-astra', serviceTier: 'default', requestedCacheTtl: '30m', inputTokens: 12, outputTokens: 2, totalTokens: 14, cachedInputTokens: 0, cacheWriteTokens: 0, finishReason: 'stop' };
+const request = (extra = {}, url = 'https://diagnostic.invalid/') => new Request(url, { method: 'POST', body: JSON.stringify({ campaignId, slot: 'sol', action: 'run', ...extra }) });
+const receipt = { providerRequestId: 'chatcmpl-synthetic', resolvedModel: 'gpt-6.1-sol', serviceTier: 'default', requestedCacheTtl: '30m', inputTokens: 12, outputTokens: 2, totalTokens: 14, cachedInputTokens: 0, cacheWriteTokens: 0, finishReason: 'stop' };
 const stream = (extra: Record<string, unknown> = {}, prefix = '') => new Response(prefix + 'data: ' + JSON.stringify({ id: receipt.providerRequestId, model: receipt.resolvedModel, service_tier: 'default', choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }] }) + '\n\ndata: ' + JSON.stringify({ id: receipt.providerRequestId, model: receipt.resolvedModel, service_tier: 'default', choices: [], usage: { prompt_tokens: 12, completion_tokens: 2, total_tokens: 14, prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } }, ...extra }) + '\n\ndata: [DONE]\n\n');
 function fixture(options: { claim?: Record<string, unknown>; failRecord?: boolean; fetcher?: typeof fetch; env?: Record<string, string | undefined> } = {}) {
   const records: Record<string, unknown>[] = [], reads: string[] = [];
   const admin = { rpc: async (name: string, args: Record<string, unknown>) => {
     expect(name).toBe('provider_diagnostic'); records.push(args);
-    if (args.p_action === 'claim') return { data: { action: 'start', profile: 'openai-small-v1', model: 'gpt-6-astra', maxInputTokens: 2048, maxOutputTokens: 128, requestSha256: sha(expectedBody()), ...options.claim }, error: null };
+    if (args.p_action === 'claim') return { data: { action: 'start', profile: 'openai-small-v1', model: 'gpt-6.1-sol', maxInputTokens: 2048, maxOutputTokens: 128, requestSha256: sha(expectedBody()), ...options.claim }, error: null };
     if (args.p_action === 'record' && options.failRecord) return { data: null, error: { message: 'synthetic db failure' } };
     const verified = (args.p_result as { outcome?: string } | undefined)?.outcome === 'verified';
-    return { data: { action: 'status', campaignId, slot: 'astra', state: verified ? 'armed' : 'halted', attemptState: verified ? 'verified' : 'needs_review', estimatedUsdMicros: verified ? 220 : null, receipt: verified ? receipt : null }, error: null };
+    return { data: { action: 'status', campaignId, slot: 'sol', state: verified ? 'armed' : 'halted', attemptState: verified ? 'verified' : 'needs_review', estimatedUsdMicros: verified ? 44 : null, receipt: verified ? receipt : null }, error: null };
   } };
   const fetcher = options.fetcher ?? vi.fn(async () => stream());
   const env = (name: string) => { reads.push(name); return ({ ...envValues, ...options.env } as Record<string, string | undefined>)[name]; };
@@ -32,7 +32,7 @@ it.each([undefined, 'false'])('requires the separate explicit diagnostic gate (%
   expect((await handleProviderDiagnostic(request(), d)).status).toBe(503);
   expect(d.reads).not.toContain('OPENAI_API_KEY'); expect(d.records).toEqual([]); expect(d.fetcher).not.toHaveBeenCalled();
 });
-it.each([{ prompt: 'override' }, { messages: [] }, { model: 'gpt-6-astra' }, { max_completion_tokens: 10000 }, { userId: campaignId }, { endpoint: 'https://evil.invalid' }])('rejects all caller overrides %j', async extra => {
+it.each([{ prompt: 'override' }, { messages: [] }, { model: 'gpt-6.1-sol' }, { slot: 'astra' }, { max_completion_tokens: 10000 }, { userId: campaignId }, { endpoint: 'https://evil.invalid' }])('rejects all caller overrides %j', async extra => {
   const d = fixture(); expect((await handleProviderDiagnostic(request(extra), d)).status).toBe(400); expect(d.records).toEqual([]); expect(d.fetcher).not.toHaveBeenCalled();
 });
 it('rejects query inputs and oversized chunked bodies without reading a key', async () => {
@@ -45,7 +45,7 @@ it('requires the exact separately configured campaign and no missing supplier ke
     const d = fixture({ env: settings }); expect((await handleProviderDiagnostic(request(), d)).status).toBe(503); expect(d.fetcher).not.toHaveBeenCalled(); expect(d.records).toEqual([]);
   }
 });
-it.each([{ action: ['run'] }, { action: ['status'] }, { slot: ['astra'] }, { action: { value: 'run' } }])('rejects nonstring controls even when the diagnostic gate is disabled %j', async extra => {
+it.each([{ action: ['run'] }, { action: ['status'] }, { slot: ['sol'] }, { action: { value: 'run' } }])('rejects nonstring controls even when the diagnostic gate is disabled %j', async extra => {
   const d = fixture({ env: { ZIMAGE_PROVIDER_DIAGNOSTICS_ENABLED: 'false' } });
   expect((await handleProviderDiagnostic(request(extra), d)).status).toBe(400);
   expect(d.records).toEqual([]); expect(d.reads).not.toContain('OPENAI_API_KEY'); expect(d.fetcher).not.toHaveBeenCalled();
@@ -60,12 +60,12 @@ it('sends only the bounded immutable request and persists a verified receipt bef
   expect(d.records.map(x => x.p_action)).toEqual(['claim', 'record']); expect(d.records[1].p_result).toEqual({ outcome: 'verified', receipt });
   expect(JSON.stringify(d.records)).not.toContain('synthetic-not-a-real-key'); expect(JSON.stringify(d.records)).not.toContain('Reply with');
 });
-it.each([{ model: 'gpt-6.1-sol' }, { maxInputTokens: 32000 }, { maxOutputTokens: 4000 }, { requestSha256: '0'.repeat(64) }, { profile: 'other' }])('consumes but never sends a mismatched frozen diagnostic profile %j', async claim => {
+it.each([{ model: 'gpt-other' }, { maxInputTokens: 32000 }, { maxOutputTokens: 4000 }, { requestSha256: '0'.repeat(64) }, { profile: 'other' }])('consumes but never sends a mismatched frozen diagnostic profile %j', async claim => {
   const d = fixture({ claim }); const r = await handleProviderDiagnostic(request(), d); expect(r.status).toBe(409); expect(d.fetcher).not.toHaveBeenCalled(); expect(d.records[1].p_result).toEqual({ outcome: 'uncertain', reason: 'profile_mismatch' });
 });
 it('does not resend an already claimed or completed attempt', async () => {
   for (const attemptState of ['claimed', 'verified', 'needs_review']) {
-    const d = fixture({ claim: { action: 'status', campaignId, slot: 'astra', attemptState, state: 'halted', estimatedUsdMicros: attemptState === 'verified' ? 220 : null, receipt: attemptState === 'verified' ? receipt : null } });
+    const d = fixture({ claim: { action: 'status', campaignId, slot: 'sol', attemptState, state: 'halted', estimatedUsdMicros: attemptState === 'verified' ? 44 : null, receipt: attemptState === 'verified' ? receipt : null } });
     expect((await handleProviderDiagnostic(request(), d)).status).toBe(200); expect(d.fetcher).not.toHaveBeenCalled(); expect(d.records.map(x => x.p_action)).toEqual(['claim']);
   }
 });

@@ -39,10 +39,10 @@ describe("persistent commerce workbench", () => {
       styleReferenceIds: [],
     };
     const settings = {
-      provider: "seedream",
-      model: "doubao-seedream-5.0-pro",
+      provider: "openai",
+      model: "gpt-image-2.6-flare",
       aspectRatio: "1:1",
-      resolution: "2K",
+      resolution: "1K",
     } as const;
     for (const name of ["白杯", "蓝杯"])
       await gateway.commerce.create({

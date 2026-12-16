@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createClient } from '@supabase/supabase-js';
 
 import {
   createPreviewUsageGuard,
@@ -14,6 +15,41 @@ function rpcClient(result: { data: unknown; error: { code?: string; message?: st
 }
 
 describe('preview usage guard', () => {
+  const chat = { businessKey: `credits:${correlationId}`, correlationId, createsSession: true, operation: 'chat', userId } as const;
+
+  it('handles a dropped fetch through the installed Supabase SDK', async () => {
+    const fetcher = vi.fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(Response.json(true));
+    const client = createClient('https://example.invalid', 'test-key', {
+      global: { fetch: fetcher },
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    await expect(createPreviewUsageGuard(client).reserve(chat)).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls[0]![1].body).toBe(fetcher.mock.calls[1]![1].body);
+  });
+
+  it.each([0, 502, 503, 504])('retries only the same admission after a transport failure (%i)', async status => {
+    const rpc = vi.fn()
+      .mockResolvedValueOnce({ data: null, status, error: { message: 'network' } })
+      .mockResolvedValue({ data: true, status: 200, error: null });
+    const mutation = vi.fn().mockResolvedValue('ok');
+    await expect(withPreviewUsageReservation(createPreviewUsageGuard({ rpc }), chat, mutation)).resolves.toBe('ok');
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['reserve_preview_usage', 'reserve_preview_usage', 'commit_preview_usage']);
+    expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
+    expect(mutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops after one retry and keeps the model gated when the network is down', async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: null, status: 0, error: { message: 'AbortError' } });
+    const mutation = vi.fn();
+    await expect(withPreviewUsageReservation(createPreviewUsageGuard({ rpc }), chat, mutation))
+      .rejects.toMatchObject({ code: 'network', status: 503 });
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
   it('maps an atomic database quota rejection to the existing HTTP 429 contract', async () => {
     const client = rpcClient({ data: null, error: { message: 'preview_quota_exceeded' } });
     const guard = createPreviewUsageGuard(client);
@@ -25,6 +61,7 @@ describe('preview usage guard', () => {
       operation: 'session_create',
       userId,
     })).rejects.toMatchObject({ code: 'quota_exceeded', status: 429 });
+    expect(client.rpc).toHaveBeenCalledTimes(1);
   });
 
   it('maps disabled public-preview features to a fail-closed provider error', async () => {
@@ -38,6 +75,7 @@ describe('preview usage guard', () => {
       operation: 'generation',
       userId,
     })).rejects.toMatchObject({ code: 'provider_error', status: 503 });
+    expect(client.rpc).toHaveBeenCalledTimes(1);
   });
 
   it('releases a reservation when the protected mutation fails', async () => {

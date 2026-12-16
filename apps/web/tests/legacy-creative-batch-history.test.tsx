@@ -5,7 +5,7 @@ import { LegacyCreativeBatchHistory } from '@/features/commerce/LegacyCreativeBa
 import { CommerceWorkspace } from '@/features/commerce/CommerceWorkspace';
 import { createTestGateway } from './workspace-test-fixtures';
 
-const settings = { provider: 'gemini', model: 'gemini-3-pro-image', aspectRatio: '1:1' as const, resolution: '2K' as const };
+const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
 function fixture(sessionId = crypto.randomUUID()): CreativeBatch {
   const brief = { name: '历史陶瓷杯', facts: '', sellingPoints: '', platform: 'taobao' as const, placement: '商品展示', productReferenceIds: [crypto.randomUUID()], styleReferenceIds: [] };
   const plan = { scene: 'product-set' as const, brief, templateId: 'soft-studio', slots: buildCommerceSlots(brief, 'product-set', 1, settings) };

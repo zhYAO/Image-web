@@ -1,11 +1,11 @@
-import { isReferenceSize, MAX_UPLOAD_BYTES } from '@zimage/domain';
+import { isReferenceSize, MAX_CONCURRENT_UPLOADS, MAX_UPLOAD_BYTES } from '@zimage/domain';
 import { ApiRouteError } from '../api-error';
 import { MaintenanceError, trackFinalizer } from '../lifecycle/request-lifecycle';
 
 export const MAX_UPLOAD_FILE_BYTES = MAX_UPLOAD_BYTES;
 export const MAX_UPLOAD_BODY_BYTES = MAX_UPLOAD_FILE_BYTES + 256 * 1024;
 export const UPLOAD_INGESTION_TIMEOUT_MS = 30_000;
-export const MAX_CONCURRENT_UPLOADS = 2;
+export { MAX_CONCURRENT_UPLOADS };
 const shared = globalThis as typeof globalThis & { __zimageUploadBudget?: { activeUploads: number } };
 const state = shared.__zimageUploadBudget ??= { activeUploads: 0 };
 export const getUploadBudgetState = () => ({ ...state });

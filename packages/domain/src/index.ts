@@ -8,6 +8,7 @@ export * from "./auth-contracts";
 export * from "./official-skills";
 export * from "./skill-contracts";
 export * from "./commerce";
+export * from "./product-set";
 export * from "./commerce-templates";
 export * from "./creative-text-contracts";
 export * from "./commerce-visuals";

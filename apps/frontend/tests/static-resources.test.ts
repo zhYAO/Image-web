@@ -42,7 +42,15 @@ describe('static payload resource closure', () => {
     await expect(checkStaticResources({ dist: root, namespace: 'test' })).rejects.toThrow();
   });
   it('rejects symlinks and does not follow them', async () => {
-    const root = await fixture(); await symlink('/etc/passwd', join(root, 'assets/link.js'));
+    const root = await fixture();
+    if (process.platform === 'win32') {
+      // A junction also reports isSymbolicLink() and works without administrator privileges.
+      const outside = await mkdtemp(join(tmpdir(), 'zimage-outside-assets-'));
+      roots.push(outside);
+      await symlink(outside, join(root, 'assets/linked'), 'junction');
+    } else {
+      await symlink('/etc/passwd', join(root, 'assets/link.js'));
+    }
     await expect(checkStaticResources({ dist: root, namespace: 'test' })).rejects.toThrow('Nonregular static payload');
   });
   it('rejects server secrets and Next/server markers', async () => {

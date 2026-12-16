@@ -69,10 +69,10 @@ async function createPlan(
     styleReferenceIds: [],
   };
   const slots = buildCommerceSlots(brief, "product-set", count, {
-    provider: "seedream",
-    model: "doubao-seedream-5.0-pro",
+    provider: "openai",
+    model: "gpt-image-2.6-flare",
     aspectRatio: "1:1",
-    resolution: "2K",
+    resolution: "1K",
   });
   return gateway.commerce.create({
     requestId: crypto.randomUUID(),
@@ -194,18 +194,11 @@ describe("commerce UI", () => {
     expect(isExplicitImageRequest("生成一张杯子图片")).toBe(true);
   });
 
-  it('creates a new saved version for an unavailable historical model without changing its content or generating', async () => {
+  it('renders a historical task without the removed model-upgrade banner or per-slot model controls', async () => {
     const gateway = createTestGateway();
     const original = await createPlan(gateway, 2);
-    const old = { ...original, slots: original.slots.map(slot => ({ ...slot, provider: 'seedream', model: 'seedream-4.5' })) };
-    const save = vi.spyOn(gateway.commerce, 'save');
-    const submit = vi.spyOn(gateway.commerce, 'submit');
-    render(<Card initial={old} gateway={gateway} />);
-    fireEvent.click(screen.getByRole('button', { name: '使用当前默认参数创建新版本' }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save.mock.calls[0]?.[1]).toMatchObject({ expectedRevision: 1, plan: { brief: old.brief, slots: old.slots.map(slot => ({ ...slot, provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1', resolution: '2K' })) } });
-    await screen.findByText(/新版本已保存/);
-    expect(submit).not.toHaveBeenCalled();
+    render(<Card initial={original} gateway={gateway} />);
+    expect(screen.queryByRole('button', { name: '使用当前默认参数创建新版本' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '修改第 1 张' }));
     expect(screen.queryByLabelText('第 1 张模型')).toBeNull();
     expect(screen.queryByLabelText('第 1 张比例')).toBeNull();
@@ -515,9 +508,9 @@ describe("commerce UI", () => {
     const wizard = await screen.findByRole("region", { name: "商品套图向导" });
     expect(within(wizard).getByLabelText("商品描述")).toHaveValue("陶瓷杯\n白色陶瓷");
     expect(
-      within(wizard).getByLabelText("参考图 2 用途").closest(".glide-select"),
+      within(wizard).getByLabelText("参考图 2 用途"),
     ).toHaveTextContent("风格参考图");
-    expect(within(wizard).getByLabelText("参考图 2 用途")).toBeDisabled();
+    expect(within(wizard).queryByRole("combobox", { name: "参考图 2 用途" })).toBeNull();
     expect(promote.mock.calls[0]?.[1].generationId).toBe(
       ready.selections[0]!.generationId,
     );
@@ -590,7 +583,7 @@ describe("commerce UI", () => {
     await waitFor(() => expect(promote).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(
-        within(wizard).getByLabelText("参考图 4 用途").closest(".glide-select"),
+        within(wizard).getByLabelText("参考图 4 用途"),
       ).toHaveTextContent("风格参考图"),
     );
     expect(useWorkspaceStore.getState().references).toHaveLength(4);
@@ -900,10 +893,10 @@ describe("commerce UI", () => {
             references={references}
             capabilities={IMAGE_PROVIDER_CAPABILITIES}
             settings={{
-              provider: "seedream",
-              model: "doubao-seedream-5.0-pro",
+              provider: "openai",
+              model: "gpt-image-2.6-flare",
               aspectRatio: "1:1",
-              resolution: "2K",
+              resolution: "1K",
             }}
             onReferenceAdd={() => undefined}
             onReferenceRemove={() => undefined}
@@ -965,10 +958,10 @@ describe("commerce UI", () => {
         ]}
         capabilities={IMAGE_PROVIDER_CAPABILITIES}
         settings={{
-          provider: "seedream",
-          model: "doubao-seedream-5.0-pro",
+          provider: "openai",
+          model: "gpt-image-2.6-flare",
           aspectRatio: "1:1",
-          resolution: "2K",
+          resolution: "1K",
         }}
         onReferenceAdd={() => undefined}
         onReferenceRemove={() => undefined}

@@ -17,12 +17,12 @@ it('rejects an untrusted origin before any package RPC',async()=>{
 });
 it('rejects caller-supplied owner, price and markup on an enabled quote endpoint',async()=>{
  vi.stubEnv('ZIMAGE_COMMERCE_PACKAGES_ENABLED','true');
- const r=await post({action:'quote',requestId:crypto.randomUUID(),sessionId:crypto.randomUUID(),imageModel:'doubao-seedream-5.0-pro',selection:{modules:['品牌首屏'],advanced:false,referenceCount:1},references:[{id:crypto.randomUUID(),role:'product'}],userId:user,totalMinor:0,markupBps:0});
+ const r=await post({action:'quote',requestId:crypto.randomUUID(),sessionId:crypto.randomUUID(),imageModel:'gpt-image-2.6-flare',selection:{modules:['品牌首屏'],advanced:false,referenceCount:1},references:[{id:crypto.randomUUID(),role:'product'}],userId:user,totalMinor:0,markupBps:0});
  expect(r.status).toBe(400);expect(fixture.calls).toHaveLength(0);
 });
 it('does not quote or reserve when server cost configuration is unavailable',async()=>{
  vi.stubEnv('ZIMAGE_COMMERCE_PACKAGES_ENABLED','true');
- const r=await post({action:'quote',requestId:crypto.randomUUID(),sessionId:crypto.randomUUID(),imageModel:'doubao-seedream-5.0-pro',selection:{modules:['品牌首屏'],advanced:false,referenceCount:1},references:[{id:crypto.randomUUID(),role:'product'}]});
+ const r=await post({action:'quote',requestId:crypto.randomUUID(),sessionId:crypto.randomUUID(),imageModel:'gpt-image-2.6-flare',selection:{modules:['品牌首屏'],advanced:false,referenceCount:1},references:[{id:crypto.randomUUID(),role:'product'}]});
  expect(r.status).toBe(503);expect(fixture.calls.every(c=>c.p_action==='config'&&c.p_user_id===user)).toBe(true);
 });
 it('bounds JSON before creating a billing request',async()=>{

@@ -4,6 +4,7 @@ import { Application, prefetchWorkspace } from '../src/application';
 import { NavigationProvider } from '../src/platform/navigation';
 import { RuntimeProvider } from '../src/platform/runtime-provider';
 import { TRIAL_CREDIT_CATALOG } from '@zimage/domain';
+import { useWorkspaceStore } from '../../web/store/workspace-store';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const config = { schemaVersion: 1, formalAuth: true, dataMode: 'http', captchaSiteKey: null, approvedLegalVersion: null, registrationEnabled: false };
@@ -12,6 +13,7 @@ const descriptor = { apiRequirements: { major: 1, minMinor: 0, capabilities: ['r
 beforeEach(() => {
   window.history.replaceState(null, '', '/workspace');
   window.sessionStorage.clear();
+  useWorkspaceStore.getState().reset();
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('scrollTo', () => {});
@@ -40,6 +42,7 @@ describe('actual migrated business modules over HTTP fixtures', () => {
   it('loads the existing editor and retains the same draft across home navigation', async () => {
     const request = api(); vi.stubGlobal('fetch', request);
     mount();
+    fireEvent.click(await screen.findByRole('button', { name: '先聊想法' }, { timeout: 20000 }));
     const input = await screen.findByLabelText('创作输入', {}, { timeout: 20000 });
     fireEvent.change(input, { target: { value: 'keep this real editor draft' } });
     act(() => { window.history.pushState(null, '', '/home'); window.dispatchEvent(new PopStateEvent('popstate')); });
@@ -59,6 +62,7 @@ describe('actual migrated business modules over HTTP fixtures', () => {
   it('returns from the account panel through client navigation without losing the editor draft', async () => {
     const request = api(); vi.stubGlobal('fetch', request);
     mount();
+    fireEvent.click(await screen.findByRole('button', { name: '先聊想法' }, { timeout: 20000 }));
     const input = await screen.findByLabelText('创作输入', {}, { timeout: 20000 });
     fireEvent.change(input, { target: { value: 'retain this account round-trip draft' } });
     act(() => { window.history.pushState(null, '', '/account'); window.dispatchEvent(new PopStateEvent('popstate')); });

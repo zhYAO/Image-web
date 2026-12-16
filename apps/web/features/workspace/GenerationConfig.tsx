@@ -28,8 +28,12 @@ const healthPresentation = {
 };
 
 function providerHealthPresentation(health: ProviderHealth[], provider?: string) {
-  const status = health.find(item => item.provider === provider)?.status;
-  return healthPresentation[status ?? 'unknown'];
+  const entry = health.find(item => item.provider === provider);
+  // The health RPC also reports an idle ten-minute window as degraded.
+  if (entry?.status === 'degraded' && entry.message === '尚无近期运行样本，请在提交前确认。') {
+    return { label: '已启用', tone: undefined };
+  }
+  return healthPresentation[entry?.status ?? 'unknown'];
 }
 
 export interface GenerationSelection {
@@ -62,9 +66,7 @@ export function normalizeGenerationSelection(
     : (model.aspectRatios[0] ?? '1:1');
   const resolution = model.resolutions.includes(selection.resolution)
     ? selection.resolution
-    : model.resolutions.includes('2K')
-      ? '2K'
-      : (model.resolutions[0] ?? '1K');
+    : (model.resolutions[0] ?? '1K');
   return {
     aspectRatio,
     count: Math.max(1, Math.min(selection.count, model.maxImages, 4)),

@@ -1,5 +1,6 @@
 import {
-  IMAGE_MODEL_UPGRADE_MESSAGE,
+  CHAT_PROVIDER_MODELS,
+  IMAGE_PROVIDER_CAPABILITIES,
   creditCatalogSchema,
   creditLedgerSchema,
   creditQuoteSchema,
@@ -24,8 +25,8 @@ export function creditFailure(
   error: { message?: string; code?: string } | null,
 ): ApiRouteError {
   const message = error?.message ?? "";
-  if (/seedream_upgrade_required|image_model_upgrade_required|image_model_unavailable/.test(message))
-    return new ApiRouteError({ code: 'bad_request', status: 400, message: IMAGE_MODEL_UPGRADE_MESSAGE, retryable: false });
+  if (/image_model_upgrade_required|image_model_unavailable/.test(message))
+    return new ApiRouteError({ code: 'bad_request', status: 400, message: '当前图片模型不受支持或已停用，请选择可用图片模型后重试。', retryable: false });
   if (message.includes("insufficient_credits"))
     return new ApiRouteError({
       code: "insufficient_credits",
@@ -124,7 +125,12 @@ export const readLedger = async (c: CreditRpc, u: string, cursor?: string) =>
 export const readPrices = async (c: CreditRpc, userId: string) => {
   try {
     const catalog = creditCatalogSchema.parse(await creditCall(c, userId, "catalog"));
-    return { ...catalog, enabled: catalog.enabled && creditsEnabled() };
+    // Historical ledger prices can coexist with the active model registry.
+    const prices = catalog.prices.filter(price => price.operation === 'image'
+      ? IMAGE_PROVIDER_CAPABILITIES.some(capability => capability.provider === price.provider &&
+          capability.models.some(model => model.id === price.model && model.resolutions.some(value => value === price.resolution)))
+      : CHAT_PROVIDER_MODELS.some(model => model.id === price.model && model.provider === price.provider));
+    return { ...catalog, prices, enabled: catalog.enabled && creditsEnabled() };
   } catch {
     throw creditFailure(null);
   }

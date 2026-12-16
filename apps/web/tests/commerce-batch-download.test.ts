@@ -31,7 +31,7 @@ async function fixture(options: { failure?: Failure; allExpired?: boolean; noTas
     platform: 'taobao' as const, placement: '商品展示', productReferenceIds: [uuid(30)], styleReferenceIds: [] };
   const plan = { scene: 'product-set' as const, brief, templateId: 'soft-studio',
     slots: buildCommerceSlots(brief, 'product-set', 2, {
-      provider: 'gemini', model: 'gemini-3-pro-image', aspectRatio: '1:1', resolution: '2K',
+      provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1', resolution: '1K',
     }).map((slot, index) => ({ ...slot, id: uuid(10 + index) })) };
   const task = { ...plan, id: taskId, sessionId, revision: 1, createdAt: '2026-10-10',
     updatedAt: '2026-10-10', runs: [], selections: options.noSelections ? [] : plan.slots.map((slot, index) =>

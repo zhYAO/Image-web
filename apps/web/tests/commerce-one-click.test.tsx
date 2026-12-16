@@ -12,7 +12,7 @@ import { createTestGateway, setupWorkspaceTest } from './workspace-test-fixtures
 
 setupWorkspaceTest();
 beforeEach(() => { sessionStorage.clear(); window.history.replaceState({}, '', '/'); });
-const settings = { provider: 'seedream', model: 'doubao-seedream-5.0-pro', aspectRatio: '1:1' as const, resolution: '2K' as const };
+const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
 
 describe('commerce navigation and durable drafts', () => {
   it('preserves legacy scenes and real task/view addresses', () => {
@@ -29,8 +29,9 @@ describe('commerce navigation and durable drafts', () => {
     const create = vi.spyOn(gateway, 'createSession');
     const props = { gateway, onNavigate: vi.fn(), ownerKey: 'owner' };
     const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '自定义张数和版式' }, { timeout: 10000 }));
     fireEvent.change(await screen.findByLabelText('商品描述', {}, { timeout: 10000 }), { target: { value: '米白色棉质衬衫，宽松版型。' } });
-    act(() => useWorkspaceStore.getState().setSelectedChatModel('doubao'));
+    act(() => useWorkspaceStore.getState().setSelectedChatModel('gpt-6.1-sol'));
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'catalogue' }} />);
     await screen.findByRole('heading', { name: '电商生图' });
     expect(screen.queryByRole('textbox', { name: '创作输入' })).toBeNull();
@@ -44,7 +45,7 @@ describe('commerce navigation and durable drafts', () => {
     expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('');
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
     await waitFor(() => expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('米白色棉质衬衫，宽松版型。'), { timeout: 10000 });
-    expect(useWorkspaceStore.getState().selectedChatModel).toBe('doubao');
+    expect(useWorkspaceStore.getState().selectedChatModel).toBe('gpt-6.1-sol');
     expect(create).not.toHaveBeenCalled();
     view.unmount();
     render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
@@ -71,6 +72,7 @@ describe('commerce navigation and durable drafts', () => {
     const onNavigate = vi.fn();
     const props = { gateway, onNavigate, ownerKey: 'delayed-owner' };
     const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '自定义张数和版式' }, { timeout: 10000 }));
     fireEvent.change(await screen.findByLabelText('商品描述'), { target: { value: '陶瓷杯，白色陶瓷。' } });
     act(() => useWorkspaceStore.getState().setReferences([{ id: crypto.randomUUID(), name: 'product.png', size: 1, mimeType: 'image/png', status: 'ready' }]));
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));

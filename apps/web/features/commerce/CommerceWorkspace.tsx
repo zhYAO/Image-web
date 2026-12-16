@@ -37,6 +37,10 @@ import type {
   CommerceEditRequest,
   CommerceConfirmationRequest,
 } from "./CommerceTaskCard";
+import { isListingSet } from '@zimage/domain';
+import { scheduleDelivery } from './product-set-delivery';
+import type { SetDelivery } from './product-set-draft';
+const ProductSetResults = lazy(() => import('./ProductSetResults'));
 import type { CommerceWizardProps } from "./CommerceWizard";
 const CommerceWizard = lazy(() => import("./CommerceWizard").then(module => ({ default: module.CommerceWizard })));
 import { planOf, isExplicitImageRequest, unsettledCommerceItem } from "./commerce-ui";
@@ -407,7 +411,8 @@ export function CommerceWorkspace({
     (launch && launch.sessionId === sessionId && consumedLaunch !== launch.sessionId),
   );
 
-  const saved = (draft: Draft, task: CommerceTask, generate = false) => {
+  const saved = (draft: Draft, task: CommerceTask, generate = false, delivery?: SetDelivery) => {
+    if (delivery) scheduleDelivery(ownerKey, task, delivery);
     if (generate)
       setAutoStartTasks((current) => ({ ...current, [task.id]: true }));
     acceptAndRefresh(task);
@@ -442,6 +447,10 @@ export function CommerceWorkspace({
     setPanels(current => ({ ...current, [panelKey]: value }));
     if (sessionId && selectedTask && !showDraft) onViewChange?.(sessionId, selectedTask.id, value);
   };
+  const [manageId, setManageId] = useState<string>();
+  const listingResults = routeDriven && selectedTask && !showDraft && !requestedBatchId &&
+    panel === 'results' && isListingSet(selectedTask) && selectedTask.runs.length > 0;
+  const simplifiedResults = listingResults && selectedTask?.id !== manageId;
   const panelTabs = (
     <div
       className={styles.workbenchTabs}
@@ -474,7 +483,7 @@ export function CommerceWorkspace({
     {apparel.loading ? <p role="status">正在载入服装任务…</p> : <Suspense fallback={<p role="status">正在载入服装任务…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:${showDraft?'new':selectedApparel?.id??'new'}`} ownerKey={ownerKey} sessionId={sessionId} task={showDraft?undefined:selectedApparel} gateway={gateway?.apparel} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>}
   </section>;
   return (
-    <section className={hasCommerce ? styles.commerceRoot : undefined}>
+    <section className={hasCommerce ? styles.commerceRoot : undefined} data-listing={!!simplifiedResults || (routeDriven && showDraft && activeScene === "product-set")}>
       {gateway && sessionId && !isLocalCommerceDraft(sessionId) && requestedTaskId && requestedTaskId !== "draft"
         && !selectedTask && !selectedApparel && !coordinatedLoading && !apparel.loading && !error && !apparel.error
         && <p role="alert">任务不存在或不属于此会话，请选择其他任务。</p>}
@@ -492,7 +501,15 @@ export function CommerceWorkspace({
           {note}
         </p>
       )}
-      {hasCommerce && (!showDraft || tasks.length > 0) && !requestedBatchId && !coordinatedLoading && (
+      {listingResults && manageId === selectedTask?.id && <button type="button" className={styles.refreshTask}
+        onClick={() => setManageId(undefined)}>返回套图结果</button>}
+      {simplifiedResults && gateway && selectedTask && !coordinatedLoading &&
+        <Suspense fallback={<p role="status">正在载入套图…</p>}>
+          <ProductSetResults key={selectedTask.id + ':' + selectedTask.revision + ':' + selectedTask.runs.at(-1)?.id}
+            owner={ownerKey} task={selectedTask} gateway={gateway} references={wizardProps.references}
+            onPlan={() => setPanel('plan')} onManage={() => setManageId(selectedTask.id)} refresh={refresh} />
+        </Suspense>}
+      {hasCommerce && !simplifiedResults && (!showDraft || tasks.length > 0) && !requestedBatchId && !coordinatedLoading && (
         <header className={styles.workbenchHeader}>
           <Link href="/create">
             <ArrowLeft size={15} aria-hidden />
@@ -532,7 +549,7 @@ export function CommerceWorkspace({
       <div
         className={styles.savedWorkbench}
         hidden={
-          !hasCommerce || showDraft || !selectedTask || coordinatedLoading || Boolean(requestedBatchId)
+          simplifiedResults || !hasCommerce || showDraft || !selectedTask || coordinatedLoading || Boolean(requestedBatchId)
         }
       >
         <aside className={styles.savedBrief} aria-label={selectedTask?.brief.contentMode === "content" ? "已保存内容资料" : "已保存商品资料"}>
@@ -635,7 +652,7 @@ export function CommerceWorkspace({
                   coordinatedLoading
                 }
               >
-                {gateway && (
+                {gateway && !(simplifiedResults && task.id === selectedTask?.id) && (
                   <ImageGallery>
                     <Suspense fallback={<p role="status">正在载入任务…</p>}><CommerceTaskCard
                       task={task}
@@ -679,6 +696,8 @@ export function CommerceWorkspace({
             <CommerceWizard
               {...wizardProps}
               {...draft}
+              listingMode={routeDriven}
+              onReturnToWorkspace={isLocalCommerceDraft(draft.sessionId) ? onExitDraft : undefined}
               draftKey={`${ownerKey}:${draft.sessionId}`}
               ensureSession={ensureSession}
               embedded
@@ -690,7 +709,7 @@ export function CommerceWorkspace({
               onPreview={() =>
                 setPanels((current) => ({ ...current, [draft.id]: "plan" }))
               }
-              onSaved={(task, generate) => saved(draft, task, generate)}
+              onSaved={(task, generate, delivery) => saved(draft, task, generate, delivery)}
               onClose={() => {
                 clearCommerceDraft(`${ownerKey}:${draft.sessionId}`);
                 setDrafts((current) =>
@@ -714,17 +733,7 @@ export function CommerceWorkspace({
           ))}
         </details>
       )}
-      {!hasCommerce &&
-        !coordinatedLoading &&
-        visible.map((item) => (
-          <div key={item.id}>{renderTimeline([item], false, false, false)}</div>
-        ))}
-      {renderTimeline(
-        [],
-        true,
-        hasCommerce || Boolean(visible.length),
-        coordinatedLoading,
-      )}
+      {renderTimeline(hasCommerce || coordinatedLoading ? [] : visible, true, hasCommerce, coordinatedLoading)}
     </section>
   );
 }

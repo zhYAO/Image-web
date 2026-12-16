@@ -8,6 +8,7 @@ vi.mock('@/server/assets/reference-promotion-service', () => ({ referenceWriteIn
 vi.mock('@/server/preview/preview-usage-guard', () => ({ createPreviewUsageGuard: () => ({}), withPreviewUsageReservation: (_g: unknown, _i: unknown, run: () => unknown) => run() }));
 vi.mock('@/server/observability', () => ({ reportServerError: vi.fn() }));
 import { POST } from '@/app/api/uploads/route';
+import { compensateReferenceWrite } from '@/server/assets/reference-promotion-service';
 import { getUploadBudgetState, MAX_UPLOAD_BODY_BYTES } from '@/server/assets/upload-request-budget';
 import { getDrainState, lifecycle, MaintenanceError } from '@/server/lifecycle/request-lifecycle';
 
@@ -44,6 +45,20 @@ it('rejects actual oversized input before Sharp, quota reservation or Storage', 
   expect(response.status).toBe(413);
   expect(mocks.validate).not.toHaveBeenCalled(); expect(mocks.admin).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(getUploadBudgetState().activeUploads).toBe(0));
+});
+
+it('compensates a Storage deadline and distinguishes it from a finalization error', async () => {
+  const client = mocks.admin();
+  const error = { originalError: Object.assign(new Error('private path'), { name: 'AbortError' }) };
+  client.storage.from = () => ({ upload: async () => ({ error }) });
+  vi.mocked(compensateReferenceWrite).mockImplementationOnce(async (_client, _user, _id, _path, original) => { throw original; });
+  const response = await POST(upload());
+  expect(response.status).toBe(503);
+  const body = await response.json();
+  expect(body.message).toContain('参考图上传超时');
+  expect(JSON.stringify(body)).not.toContain('private path');
+  expect(mocks.intent).toHaveBeenCalledTimes(1);
+  expect(compensateReferenceWrite).toHaveBeenCalledTimes(1);
 });
 
 it('holds the real upload route and slot until Storage finalization completes', async () => {

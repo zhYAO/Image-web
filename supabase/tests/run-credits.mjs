@@ -112,7 +112,6 @@ create function public.finish() returns text language sql as $$select 'finished'
     "commerce_xhs_poster.test.sql",
     "session_activity_summary.test.sql",
     "credits.test.sql",
-    "apparel_catalog.test.sql",
   ]) {
     phase = file;
     const sql = fs
@@ -146,13 +145,13 @@ create function public.finish() returns text language sql as $$select 'finished'
     const input = (id) => ({
       requestId: id,
       operation: "optimize",
-      model: "doubao",
-      billing: { version: "2026-10-06.1", totalMinor: 5 },
+      model: "gpt-6.1-sol",
+      billing: { version: "2026-12-10.1", totalMinor: 11 },
       input: { text: "example" },
     });
-    // Exactly one 5-unit operation can fit; the competing connection waits for the account lock.
+    // Exactly one 11-unit operation can fit; the competing connection waits for the account lock.
     await client.query(
-      `update private.credit_wallets set available_minor=5 where user_id=$1`,
+      `update private.credit_wallets set available_minor=11 where user_id=$1`,
       [uid],
     );
     const a = input("bbbb0000-0000-4000-8000-000000000001"),
@@ -217,7 +216,7 @@ create function public.finish() returns text language sql as $$select 'finished'
         [uid],
       )
     ).rows[0].wallet;
-    if (wallet.availableMinor !== 5 || wallet.frozenMinor !== 0)
+    if (wallet.availableMinor !== 11 || wallet.frozenMinor !== 0)
       throw new Error("Concurrent refund did not conserve balance");
     const duplicate = input("bbbb0000-0000-4000-8000-000000000003");
     await client.query("begin");

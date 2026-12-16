@@ -24,21 +24,21 @@ describe('chat service', () => {
     const recordProviderResult = vi.fn().mockRejectedValue(new Error('stats unavailable'));
     const streamProvider = vi.fn(async function* () { yield '完整回复'; });
     const runner = createChatTurnRunner({ complete, recordProviderResult, start: vi.fn().mockResolvedValue({ created: false, session }), streamProvider, submitImage: vi.fn() });
-    const events = await collect(runner({ chatModel: 'doubao', message: '你好', tools: [], userId: crypto.randomUUID() }));
+    const events = await collect(runner({ chatModel: 'gpt-6.1-sol', message: '你好', tools: [], userId: crypto.randomUUID() }));
     expect(events.map((event) => event.type)).toEqual(['message.delta', 'message.completed']);
     expect(complete).toHaveBeenCalledOnce();
     expect(streamProvider).toHaveBeenCalledOnce();
-    expect(recordProviderResult).toHaveBeenCalledExactlyOnceWith('doubao', false);
+    expect(recordProviderResult).toHaveBeenCalledExactlyOnceWith('gpt-6.1-sol', false);
   });
 
   it('reports persistence failure separately without retrying or marking the provider unhealthy', async () => {
     const recordProviderResult = vi.fn();
     const streamProvider = vi.fn(async function* () { yield '完整回复'; });
     const runner = createChatTurnRunner({ complete: vi.fn().mockRejectedValue(new Error('save unavailable')), recordProviderResult, start: vi.fn().mockResolvedValue({ created: false, session }), streamProvider, submitImage: vi.fn() });
-    const events = await collect(runner({ chatModel: 'doubao', message: '你好', tools: [], userId: crypto.randomUUID() }));
+    const events = await collect(runner({ chatModel: 'gpt-6.1-sol', message: '你好', tools: [], userId: crypto.randomUUID() }));
     expect(events.at(-1)).toMatchObject({ type: 'stream.failed', error: { code: 'NETWORK', message: '聊天记录保存失败，已保留收到的回复。', retryable: false } });
     expect(streamProvider).toHaveBeenCalledOnce();
-    expect(recordProviderResult).not.toHaveBeenCalledWith('doubao', true);
+    expect(recordProviderResult).not.toHaveBeenCalledWith('gpt-6.1-sol', true);
   });
 
   it('preserves the original interruption when error statistics also fail', async () => {
@@ -64,7 +64,7 @@ describe('chat service', () => {
     });
 
     await expect(collect(runner({
-      imageProvider: 'gemini', message: '你好', tools: [], userId: crypto.randomUUID(),
+      imageProvider: 'openai', message: '你好', tools: [], userId: crypto.randomUUID(),
     }))).resolves.toMatchObject([
       { type: 'session.created' },
       { delta: '你', type: 'message.delta' },
@@ -78,7 +78,7 @@ describe('chat service', () => {
   it('keeps a plan request with trailing discussion out of image tools', async () => {
     const submitImage=vi.fn();
     const runner=createChatTurnRunner({complete:vi.fn().mockResolvedValue(crypto.randomUUID()),recordProviderResult:vi.fn(),start:vi.fn().mockResolvedValue({created:false,session}),streamProvider:async function*(){yield '先讨论构图。';},submitImage});
-    await collect(runner({message:'生成商品主图的方案，先讨论构图',tools:['generate_image'],imageProvider:'seedream',userId:crypto.randomUUID()}));
+    await collect(runner({message:'生成商品主图的方案，先讨论构图',tools:['generate_image'],imageProvider:'openai',userId:crypto.randomUUID()}));
     expect(submitImage).not.toHaveBeenCalled();
   });
 
@@ -156,7 +156,7 @@ describe('chat service', () => {
     });
 
     const events = await collect(runner({
-      imageProvider: 'seedream',
+      imageProvider: 'openai',
       message: '帮我生成一张白底商品图',
       tools: ['generate_image'],
       userId: crypto.randomUUID(),
