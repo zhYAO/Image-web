@@ -184,14 +184,38 @@ describe("commerce task polling", () => {
   it('does not poll a hidden task and resumes when it becomes selected', async () => {
     const gateway = createTestGateway().commerce;
     const active = task(true);
-    const list = vi.spyOn(gateway, 'list').mockResolvedValue([active]);
+    const sibling = task();
+    const list = vi.spyOn(gateway, 'list').mockResolvedValue([sibling, active]);
+    const get = vi.spyOn(gateway, 'get').mockResolvedValue({ ...active, runs: [] });
     const view = renderHook(({ target }) => useCommerceTasks(gateway, 'session', false, target),
       { initialProps: { target: false as string | false } });
     await flush();
     await advance(5000);
     expect(list).toHaveBeenCalledTimes(1);
+    expect(get).not.toHaveBeenCalled();
     view.rerender({ target: active.id });
     await advance(5000);
-    expect(list).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledWith(active.id);
+    expect(view.result.current.tasks).toEqual([sibling, { ...active, runs: [] }]);
+    await advance(25000);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+  it('keeps a late or misdirected targeted response out of the current session', async () => {
+    const gateway = createTestGateway().commerce;
+    const active = task(true);
+    vi.spyOn(gateway, 'list').mockResolvedValue([active]);
+    const get = vi.spyOn(gateway, 'get').mockResolvedValueOnce({ ...active, sessionId: 'other' });
+    const view = renderHook(() => useCommerceTasks(gateway, 'session', false, 'latest'));
+    await flush();
+    await advance(5000);
+    expect(view.result.current.tasks).toEqual([active]);
+    expect(view.result.current.error).toMatch(/任务已变化/);
+    let finish!: (task: CommerceTask) => void;
+    get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await advance(5000);
+    act(() => view.result.current.accept({ ...active, revision: 2 }));
+    await act(async () => { finish(active); });
+    expect(view.result.current.tasks[0]?.revision).toBe(2);
   });
 });

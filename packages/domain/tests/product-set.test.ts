@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildCommerceSlots, compileCommerceSlot, isListingSet, productSetPlan, validateCommercePlan,
+  buildCommerceSlots, compileCommerceSlot, isListingSet, productOrientation, productSetPlan, validateCommercePlan,
   type CommerceBrief, type SetGenerationSettings,
 } from '../src';
 
@@ -11,6 +11,41 @@ const brief: CommerceBrief = {
 };
 
 describe('listing set', () => {
+  it('keeps an explicit landmark on the requested side without guessing one from ambiguous or negative text', () => {
+    const source = { ...brief, description: '只取前景单只鞋。鞋头朝右，后跟朝左。' };
+    const plan = productSetPlan(source, settings, 5, []);
+    const prompts = plan.slots.map(slot => compileCommerceSlot(plan.brief, slot, plan.templateId));
+    expect(prompts.slice(0, 3).every(prompt => prompt.includes('鞋头在画面右侧，鞋跟在画面左侧'))).toBe(true);
+    expect(prompts[3]).not.toContain('鞋跟在画面左侧');
+    expect(productOrientation('杯柄位于画面左侧')).toBe('杯柄在画面左侧。');
+    expect(productOrientation('鞋头朝左，鞋尖向右。')).toBe('');
+    expect(productOrientation('不要鞋头朝左，不要画把手在右边。')).toBe('');
+    expect(productOrientation('鞋头朝右还是朝左不确定')).toBe('');
+  });
+
+  it('respects a plain photo request only for automatic captions, preserving explicit copy', () => {
+    const source = { ...brief, description: '赤陶橙耳机，放在桌上。无文字。' };
+    const slot = buildCommerceSlots(source, 'social', 1, settings)[0]!;
+    const automatic = compileCommerceSlot(source, { ...slot, textMode: 'auto' }, 'soft-studio');
+    expect(automatic).toContain('文字：不添加营销文字');
+    expect(automatic).not.toContain('文字排版');
+    expect(automatic.match(/赤陶橙耳机/g)).toHaveLength(1);
+    expect(compileCommerceSlot(source, { ...slot, textMode: 'exact', exactText: '确认标题' }, 'soft-studio')).toContain('仅绘制以下确认文案：确认标题');
+    expect(compileCommerceSlot({ ...source, description: '包装无文字。' }, { ...slot, textMode: 'auto' }, 'soft-studio')).toContain('提炼适合本张角色');
+  });
+  it('isolates the specified item from a cluttered white-background input without mirroring or repainting it', () => {
+    const source = { ...brief, name: '棕色徒步鞋', description: '左下前景棕色徒步鞋，橙色鞋带环', productReferenceIds: [crypto.randomUUID()] };
+    const slot = { ...buildCommerceSlots(source, 'product-main', 1, settings)[0]!, textMode: 'none' as const };
+    const prompt = compileCommerceSlot(source, slot, 'white-main');
+    expect(prompt).toMatch(/^制作一张独立电商摄影成片，1:1，1K，白底主图。/);
+    expect(prompt).toContain('左下前景');
+    expect(prompt).toContain('不镜像');
+    expect(prompt).toContain('磨损');
+    expect(prompt).toContain('左右各至少画布宽度的12%');
+    expect(prompt).not.toContain('文字排版');
+    expect(compileCommerceSlot(source, { ...slot, textMode: 'exact', exactText: '徒步' }, 'white-main')).toContain('文字排版');
+  });
+
   it.each([3, 5] as const)('creates %i distinct, reference-grounded shots without paid planning', count => {
     const plan = productSetPlan(brief, settings, count, ['', '右侧光']);
     validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId);

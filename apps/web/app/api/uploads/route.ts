@@ -1,4 +1,5 @@
-import { referenceUploadResponseSchema } from '@zimage/domain';
+import { createHash } from 'node:crypto';
+import { referenceUploadFieldsSchema, referenceUploadResponseSchema } from '@zimage/domain';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
@@ -52,6 +53,20 @@ function temporaryFailure(message: string) {
   return new ApiRouteError({ code: 'network', message, retryable: true, status: 503 });
 }
 
+// A browser can lose the response after Storage has committed. A per-draft
+// namespace plus the actual payload makes recovery independent of which API
+// process serves it. The client never chooses a row ID or a Storage path.
+function referenceId(owner: string, session: string, group: string, file: File, bytes: Uint8Array) {
+  const hash = createHash('sha256')
+    .update(JSON.stringify(['reference-v1', owner, session, group, file.name, file.type, file.size]))
+    .update(bytes).digest();
+  // RFC 9562 UUIDv8, with 122 bits from the scoped digest.
+  hash[6] = (hash[6]! & 0x0f) | 0x80;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.toString('hex', 0, 16);
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 export async function POST(request: Request) {
   return executeRoute(async (correlationId) => {
     assertTrustedOrigin(request);
@@ -61,7 +76,9 @@ export async function POST(request: Request) {
       const userId = await requireVerifiedUserId(userClient);
       const formData = await budget.formData();
       const file = formData.get('file');
-      const sessionId = z.uuid().parse(formData.get('sessionId'));
+      const { sessionId, uploadGroupId } = referenceUploadFieldsSchema.parse({
+        sessionId: formData.get('sessionId'), uploadGroupId: formData.get('uploadGroupId') ?? undefined,
+      });
       if (!(file instanceof File)) {
         throw new ApiRouteError({
           code: 'bad_request',
@@ -72,13 +89,14 @@ export async function POST(request: Request) {
         });
       }
 
-      const ownership = await userClient
-        .from('sessions')
-        .select('id')
-        .eq('id', sessionId)
-        .eq('user_id', userId)
-        .eq('status', 'active')
-        .maybeSingle();
+      const [ownership, existing] = await Promise.all([
+        userClient.from('sessions').select('id').eq('id', sessionId)
+          .eq('user_id', userId).eq('status', 'active').maybeSingle(),
+        userClient.from('reference_uploads')
+          .select('id,status,write_state,upload_expires_at', { count: 'exact', head: !uploadGroupId })
+          .eq('session_id', sessionId).eq('user_id', userId)
+          .or('status.eq.active,write_state.eq.pending'),
+      ]);
       if (ownership.error) throw temporaryFailure('暂时无法验证会话，请稍后重试。');
       if (!ownership.data) {
         throw new ApiRouteError({
@@ -89,14 +107,11 @@ export async function POST(request: Request) {
         });
       }
 
-      const existing = await userClient
-        .from('reference_uploads')
-        .select('id', { count: 'exact', head: true })
-        .eq('session_id', sessionId)
-        .eq('user_id', userId)
-        .or('status.eq.active,write_state.eq.pending');
       if (existing.error) throw temporaryFailure('暂时无法验证参考图数量，请稍后重试。');
-      if ((existing.count ?? 0) >= 64) {
+      const bytes = await budget.fileBytes(file);
+      const uploadId = uploadGroupId ? referenceId(userId, sessionId, uploadGroupId, file, bytes) : crypto.randomUUID();
+      const previous = uploadGroupId && existing.data?.find(row => row.id === uploadId);
+      if (!previous && (existing.count ?? 0) >= 64) {
         throw new ApiRouteError({
           code: 'bad_request',
           details: { field: 'file' },
@@ -106,14 +121,22 @@ export async function POST(request: Request) {
         });
       }
 
-      const bytes = await budget.fileBytes(file);
       const metadata = await validateReferenceUpload({
         bytes,
         mimeType: file.type,
         name: file.name,
         size: file.size,
       });
-      const uploadId = crypto.randomUUID();
+      if (previous) {
+        if (previous.status !== 'active' || previous.write_state !== 'ready' ||
+          !(Date.parse(previous.upload_expires_at) > Date.now())) {
+          throw temporaryFailure('参考图尚未就绪或已过期，请检查原图后再试。');
+        }
+        return NextResponse.json(referenceUploadResponseSchema.parse({
+          expiresAt: previous.upload_expires_at, height: metadata.height, id: uploadId,
+          mimeType: file.type, name: file.name, size: file.size, width: metadata.width,
+        }), { status: 201 });
+      }
       const storagePath = `${userId}/${sessionId}/references/${uploadId}/reference.${metadata.extension}`;
       const admin = createSupabaseAdminClient();
       return withPreviewUsageReservation(createPreviewUsageGuard(admin), {

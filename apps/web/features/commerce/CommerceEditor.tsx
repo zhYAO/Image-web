@@ -100,6 +100,7 @@ export interface CommerceEditorProps {
   chatModel: 'gpt-6.1-sol';
   setChatModel: (value: string) => void;
   busy: boolean;
+  busyText?: string;
   recovering: boolean;
   active: boolean;
   error?: string;
@@ -371,7 +372,7 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
         <p>结合商品图片和已填写资料生成，文字费用单独计算。</p>
         {p.textFee}
         <button type="button" onClick={p.generateListing} disabled={p.busy} aria-busy={p.busy}>
-          {p.busy ? "正在生成…" : "AI 编写上架文案"}
+          {p.busy && !p.busyText ? "正在生成…" : "AI 编写上架文案"}
         </button>
         {(["title", "highlights", "description", "keywords"] as const).map(
           (key) => (
@@ -466,7 +467,7 @@ export function DetailFlow({ p }: { p: CommerceEditorProps }) {
           <p>{p.brief.description || p.brief.name}</p>
           {p.textFee}
           <button type="button" onClick={p.generateStrategy} disabled={p.busy} aria-busy={p.busy}>
-            {p.busy ? "正在生成…" : "AI 生成视觉策略与模块文案"}
+            {p.busy && !p.busyText ? "正在生成…" : "AI 生成视觉策略与模块文案"}
           </button>
           <label>
             视觉策略
@@ -835,9 +836,9 @@ export function CommerceEditor(p: CommerceEditorProps) {
               {p.error}
             </p>
           )}
-          {p.recovering && <small>已保存恢复身份，重试将继续同一任务。</small>}
+          {p.recovering && !p.busy && <small>方案已保存，可以继续同一任务。</small>}
           <div className={styles.fee}>
-            <span>{p.total} 张图片</span>
+            <span>{p.total} 张图片 · {p.settings.resolution}</span>
             {p.fee}
           </div>
           <div className={styles.footerPrimary}>
@@ -852,6 +853,7 @@ export function CommerceEditor(p: CommerceEditorProps) {
             )}
             <button
               className={styles.primary}
+              aria-live="polite"
               disabled={blocked}
               onClick={() =>
                 isDetail && p.stage === "configure"
@@ -860,7 +862,7 @@ export function CommerceEditor(p: CommerceEditorProps) {
               }
             >
               {p.busy
-                ? "正在准备…"
+                ? p.busyText ?? "正在准备…"
                 : !hasInput
                   ? p.scene === "clone"
                     ? "请上传复刻参考图"

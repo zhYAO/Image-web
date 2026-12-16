@@ -18,8 +18,8 @@
       "path": "/api/uploads",
       "source": "apps/web/app/api/uploads/route.ts",
       "beforeSha256": "66ad3c251ab5adc663ccd1ecd948d8ea1ce416d5ca05d97e07bf9793cdab0c66",
-      "afterSha256": "aa3746a2396fe26ea2ae4159f6e6d8eb7ffe93330e0883082f2c952e52e96242",
-      "reason": "Bound upload ingestion before parsing and retain route-owned identity/cookie checks, GET/POST DTOs and durable reference intents. Distinguish upload timeouts from finalization failures, retaining compensation and safe diagnostics."
+      "afterSha256": "f11ea4dff00fdb081fc3834fd02fd2f21c8510843bbeabc3f985910831709ece",
+      "reason": "Bound uploads before parsing. Reuse an existing unexpired upload only for the same authenticated owner, session, draft, metadata and bytes. Preserve existing upload intents and cleanup."
     },
     {
       "path": "/api/creative-tasks/mock-apparel-render",
@@ -46,8 +46,8 @@
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "b495a8f37bbc389beace38d0e2de4ab7bc60b1d4bdb8f6cf4223c39cbcd363ce",
-      "reason": "Read authorized export metadata in batches and overlap up to two private Storage reads with rendering. Preserve selection order, byte limits and expiry checks."
+      "afterSha256": "f7aa1b1b9988f12b3a7ecceec423142c4c15a6a8791ed23c48ef5b0db5499ca5",
+      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports."
     },
     {
       "path": "/api/creative-batches/[id]/download",

@@ -149,10 +149,13 @@ describe('product set', () => {
     expect(leave).toHaveBeenCalledOnce();
     expect(props.onClose).not.toHaveBeenCalled();
     expect(loadCommerceDraft(draftKey)?.listing).toMatchObject({ size: 3, hasSource: true });
+    const group = loadCommerceDraft(draftKey)?.uploadGroupId;
+    expect(group).toMatch(/^[0-9a-f-]{36}$/);
     expect(create).not.toHaveBeenCalled();
     first.unmount();
     render(<CommerceWizard {...props} />);
     expect(screen.getByRole('button', { name: '确认生成并下载 3 张' })).toBeEnabled();
+    expect(loadCommerceDraft(draftKey)?.uploadGroupId).toBe(group);
     fireEvent.click(screen.getByRole('button', { name: '仅生成' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(create.mock.calls[0]![0].plan.brief).toMatchObject({ name: '商品套图', description: '' });
@@ -249,6 +252,29 @@ describe('product set', () => {
     expect(claimDelivery('A', { ...task, slotHashes: {} })).toBeUndefined();
     expect(claimDelivery('A', task)?.format).toBe('png');
     expect(claimDelivery('A', task)).toBeUndefined();
+  });
+  it('reuses automatic previews once, falls back on an older API, and releases private object URLs', async () => {
+    const task = completed();
+    for (const item of task.runs[0]!.items) item.url = undefined;
+    const preview = vi.fn().mockResolvedValue(new Blob(['ok'])).mockRejectedValueOnce(new Error('old server'));
+    const assetUrl = vi.fn().mockResolvedValue({ url: '/fallback.png', expired: false });
+    const gateway = Object.assign(createTestGateway().commerce, { previewForDelivery: preview, assetUrl });
+    const release = vi.spyOn(URL, 'revokeObjectURL');
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:current');
+    vi.spyOn(commerceUI, 'downloadCommerceFile').mockResolvedValue('ok');
+    scheduleDelivery('owner', task, { automatic: true, format: 'jpg' });
+    const page = <StrictMode><ProductSetResults owner="owner" task={task} gateway={gateway}
+      onPlan={vi.fn()} onManage={vi.fn()} refresh={vi.fn()} references={[]} /></StrictMode>;
+    const view = render(page);
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(4));
+    expect(preview).toHaveBeenCalledTimes(5);
+    expect(preview).toHaveBeenCalledWith(task.id, task.revision, task.slots[0]!.id, task.selections[0]!.generationId);
+    expect(assetUrl).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(release).toHaveBeenCalledTimes(4);
+    render(page);
+    await waitFor(() => expect(assetUrl).toHaveBeenCalledTimes(6));
+    expect(preview).toHaveBeenCalledTimes(5);
   });
   it('waits for complete current results, rejects unknowns, and downloads only once under StrictMode', async () => {
     const task = completed();

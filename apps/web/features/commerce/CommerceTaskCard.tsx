@@ -509,6 +509,8 @@ export function CommerceTaskCard({
     task.selections.some((item) => item.slotId === slot.id),
   );
   const canEdit = !task.packageOrderId && !busy && !unknown && !task.archived;
+  const showConfirmation = !task.packageOrderId && !task.archived &&
+    (selected.length > 0 || pending || failures > 0 || available.length < task.slots.length);
   return (
     <article
       className={styles.taskCard}
@@ -538,7 +540,9 @@ export function CommerceTaskCard({
         </strong>
       </header>
       <p className={styles.note}>
-        新成功图默认采用，可手动切回旧图。请核对{task.brief.contentMode === "content" ? "内容与排版" : "商品外观与文字"}；改字需要重新生成。
+        新图自动选用，可切回旧图。请核对{task.brief.contentMode === "content" ? "内容与排版" : "商品外观与文字"}。
+        {task.slots.some(slot => !slot.targetWidth && slot.aspectRatio !== '1:1' && slot.model.startsWith('gpt-image-')) &&
+          '下载按所选比例裁切，未裁切原图保留在资产库。'}
       </p>
       {task.scene === 'detail' && view === 'results' && <VisibleCommerceSlot className="" id="detail-preview"
         active={active} onVisible={markDetailVisible}><CommerceDetailPreview task={displayTask} /></VisibleCommerceSlot>}
@@ -831,12 +835,12 @@ export function CommerceTaskCard({
         {task.scene === 'detail' && available.some(slot => slot.outputSpec === 'mobile') && <button disabled={busy} onClick={() => void perform(async () => setMessage(await downloadCommerceFile(gateway, task, available.filter(slot => slot.outputSpec === 'mobile').map(slot => slot.id), 'long', exportFormat, exportFocus)))}>导出移动长图</button>}
       </div>
       {edit && <p role="status">请先保存或取消当前修改，再确认生成。</p>}
-      {!task.packageOrderId && <CreditFee
+      {showConfirmation && <CreditFee
         items={task.slots
           .filter((slot) => selected.includes(slot.id))
           .map((slot) => imageCreditItem({ ...slot, count: 1 }))}
       />}
-      {!task.packageOrderId && <div className={styles.confirm}>
+      {showConfirmation && <div className={styles.confirm}>
         <span>
           本次选中 {selected.length} 张，将消耗 {selected.length} 张图片额度
           {selected.some((id) =>

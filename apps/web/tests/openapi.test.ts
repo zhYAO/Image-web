@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { buildOpenApiDocument } from '@/server/openapi';
 
 describe('OpenAPI document', () => {
+  it('documents optional draft replay and read-only previews separately from recorded exports', () => {
+    const { paths, components } = buildOpenApiDocument();
+    expect(paths['/api/uploads']).toMatchObject({ post: { requestBody: { content: { 'multipart/form-data': { schema: {
+      required: ['file', 'sessionId'], properties: { uploadGroupId: { type: 'string', format: 'uuid' } },
+    } } } } } });
+    expect(components.schemas).toMatchObject({
+      CommerceDownload: { properties: { mode: { enum: ['single', 'zip', 'long', 'preview'] } } },
+    });
+  });
+
   it('publishes every Phase 1 application route with unique operation ids', () => {
     const document = buildOpenApiDocument();
     expect(Object.keys(document.paths)).toEqual(expect.arrayContaining([

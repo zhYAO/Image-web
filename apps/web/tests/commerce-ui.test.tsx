@@ -127,6 +127,7 @@ describe("commerce UI", () => {
   it("offers five primary scenes after retiring batch creation and keeps the remaining launch URLs compatible", () => {
     render(<CommerceCatalogue />);
     expect(screen.getAllByRole("link", { name: /^开始/ })).toHaveLength(5);
+    expect(screen.getByRole("link", { name: "开始商品套图 →" })).toHaveTextContent("默认 5 张 · 可选 3 张");
     expect(screen.queryByRole("link", { name: "开始批量生成 →" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "开始商品套图 →" }),
@@ -625,12 +626,14 @@ describe("commerce UI", () => {
     const ready = await completedPlan(gateway, original);
     const archive = vi.spyOn(gateway.commerce, "archive");
     render(<Card initial={ready} gateway={gateway} />);
+    expect(screen.queryByRole("button", { name: "确认生成 0 张" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('生成第 1 张'));
+    expect(screen.getByRole('button', { name: '确认生成 1 张' })).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('生成第 1 张'));
     fireEvent.click(screen.getByRole("button", { name: "归档任务" }));
     await waitFor(() => expect(archive).toHaveBeenCalledTimes(1));
     await screen.findByText(/任务已归档/);
-    expect(
-      screen.getByRole("button", { name: "确认生成 0 张" }),
-    ).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /确认生成 \d+ 张/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "修改第 1 张" })).toBeDisabled();
     expect(screen.getByLabelText("第 1 张历史版本")).toBeEnabled();
     expect(

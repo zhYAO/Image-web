@@ -155,6 +155,11 @@ export const timelineResponseSchema = z.strictObject({
   nextCursor: z.number().int().positive().optional(),
 });
 
+export const referenceUploadFieldsSchema = z.strictObject({
+  sessionId: z.uuid(),
+  uploadGroupId: z.uuid().optional(),
+});
+
 export const referenceUploadResponseSchema = z.strictObject({
   expiresAt: z.iso.datetime({ offset: true }),
   height: z.number().int().positive(),

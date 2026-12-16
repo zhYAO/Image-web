@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { productSetPlan } from '@zimage/domain';
 import { solid, rgb } from './raster-fixture';
 import { POST } from '@/app/api/creative-tasks/[id]/download/route';
 import { safeExportIds as ids, safeExportTask } from './commerce-safe-export-fixtures';
@@ -42,6 +43,58 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     return new Request(`http://localhost/api/creative-tasks/${ids.task}/download${engine}`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: ids.request, revision: 1, selections: [{ slotId: ids.slot, generationId: ids.generation }], mode: 'single', format: 'png', safeExport: 'ec03-white-8', ...overrides }) });
   }
   const context = () => ({ params: Promise.resolve({ id: ids.task }) });
+  function useListing() {
+    const { provider, model, aspectRatio, resolution } = task.slots[0]!;
+    Object.assign(task, productSetPlan(task.brief, { provider, model, aspectRatio, resolution }, 3, []));
+    task.slots[0]!.id = ids.slot;
+    task.slotHashes[ids.slot] = 'synthetic';
+    const row = { storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01' };
+    boundary.generation.mockResolvedValue({ error: null, data: row });
+    return row;
+  }
+  const preview = { safeExport: undefined, mode: 'preview' };
+  it('rechecks ownership, selection and expiry on warm reads, recording only the ZIP as an export', async () => {
+    const row = useListing();
+    const initial = await POST(request(preview), context());
+    expect(initial.status).toBe(200);
+    expect(initial.headers.get('cache-control')).toBe('private, no-store');
+    expect(initial.headers.get('content-type')).toBe('image/png');
+    expect(Buffer.from(await initial.arrayBuffer())).toEqual(source);
+    expect(boundary.rpc.mock.calls.map(([,args]) => args.p_operation)).toEqual(['get']);
+    const zip = await POST(request({ ...preview, mode: 'zip' }), context());
+    expect(zip.status).toBe(200);
+    expect(Buffer.from(await zip.arrayBuffer()).subarray(0, 2).toString()).toBe('PK');
+    expect(boundary.rpc.mock.calls.map(([,args]) => args.p_operation)).toEqual(['get','get','export']);
+    expect(boundary.generation).toHaveBeenCalledTimes(2);
+    row.asset_expires_at = '2000-01-01';
+    expect((await POST(request(preview), context())).status).toBe(410);
+    row.asset_expires_at = '2099-01-01';
+    row.status = 'failed';
+    expect((await POST(request(preview), context())).status).toBe(410);
+    task.archived = true;
+    expect((await POST(request(preview), context())).status).toBe(409);
+    boundary.verified.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'unauthorized' } });
+    expect((await POST(request(preview), context())).status).toBe(401);
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+    assertNoExternalWritesOrGeneration();
+  });
+  it('rejects invalid previews before reading any asset', async () => {
+    expect((await POST(request(preview), context())).status).toBe(409);
+    useListing();
+    for (const change of [{ format: 'jpg' }, { focus: { x: 0, y: 0 } }, { safeExport: 'ec03-white-8' },
+      { selections: [...task.selections, ...task.selections] }]) {
+      expect((await POST(request({ ...preview, ...change }), context())).status).toBe(400);
+    }
+    for (const change of [{ revision: 2 }, { selections: [{ slotId: ids.slot, generationId: ids.user }] }]) {
+      expect((await POST(request({ ...preview, ...change }), context())).status).toBe(409);
+    }
+    task.slotHashes[ids.slot] = 'changed';
+    expect((await POST(request(preview), context())).status).toBe(409);
+    expect(boundary.direct).not.toHaveBeenCalled();
+    expect(boundary.generation).not.toHaveBeenCalled();
+    expect(boundary.rpc.mock.calls.every(([,args]) => args.p_operation === 'get')).toBe(true);
+  });
   function assertNoExternalWritesOrGeneration() {
     expect(boundary.upload).not.toHaveBeenCalled();
     expect(boundary.invoke).not.toHaveBeenCalled();

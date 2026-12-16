@@ -1,9 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { solid, rgb } from './raster-fixture';
 import { decodeRaster } from '@/server/images/raster-engine';
-import { renderCommerceImage, stitchCommerceImages, zipCommerceImages } from '@/server/commerce/commerce-export';
+import { commerceCropTarget, renderCommerceImage, stitchCommerceImages, zipCommerceImages } from '@/server/commerce/commerce-export';
 
 describe('commerce exports', () => {
+  it('crops the native GPT canvas to each requested ratio without resizing or altering an exact source', async () => {
+    const portrait = await solid(1024, 1536, '#123456');
+    const landscape = await solid(1536, 1024, '#654321');
+    const target = commerceCropTarget(portrait, '3:4');
+    expect(target).toEqual({ width: 1023, height: 1364 });
+    expect(commerceCropTarget(portrait, '9:16')).toEqual({ width: 864, height: 1536 });
+    expect(commerceCropTarget(landscape, '4:3')).toEqual({ width: 1364, height: 1023 });
+    expect(commerceCropTarget(landscape, '16:9')).toEqual({ width: 1536, height: 864 });
+    const image = await renderCommerceImage(portrait, 'jpg', target);
+    expect(commerceCropTarget(image.bytes, '3:4')).toBeUndefined();
+    expect((await decodeRaster(image.bytes)).meta).toMatchObject(target!);
+  });
   it('renders exact A+ pixels without stretching the source, then stitches in slot order', async () => {
     const red = await solid(400, 400, '#e00000');
     const blue = await solid(400, 400, '#0000e0');

@@ -1315,6 +1315,11 @@ button.primary:hover:not(:disabled) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.reuseAction {
+  min-width: 148px;
+  max-width: 100%;
+}
+
 .savedBriefActions {
   flex-shrink: 0;
   padding-bottom: 20px;

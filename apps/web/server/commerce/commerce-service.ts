@@ -131,6 +131,8 @@ function failure(message: string) {
         },
   );
 }
+const compilerVersion = 'commerce-6';
+
 async function compile(plan: CommercePlan) {
   const template = COMMERCE_TEMPLATES.find(
     (t) => t.id === plan.templateId && t.published,
@@ -184,13 +186,13 @@ async function compile(plan: CommercePlan) {
         provider: slot.provider,
         model: slot.model,
         templateVersion: template.version,
-        compilerVersion: "commerce-5",
+        compilerVersion,
         hash: await hashCanonicalRequest({
           slot,
           prompt,
           template: template.id,
           version: template.version,
-          compiler: "commerce-5",
+          compiler: compilerVersion,
         }),
       };
     }),

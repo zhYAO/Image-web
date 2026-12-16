@@ -81,8 +81,16 @@ export class SupabaseSessionStore implements SessionStore {
       // The existing primary key is the replay identity; never overwrite another owner or revive a deleting session.
       const inserted = await this.adminClient.from('sessions').upsert(
         { id: requestId, title, user_id: userId }, { onConflict: 'id', ignoreDuplicates: true },
-      );
+      ).select(`${sessionColumns},user_id`).maybeSingle();
       if (inserted.error) throw databaseFailure('暂时无法创建会话，请稍后重试。');
+      // DO NOTHING returns no row on replay. Only a fresh INSERT can avoid
+      // the second trip; recovery still checks the live owner's RLS view.
+      if (inserted.data) {
+        if (inserted.data.user_id !== userId || inserted.data.id !== requestId || inserted.data.status !== 'active') {
+          throw databaseFailure('会话不存在或暂时无法恢复。');
+        }
+        return toSession({ ...inserted.data, activity_types: ['chat'] });
+      }
       const result = await this.userClient.from('sessions').select(sessionColumns)
         .eq('id', requestId).eq('user_id', userId).eq('status', 'active').maybeSingle();
       if (result.error || !result.data) throw databaseFailure('会话不存在或暂时无法恢复。');

@@ -33,6 +33,10 @@ describe('commerce settlement refresh', () => {
       provider: 'openai', model: 'gpt-image-2.6-flare', config: { count: 1, aspectRatio: '1:1', resolution: '1K' },
       createdAt, status: 'processing', assets: [{ id: generationId, status: 'processing' }] };
     const list = vi.spyOn(gateway.commerce, 'list').mockImplementation(async () => [task]);
+    const get = vi.spyOn(gateway.commerce, 'get').mockImplementation(async id => {
+      if (id !== task.id) throw new Error('unexpected task');
+      return task;
+    });
     const timeline = vi.spyOn(gateway, 'getTimeline').mockImplementation(async (): Promise<TimelineItem[]> => [
       { id: crypto.randomUUID(), sessionId: session.id, sequence: 1, createdAt, type: 'generation', batch },
     ]);
@@ -44,7 +48,7 @@ describe('commerce settlement refresh', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByTestId('settlement-task').textContent).toBe('processing');
     expect(screen.getAllByLabelText('结算刷新商品 正在处理').length).toBeGreaterThan(0);
-    return { list, timeline, sessions, quota, submit, changed,
+    return { list, get, timeline, sessions, quota, submit, changed,
       update(status: 'succeeded' | 'failed', error?: string) {
         task = { ...task, runs: [{ ...task.runs[0]!, items: [{ ...task.runs[0]!.items[0]!, status, error }] }] };
         if (!error?.includes('unknown')) batch = { ...batch, status, assets: [{ id: generationId, status }] };
@@ -60,6 +64,8 @@ describe('commerce settlement refresh', () => {
       f.update(status);
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
       expect(screen.getByTestId('settlement-task').textContent).toBe(status);
+      expect(f.get).toHaveBeenCalledTimes(1);
+      expect(f.list).toHaveBeenCalledTimes(1);
       expect(f.changed).toHaveBeenCalledTimes(1);
       expect(f.timeline.mock.calls.length).toBeGreaterThan(before.timeline);
       expect(f.sessions.mock.calls.length).toBeGreaterThan(before.sessions);

@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { ApparelWorkspace } from "@/features/commerce/ApparelWorkspace";
+import { buildApparelModelPrompt } from "@/features/commerce/apparel-model-prompt";
 import { apparelTaskSchema, type ApparelGateway } from "@zimage/domain";
 import { apparelFixture, apparelIds } from "./apparel-fixtures";
 const props = {
@@ -196,7 +197,28 @@ describe("apparel form in the shared commerce workspace", () => {
     const onPrepareModelPrompt = vi.fn();
     render(<ApparelWorkspace {...props} onPrepareModelPrompt={onPrepareModelPrompt} />);
     fireEvent.click(screen.getByRole("button", { name: "前往生图工作台" }));
-    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("请上传服装照片或填写商品名称");
     expect(onPrepareModelPrompt).not.toHaveBeenCalled();
+  });
+  it("prepares a photo alone without inventing a title, measurements or materials", () => {
+    const file = new File(["jpeg"], "garment.jpg", { type: "image/jpeg" });
+    const photo = { name: file.name, size: file.size, status: "ready" as const, mimeType: file.type, file };
+    const onPrepareModelPrompt = vi.fn(() => true);
+    const view = render(<ApparelWorkspace {...props} onPrepareModelPrompt={onPrepareModelPrompt} />);
+    fireEvent.change(screen.getByLabelText("主图 1"), { target: { files: [file] } });
+    view.rerender(<ApparelWorkspace {...props} references={[photo]} onPrepareModelPrompt={onPrepareModelPrompt} />);
+    fireEvent.click(screen.getByRole("button", { name: "前往生图工作台" }));
+    expect(onPrepareModelPrompt).toHaveBeenCalledWith(expect.stringContaining("不加标题"), [photo]);
+    expect(onPrepareModelPrompt).not.toHaveBeenCalledWith(expect.stringMatching(/商品名称：|面料成分：|胸围：/), expect.anything());
+  });
+  it("accepts just a name while respecting length limits and keeping a logo distinct from clothing", () => {
+    const onPrepareModelPrompt = vi.fn(() => true);
+    render(<ApparelWorkspace {...props} onPrepareModelPrompt={onPrepareModelPrompt} />);
+    fireEvent.change(screen.getByLabelText("商品名称"), { target: { value: "  圆领短袖  " } });
+    fireEvent.click(screen.getByRole("button", { name: "前往生图工作台" }));
+    expect(onPrepareModelPrompt).toHaveBeenCalledWith(expect.stringContaining('商品名称："圆领短袖"'), []);
+    expect(screen.getByLabelText("商品名称")).toHaveAttribute("maxlength", "160");
+    expect(() => buildApparelModelPrompt({ ...apparelFixture.brief, name: " " }, ["logo"])).toThrow(/服装照片/);
+    expect(() => buildApparelModelPrompt({ ...apparelFixture.brief, composition: "麻".repeat(1001) }, [])).toThrow(/面料成分最多填写 1000/);
   });
 });

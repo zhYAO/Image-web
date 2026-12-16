@@ -243,10 +243,10 @@ export function ApparelWorkspace({
     setError(undefined);
     try {
       const selected = materials.filter((ref) => ref.file && roleOf(ref) !== "unused");
-      const prompt = buildApparelModelPrompt(apparelBriefSchema.parse(draft.brief), selected.map(roleOf));
+      const prompt = buildApparelModelPrompt(draft.brief, selected.map(roleOf));
       if (!onPrepareModelPrompt(prompt, selected)) setError("生图工作台已有未发送的草稿或参考图；请先处理那份草稿。");
     } catch (error) {
-      setError(error instanceof Error && error.name !== "ZodError" ? error.message : "请填写必填商品资料，并检查字数限制。");
+      setError(error instanceof Error ? error.message : "请检查服装照片与商品名称。");
     }
   };
   const run =
@@ -315,12 +315,12 @@ export function ApparelWorkspace({
   const fields: Array<
     [keyof Omit<ApparelBrief, "measurements">, string, boolean?]
   > = [
-    ["sku", "款号"],
     ["name", "商品名称"],
     ["color", "颜色"],
+    ["sku", "款号"],
+    ["size", "上架尺码"],
     ["composition", "面料成分", true],
     ["care", "洗涤方式", true],
-    ["size", "上架尺码"],
     ["weightRecommendation", "体重推荐"],
     ["design", "Design", true],
     ["fabric", "Fabric", true],
@@ -351,7 +351,7 @@ export function ApparelWorkspace({
         <div className={styles.formScroll}>
         <header>
           <h1>服装商品图片</h1>
-          <p>根据商品资料准备中文生图提示词，不使用额外字体。在生图工作台发送后才生图，按模型计费。</p>
+          <p>上传服装照片或填写商品名称即可继续。提示词可编辑，发送后才扣费。</p>
         </header>
         {stale && (
           <p role="status">
@@ -364,7 +364,7 @@ export function ApparelWorkspace({
         )}
         <fieldset disabled={busy}>
           <legend>商品照片</legend>
-          <p>参考图可选，最多 4 张。历史任务中的照片需重新上传才会传入新提示词。</p>
+          <p>最多 {MAX_DIRECT_REFERENCES} 张，包含 Logo。{task && "历史任务中的照片需重新上传才会传入新提示词。"}</p>
           <div className={styles.mains}>
             {Array.from({ length: 5 }, (_, i) =>
               upload(`主图 ${i + 1}`, `main-${i}`),
@@ -375,6 +375,7 @@ export function ApparelWorkspace({
         </fieldset>
         <fieldset disabled={busy}>
           <legend>商品资料</legend>
+          <p>有服装照片时，以下内容均可选填。未知信息可留空。</p>
           <div className={styles.fields}>
             {fields.map(([field, title, long]) => (
               <label key={field} className={long ? styles.wide : undefined}>
@@ -383,7 +384,7 @@ export function ApparelWorkspace({
                   <textarea
                     aria-label={title}
                     rows={3}
-                    maxLength={2000}
+                    maxLength={apparelBriefSchema.shape[field].maxLength ?? undefined}
                     value={draft.brief[field]}
                     onChange={(event) => patch(field, event.target.value)}
                   />
@@ -391,7 +392,7 @@ export function ApparelWorkspace({
                   <input
                     aria-label={title}
                     value={draft.brief[field]}
-                    maxLength={200}
+                    maxLength={apparelBriefSchema.shape[field].maxLength ?? undefined}
                     onChange={(event) => patch(field, event.target.value)}
                   />
                 )}

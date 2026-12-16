@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, Download, FileArchive, ImageOff, Images, LoaderCircle, Pencil, RefreshCw, Timer } from 'lucide-react';
 import { IMAGE_PROVIDER_CAPABILITIES, type CommerceGateway, type CommerceTask, type UploadReference } from '@zimage/domain';
 import { ContentDialog } from '@/features/controls/NativeControls';
@@ -11,33 +11,58 @@ import { claimDelivery, deliveryFor, listingProgress } from './product-set-deliv
 import { downloadCommerceFile } from './commerce-ui';
 import styles from './product-set.module.css';
 
-export function SetImage({ gateway, generationId, src, alt, order }: {
+export function SetImage({ gateway, generationId, src, alt, order, delivery }: {
   gateway: CommerceGateway; generationId: string; src?: string; alt: string; order?: number;
+  delivery?: { taskId: string; revision: number; slotId: string };
 }) {
-  const [signed, setSigned] = useState(src);
+  const { taskId, revision, slotId } = delivery ?? {};
+  const useDelivery = !!(taskId && revision && slotId && gateway.previewForDelivery);
+  const [signed, setSigned] = useState(useDelivery ? undefined : src);
   const [retry, setRetry] = useState(0);
   const [expired, setExpired] = useState(false);
   useEffect(() => {
-    if ((src && !retry) || !gateway.assetUrl) return;
+    if (!useDelivery && src && !retry) return;
     let active = true;
-    void gateway.assetUrl(generationId, retry > 0).then(result => {
+    let temporary: string | undefined;
+    async function load() {
       if (!active) return;
-      setSigned(result.url);
-      setExpired(!result.url);
-    }, () => { if (active) setExpired(true); });
-    return () => { active = false; };
-  }, [gateway, generationId, retry, src]);
+      if (!retry && taskId && revision && slotId && gateway.previewForDelivery) {
+        try {
+          const blob = await gateway.previewForDelivery(taskId, revision, slotId, generationId);
+          if (!active) return;
+          temporary = URL.createObjectURL(blob);
+          setSigned(temporary);
+          return;
+        } catch {
+          // A previous server version may not support preview downloads.
+          if (!active) return;
+        }
+      }
+      if (src && !retry) { setSigned(src); return; }
+      const result = await gateway.assetUrl?.(generationId, retry > 0);
+      if (!active) return;
+      setSigned(result?.url);
+      setExpired(!result?.url);
+    }
+    void Promise.resolve().then(load).catch(() => { if (active) setExpired(true); });
+    return () => {
+      active = false;
+      if (temporary) URL.revokeObjectURL(temporary);
+    };
+  }, [gateway, generationId, retry, src, useDelivery, taskId, revision, slotId]);
   if (expired) return <span className={styles.placeholder}><ImageOff size={26} />预览暂不可用</span>;
   if (!signed) return <span className={styles.placeholder}>正在载入图片…</span>;
   return <PreviewImage previewOrder={order} className={styles.photo} rootClassName={styles.resultImage} alt={alt} src={signed}
     onError={() => { if (retry || !gateway.assetUrl) setExpired(true); else setRetry(1); }} />;
 }
 
-export default function ProductSetResults({ owner, task, gateway, onPlan, onManage, refresh, references }: {
+export default function ProductSetResults({ owner, task, gateway, onPlan, onManage, refresh, references, reuseAction }: {
   owner: string; task: CommerceTask; gateway: CommerceGateway; onPlan: () => void; onManage: () => void;
   refresh: () => Promise<void>; references: UploadReference[];
+  reuseAction?: ReactNode;
 }) {
   const [format, setFormat] = useState(() => deliveryFor(owner, task)?.format ?? 'jpg');
+  const [reusePreviews] = useState(() => deliveryFor(owner, task)?.automatic === true);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const [status, setStatus] = useState<'idle' | 'zip' | 'single' | 'downloaded' | 'failed'>('idle');
   const [problem, setProblem] = useState('');
@@ -101,6 +126,7 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
         {rows.map(({ slot, image, latest, review: checking }, index) =>
           <figure key={slot.id} className={styles.resultCard}>
             {image ? <SetImage order={index} key={image.generationId} gateway={gateway} generationId={image.generationId}
+              delivery={reusePreviews ? { taskId: task.id, revision: task.revision, slotId: slot.id } : undefined}
               src={image.url} alt={`${task.brief.name} · ${slot.role}`} /> :
               <div className={styles.placeholder}>{checking ? <Timer size={24} /> :
                 latest?.status === 'failed' || latest?.expired ? <ImageOff size={26} /> :
@@ -131,7 +157,7 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
         </button>
       </div>}
     </div>
-    <div className={styles.commands}><button className={styles.link} type="button" onClick={onManage}>管理任务与单张重做</button>
+    <div className={styles.commands}>{!busy && !pending && reuseAction}<button className={styles.link} type="button" onClick={onManage}>管理任务与单张重做</button>
       <Link className={styles.link} href="/assets">查看资产库</Link></div>
     <ContentDialog open={referenceOpen} title="商品原图" onClose={() => setReferenceOpen(false)} footer={null}>
       <ImageGallery><div className={styles.originals}>{task.brief.productReferenceIds.map(id =>

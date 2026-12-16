@@ -1,4 +1,4 @@
-import type { CommerceTask } from '@zimage/domain';
+import { selectedSetImage, type CommerceTask } from '@zimage/domain';
 import { commerceItemNeedsReview, unsettledCommerceItem } from './commerce-ui';
 import type { SetDelivery } from './product-set-draft';
 
@@ -7,9 +7,7 @@ export function listingProgress(task: CommerceTask) {
   const rows = task.slots.map(slot => {
     const compatible = (hash: string) => hash === task.slotHashes[slot.id];
     const latest = all.filter(item => item.slotId === slot.id && compatible(item.compatibilityHash)).at(-1);
-    const selection = task.selections.find(item => item.slotId === slot.id && compatible(item.compatibilityHash));
-    const image = selection && all.find(item => item.slotId === slot.id && item.generationId === selection.generationId &&
-      compatible(item.compatibilityHash) && item.status === 'succeeded' && !item.expired);
+    const image = selectedSetImage(task, slot.id);
     return { slot, latest, image, review: commerceItemNeedsReview(latest) };
   });
   const available = rows.filter(row => row.image).map(row => row.slot.id);

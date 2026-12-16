@@ -83,7 +83,7 @@ function schemas(): Record<string, Schema> {
     CommerceArchive: domain.commerceArchiveSchema, CommerceCancel: domain.commerceCancelSchema,
     CommercePromote: domain.commercePromoteSchema, CommercePromoteResult: domain.commercePromoteResultSchema,
     CreativeBatch: domain.creativeBatchSchema,
-    CommerceDownload: domain.commerceExportSchema.extend({ mode: z.enum(['single', 'zip', 'long']), format: z.enum(['jpg', 'png']), focus: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(), safeExport: z.literal('ec03-white-8').optional() }),
+    CommerceDownload: domain.commerceDownloadSchema,
     DeleteAccount: domain.credentialsSchema.pick({ password: true }).extend({ confirmation: z.literal('DELETE') }),
     PasswordRequest: z.object({ password: z.string(), recovery: z.boolean().default(false) }), RecoveryVerify: domain.otpSchema.extend({ password: z.string() }),
     Accepted: z.object({ accepted: z.literal(true) }),
@@ -162,11 +162,11 @@ export function buildOpenApiDocument() {
     '/api/openapi.json': { get: operation('getOpenApiDocument', 'This structural API document. Inventory and local fixtures do not constitute HTTP/Proxy acceptance.', { auth: 'public', cache: 'public, max-age=300', errors: [] }) },
     '/api/uploads': {
       get: operation('countReferenceUploads', 'Count owner active/pending references in an active session; server limit 64 (composer selection limit remains 4).', { cache: 'private, no-store', content: json(ref('UploadCount')), parameters: [query('sessionId', { type: 'string', format: 'uuid' }, true)], errors: readErrors }),
-      post: operation('uploadReference', 'Multipart file and sessionId. PNG/JPEG/WebP <=10 MiB; invalid file validation remains HTTP 400. Total multipart ingestion is bounded to 10 MiB + 256 KiB and 30 seconds, with two admitted uploads per process through Storage finalization. Validate identity and active-session ownership before private Storage write; existing durable intents and compensation remain.', {
+      post: operation('uploadReference', 'Multipart file and sessionId. Optional uploadGroupId reuses a ready, unexpired upload only for identical file bytes and metadata in the same owner, session and draft. PNG/JPEG/WebP <=10 MiB; invalid file validation remains HTTP 400. Total multipart ingestion is bounded to 10 MiB + 256 KiB and 30 seconds, with two admitted uploads per process through Storage finalization. Validate identity and active-session ownership before private Storage write; existing durable intents and compensation remain.', {
         success: '201', content: json(ref('ReferenceUpload')), errors: [...writeErrors, 408, 413],
         bodyContent: { 'multipart/form-data': { schema: {
           type: 'object', required: ['file', 'sessionId'],
-          properties: { file: { type: 'string', format: 'binary' }, sessionId: { type: 'string', format: 'uuid' } },
+          properties: { file: { type: 'string', format: 'binary' }, sessionId: { type: 'string', format: 'uuid' }, uploadGroupId: { type: 'string', format: 'uuid' } },
         } } },
       }),
     },
@@ -190,7 +190,7 @@ export function buildOpenApiDocument() {
     '/api/creative-tasks/{id}/cancel': { post: operation('cancelCreativeTask', 'Cancel supported commerce work without assuming unknown outcomes refundable. Apparel rejects this operation with 400.', { cache: 'no-store', body: ref('CommerceCancel'), content: json(ref('CommerceTask')), errors: writeErrors }) },
     '/api/creative-tasks/{id}/promote': { post: operation('promoteCreativeTaskReference', 'Promote an owned result into a reference with durable intent/compensation checks.', { body: ref('CommercePromote'), content: json(ref('CommercePromoteResult')), errors: writeErrors }) },
     '/api/creative-tasks/{id}/assets/{assetId}': { get: operation('readApparelTaskAsset', 'Owner-checked apparel JPEG bytes with nosniff.', { cache: 'private, no-store', content: binary('image/jpeg'), errors: [400, 401, 404, 410, 500, 503] }) },
-    '/api/creative-tasks/{id}/download': { post: operation('downloadCreativeTask', 'Owner single/zip/long JPG/PNG or apparel ZIP. safeExport ec03-white-8 requires one current selection, single PNG, valid revision and eligible detail template; apparel rejects safeExport. Live selection checks remain authoritative.', { cache: 'private, no-store', body: union('CommerceDownload', 'ApparelExport'), content: binary('application/zip', 'image/jpeg', 'image/png'), errors: writeErrors }) },
+    '/api/creative-tasks/{id}/download': { post: operation('downloadCreativeTask', 'Owner single/zip/long JPG/PNG or apparel ZIP. GPT product images export at the selected aspect ratio. Preview returns one current quick-set PNG without recording an export. safeExport ec03-white-8 requires one current selection, single PNG, valid revision and eligible detail template; apparel rejects safeExport. Live selection checks remain authoritative.', { cache: 'private, no-store', body: union('CommerceDownload', 'ApparelExport'), content: binary('application/zip', 'image/jpeg', 'image/png'), errors: writeErrors }) },
   };
   const submit = operation('submitCreativeTask', `Submit saved task with stable body requestId and revision. Commerce admission returns 202; apparel rendering returns 200. Existing submission gates remain authoritative. ${billing}`, { cache: 'no-store', success: '202', body: union('CommerceSubmit', 'ApparelSubmit'), content: json(ref('CommerceTask')), errors: paidErrors });
   submit.responses['200'] = { description: 'Apparel rendering result', content: json(ref('ApparelTask')), headers: { 'Cache-Control': { schema: { type: 'string', const: 'no-store' } } } };

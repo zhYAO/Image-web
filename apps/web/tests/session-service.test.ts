@@ -76,12 +76,29 @@ describe('session service', () => {
   it('replays session creation without overwriting data and checks ownership before returning', async () => {
     const query = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
     query.select.mockReturnValue(query); query.eq.mockReturnValue(query);
-    const adminQuery = { upsert: vi.fn().mockResolvedValue({ error: null }) };
+    const adminQuery = { upsert: vi.fn(), select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    adminQuery.upsert.mockReturnValue(adminQuery);
+    adminQuery.select.mockReturnValue(adminQuery);
     const repository = new SupabaseSessionStore({ from: vi.fn().mockReturnValue(query) } as unknown as SupabaseClient,
       { from: vi.fn().mockReturnValue(adminQuery) } as unknown as SupabaseClient);
     await expect(repository.create(userId, '商品方案', session.id)).rejects.toMatchObject({ status: 503 });
     expect(adminQuery.upsert).toHaveBeenCalledWith({ id: session.id, title: '商品方案', user_id: userId }, { onConflict: 'id', ignoreDuplicates: true });
     expect(query.eq.mock.calls).toEqual([['id', session.id], ['user_id', userId], ['status', 'active']]);
+  });
+
+  it('accepts the newly inserted session only for the verified owner without another read', async () => {
+    const fresh = { user_id: userId, id: session.id, title: session.title, status: 'active', created_at: session.createdAt, updated_at: session.updatedAt };
+    const query = { upsert: vi.fn(), select: vi.fn(), maybeSingle: vi.fn().mockResolvedValue({ data: fresh, error: null }) };
+    query.upsert.mockReturnValue(query);
+    query.select.mockReturnValue(query);
+    const user = { from: vi.fn() };
+    const repo = new SupabaseSessionStore(user as unknown as SupabaseClient, { from: () => query } as unknown as SupabaseClient);
+    await expect(repo.create(userId, session.title, session.id)).resolves.toMatchObject(session);
+    for (const change of [{ user_id: crypto.randomUUID() }, { id: crypto.randomUUID() }, { status: 'deleting' }]) {
+      query.maybeSingle.mockResolvedValueOnce({ data: { ...fresh, ...change }, error: null });
+      await expect(repo.create(userId, session.title, session.id)).rejects.toMatchObject({ status: 503 });
+    }
+    expect(user.from).not.toHaveBeenCalled();
   });
 
   it('turns repeat deletion and missing sessions into stable public failures', async () => {

@@ -28,19 +28,25 @@ export function useCommerceTasks(
       ].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     }));
   }, []);
-  const refresh = useCallback((): Promise<void> => {
+  const read = useCallback((targetId?: string): Promise<void> => {
     if (!gateway || !sessionId) return Promise.resolve();
     const pending = inFlight.current.get(sessionId);
     if (pending) return pending;
     const epoch = mutationEpoch.current;
-    const request = gateway
-      .list(sessionId)
+    // 'get' reconciles the selected task just like 'list', without locking or
+    // transferring every previous plan and image in a reused session.
+    const result = targetId ? gateway.get(targetId).then(task => {
+      if (task.id !== targetId || task.sessionId !== sessionId) throw new Error('任务已变化，请刷新后重试。');
+      return [task];
+    }) : gateway.list(sessionId);
+    const request = result
       .then((tasks) => {
-        // list already reconciles and hydrates the complete task snapshot.
         if (epoch === mutationEpoch.current)
           setBySession((current) => ({
             ...current,
-            [sessionId]: tasks.filter((task) => task.sessionId === sessionId),
+            [sessionId]: targetId
+              ? (current[sessionId] ?? []).map(task => task.id === targetId ? tasks[0]! : task)
+              : tasks.filter((task) => task.sessionId === sessionId),
           }));
         setErrors((current) => ({ ...current, [sessionId]: undefined }));
       })
@@ -61,11 +67,13 @@ export function useCommerceTasks(
     inFlight.current.set(sessionId, request);
     return request;
   }, [gateway, sessionId]);
+  const refresh = useCallback(() => read(), [read]);
   const tasks = sessionId ? (bySession[sessionId] ?? []) : [];
   const pendingSince = useMemo(() => hasPendingSubmission ? new Date().toISOString() : undefined,
     [hasPendingSubmission]);
   const polledTasks = pollTarget === false ? [] : pollTarget === 'all' ? tasks :
     pollTarget === 'latest' ? tasks.slice(-1) : tasks.filter(task => task.id === pollTarget);
+  const targetId = pollTarget !== 'all' && !hasPendingSubmission ? polledTasks[0]?.id : undefined;
   const activeSinceKey = [
     ...polledTasks.flatMap(task => task.runs.filter(run => run.items.some(item =>
       unsettledCommerceItem(item) && !commerceItemNeedsReview(item))).map(run => run.createdAt)),
@@ -82,13 +90,13 @@ export function useCommerceTasks(
       .filter((value): value is number => value !== null));
     const pollVisible = () => {
       if (document.visibilityState !== 'hidden' && Number.isFinite(dueDelay()))
-        void refresh().catch(() => undefined);
+        void read(targetId).catch(() => undefined);
     };
     const schedule = () => {
       const delay = dueDelay();
       if (!Number.isFinite(delay) || stopped) return;
       timer = window.setTimeout(async () => {
-        if (Number.isFinite(dueDelay()) && document.visibilityState !== 'hidden') await refresh().catch(() => undefined);
+        if (Number.isFinite(dueDelay()) && document.visibilityState !== 'hidden') await read(targetId).catch(() => undefined);
         schedule();
       }, delay);
     };
@@ -101,7 +109,7 @@ export function useCommerceTasks(
       window.removeEventListener("focus", pollVisible);
       document.removeEventListener("visibilitychange", pollVisible);
     };
-  }, [gateway, sessionId, activeSinceKey, refresh]);
+  }, [gateway, sessionId, activeSinceKey, read, targetId]);
   return {
     tasks,
     cachedTasks: Object.values(bySession).flat(),

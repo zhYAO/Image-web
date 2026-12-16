@@ -1,4 +1,5 @@
 import { crc32 } from 'node:zlib';
+import type { CommerceSlot } from '@zimage/domain';
 import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle';
 import { compositeOnWhite, decodeRaster, RASTER_LIMITS, fitCoverRaster, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
 import { inspectRaster } from '../images/raster-header';
@@ -7,6 +8,19 @@ import { renderCommerceSafePng } from './commerce-safe-export';
 
 export type ExportFormat = 'jpg' | 'png';
 export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number; target?: { width: number; height: number }; focus?: { x:number; y:number } }
+
+// GPT's portrait / landscape canvases are 2:3 and 3:2. Use the largest
+// integer crop with the requested ratio and never upscale the original.
+export function commerceCropTarget(source: Uint8Array, ratio: CommerceSlot['aspectRatio']) {
+  if (ratio === '1:1') return;
+  const { width, height, orientation } = inspectRaster(source, RASTER_LIMITS);
+  const [w, h] = orientation >= 5 ? [height, width] : [width, height];
+  const [x, y] = ratio.split(':').map(Number);
+  if (!x || !y || w * y === h * x) return;
+  const units = Math.floor(Math.min(w / x, h / y));
+  if (units < 1) throw new Error('invalid_image_dimensions');
+  return { width: x * units, height: y * units };
+}
 
 export async function renderCommerceImage(source: Uint8Array, format: ExportFormat, target?: { width: number; height: number }, focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8'): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   if (safeExport) {

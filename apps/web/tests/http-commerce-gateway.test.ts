@@ -1,16 +1,37 @@
 import { buildCommerceSlots } from "@zimage/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpWorkspaceGateway } from "@/gateways/http-workspace-gateway";
+import { HttpCommerceGateway } from "@/gateways/http-commerce-gateway";
 import { validateReferenceUpload } from '@/server/assets/reference-upload-service';
 import { readReferenceBytes, referencePng, stubReferenceBitmap } from './reference-file-fixtures';
 beforeEach(() => stubReferenceBitmap());
 afterEach(() => vi.unstubAllGlobals());
+it('invokes a standalone preview with the browser fetch receiver', async () => {
+  const gateway = new HttpCommerceGateway(async () => { throw new Error('unexpected API request'); });
+  vi.stubGlobal('fetch', function (this: unknown) {
+    expect(this).toBe(globalThis);
+    return Promise.resolve(new Response('ok', { headers: { 'content-type': 'image/png' } }));
+  });
+  await expect(gateway.previewForDelivery(crypto.randomUUID(), 1, crypto.randomUUID(), crypto.randomUUID())).resolves.toMatchObject({ size: 2 });
+});
 const settings = {
   provider: "openai",
   model: "gpt-image-2.6-flare",
   aspectRatio: "1:1" as const,
   resolution: "1K" as const,
 };
+it('uses authenticated single PNG previews and rejects non-image bodies', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('ok', { headers: { 'content-type': 'image/png' } }))
+    .mockResolvedValueOnce(new Response('invalid'));
+  const gateway = new HttpWorkspaceGateway({ fetcher });
+  const generation = crypto.randomUUID(), slot = crypto.randomUUID(), taskId = crypto.randomUUID();
+  const blob = await gateway.commerce.previewForDelivery(taskId, 2, slot, generation);
+  expect(blob.size).toBe(2);
+  expect(fetcher.mock.calls[0]![0]).toBe('/api/creative-tasks/' + taskId + '/download');
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({ mode: 'preview', format: 'png', revision: 2,
+    requestId: expect.any(String), selections: [{ slotId: slot, generationId: generation }] });
+  await expect(gateway.commerce.previewForDelivery(taskId, 2, slot, generation)).rejects.toThrow('预览');
+});
 const brief = {
   name: "杯子",
   facts: "白色",
@@ -223,16 +244,18 @@ describe("HTTP commerce contract", () => {
       }),
     );
     const gateway = new HttpWorkspaceGateway({ fetcher });
+    const group = crypto.randomUUID();
     await gateway.commerce.upload(task.sessionId, {
       file: new File([referencePng], "p.png", { type: "image/png" }),
       name: "p.png",
       mimeType: "image/png",
       size: 3,
       previewUrl: "blob:local-only",
-    });
+    }, group);
     const body = fetcher.mock.calls[0]![1]!.body as FormData;
     expect(fetcher.mock.calls[0]![0]).toBe("/api/uploads");
     expect(body.get("sessionId")).toBe(task.sessionId);
+    expect(body.get("uploadGroupId")).toBe(group);
     expect(body.has("previewUrl")).toBe(false);
   });
 });

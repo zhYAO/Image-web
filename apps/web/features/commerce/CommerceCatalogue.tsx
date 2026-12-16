@@ -44,16 +44,16 @@ export function CommerceCatalogue() {
                 <ArrowUpRight size={17} aria-hidden />
               </div>
               <div className={styles.description}>
-                <p>{scene.description}</p>
+                <p>{scene.id === "product-set" ? "上传商品原图，确认分图方案，完成后自动下载整套图片。" : scene.description}</p>
                 <small>
                   {scene.id === "apparel-catalog"
-                    ? "提示词生图 · 参考图可选"
+                    ? "服装照片或商品名称任选其一"
                     : scene.id === "clone"
                       ? "最多 20 张参考图"
                       : scene.id === "detail"
                         ? "16 个可选模块"
                         : scene.id === "product-set"
-                          ? "默认 7 张 · 最多 20 张"
+                          ? "默认 5 张 · 可选 3 张"
                           : "每次最多 4 张"}
                 </small>
               </div>

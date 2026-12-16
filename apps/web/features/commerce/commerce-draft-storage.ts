@@ -28,6 +28,7 @@ export const commerceDraftSchema = z.object({
   settings: commerceSettingsSchema.optional(),
   plan: commercePlanSchema.optional(),
   sessionId: z.string().optional(),
+  uploadGroupId: z.uuid().optional(),
   // A create response may be lost. Keep the exact plan and request ID for replay.
   creation: z.object({ requestId: z.uuid(), plan: commercePlanSchema }).optional(),
 });

@@ -1,26 +1,25 @@
-import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { commerceExportSchema, apparelExportSchema, apparelExportResultSchema, type CommerceTask } from '@zimage/domain';
+import { commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
 import { createCommerceService } from '@/server/commerce/commerce-service';
-import { renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream } from '@/server/commerce/commerce-export';
+import { commerceCropTarget, renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream } from '@/server/commerce/commerce-export';
 import { createApparelService } from '@/server/apparel/apparel-service';
 import { ApiRouteError } from '@/server/api-error';
 import { mapInOrder } from '@/features/commerce/map-in-order';
 import { canExportCommerceSafePng } from '@/features/commerce/commerce-safe-export';
-import { downloadExportSource } from '@/server/commerce/export-source';
+import { downloadExportSource, readDeliverySource } from '@/server/commerce/export-source';
+import { RASTER_LIMITS } from '@/server/images/raster-engine';
+import { inspectRaster } from '@/server/images/raster-header';
 import { readCommerceSafeSource } from '@/server/commerce/commerce-safe-export';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
-const requestSchema = commerceExportSchema.extend({
-  mode: z.enum(['single', 'zip', 'long']),
-  format: z.enum(['jpg', 'png']),
-  focus: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
-  safeExport: z.literal('ec03-white-8').optional(),
-}).superRefine((input, context) => {
+const requestSchema = commerceDownloadSchema.superRefine((input, context) => {
+  if (input.mode === 'preview' && (input.format !== 'png' || input.selections.length !== 1 || input.focus || input.safeExport)) {
+    context.addIssue({ code: 'custom', message: '套图预览仅支持单张原始 PNG。' });
+  }
   if (input.safeExport && (input.mode !== 'single' || input.format !== 'png' || input.selections.length !== 1)) {
     context.addIssue({ code: 'custom', message: '安全导出仅支持单张 PNG。' });
   }
@@ -48,14 +47,23 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const input = requestSchema.parse(raw);
     const service = createCommerceService(admin);
     const task = await service.dispatch(userId, 'get', id, {}, correlationId) as CommerceTask;
+    const listing = isListingSet(task);
+    if (input.mode === 'preview') {
+      const selected = input.selections[0]!;
+      if (!listing || task.id !== id || task.archived || task.revision !== input.revision ||
+        selectedSetImage(task, selected.slotId)?.generationId !== selected.generationId) {
+        throw new ApiRouteError({ code: 'conflict', status: 409, retryable: false, message: '套图选图已变化，请刷新后重试。' });
+      }
+    }
     if (input.safeExport) {
       const selected = input.selections[0]!;
       if (!canExportCommerceSafePng(task, selected.slotId)) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '安全导出仅支持详情模块模板的当前有效选图，不支持 A+ 裁切尺寸。' });
       if (task.revision !== input.revision || task.selections.find(entry => entry.slotId === selected.slotId)?.generationId !== selected.generationId) throw new ApiRouteError({ code: 'conflict', status: 409, retryable: false, message: '方案或当前选图已变化，请刷新后重新选择安全导出。' });
     }
-    const manifest = await service.dispatch(userId, 'export', id, input, correlationId) as { items: Array<{ slotId: string; generationId: string }> };
+    const manifest = input.mode === 'preview' ? { items: input.selections }
+      : await service.dispatch(userId, 'export', id, input, correlationId) as { items: Array<{ slotId: string; generationId: string }> };
     const origin = input.safeExport ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!) : undefined;
-    const metadata = await admin.from('generations').select('id,storage_bucket,storage_path,asset_status,asset_expires_at')
+    const metadata = await admin.from('generations').select('id,status,storage_bucket,storage_path,asset_status,asset_expires_at')
       .in('id',manifest.items.map(item => item.generationId));
     if (metadata.error) throw new Error('commerce_generation_unavailable');
     const byId = new Map(metadata.data?.map(row => [row.id,row]));
@@ -64,7 +72,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const slot = task.slots.find(entry => entry.id === selection.slotId);
       if (!item || !slot || (input.safeExport && item.generationId !== selection.generationId)) throw new Error('commerce_generation_unavailable');
       const generation = byId.get(item.generationId);
-      if (generation?.storage_bucket !== 'generated' || !generation.storage_path || generation.asset_status !== 'active' || (generation.asset_expires_at && Date.parse(generation.asset_expires_at) <= Date.now())) throw new Error('commerce_generation_unavailable');
+      if (generation?.storage_bucket !== 'generated' || !generation.storage_path || generation.asset_status !== 'active' ||
+        (listing && generation.status !== 'succeeded') || (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now()))) {
+        throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
+      }
       let source: Uint8Array;
       if (input.safeExport && origin) {
         const signed = await admin.storage.from('generated').createSignedUrl(generation.storage_path, 60);
@@ -74,17 +85,27 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
         source = await readCommerceSafeSource(response);
+      } else if (listing && (input.mode === 'preview' || input.mode === 'zip')) {
+        source = await readDeliverySource(admin, generation.storage_path, userId, task.id, item.generationId);
       } else {
         source = await downloadExportSource(admin,generation.storage_path);
       }
       if (source.length > 20 * 1024 * 1024) throw new Error('export_source_too_large');
       return { source, slot };
     }
+    if (input.mode === 'preview') {
+      const { source } = await loadSelection(input.selections[0]!);
+      inspectRaster(source, { ...RASTER_LIMITS, expectedFormat: 'png' });
+      return new Response(Buffer.from(source), { headers: {
+        'content-type': 'image/png', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+      } });
+    }
     // Overlap private Storage reads with rendering, keeping at most two sources
     // in flight. Finish every selection before returning a successful response.
     const images = await mapInOrder(input.selections, 2, async (selection, index) => {
       const { source, slot } = await loadSelection(selection);
-      const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight } : undefined;
+      const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
+        : !input.safeExport && slot.model.startsWith('gpt-image-') ? commerceCropTarget(source, slot.aspectRatio) : undefined;
       const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport);
       return { ...rendered, name: `${String(index + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec };
     });

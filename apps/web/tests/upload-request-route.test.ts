@@ -25,11 +25,50 @@ beforeEach(() => {
   mocks.intent.mockResolvedValue(undefined);
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function upload(bytes = new Uint8Array([1]), origin = 'http://app.test') {
-  const prefix = new TextEncoder().encode(`--test\r\nContent-Disposition: form-data; name="sessionId"\r\n\r\n${sessionId}\r\n--test\r\nContent-Disposition: form-data; name="file"; filename="reference.png"\r\nContent-Type: image/png\r\n\r\n`);
+function upload(bytes = new Uint8Array([1]), origin = 'http://app.test', group?: string, session = sessionId) {
+  const recovery = group === undefined ? '' : `--test\r\nContent-Disposition: form-data; name="uploadGroupId"\r\n\r\n${group}\r\n`;
+  const prefix = new TextEncoder().encode(`${recovery}--test\r\nContent-Disposition: form-data; name="sessionId"\r\n\r\n${session}\r\n--test\r\nContent-Disposition: form-data; name="file"; filename="reference.png"\r\nContent-Type: image/png\r\n\r\n`);
   const suffix = new TextEncoder().encode('\r\n--test--\r\n');
   return new Request('http://app.test/api/uploads', { method: 'POST', duplex: 'half', headers: { origin, 'content-type': 'multipart/form-data; boundary=test' }, body: new ReadableStream({ start(c) { c.enqueue(prefix); c.enqueue(bytes); c.enqueue(suffix); c.close(); } }) } as RequestInit);
 }
+
+it('replays only an identical committed upload in this owner, session and draft, even at the reference limit', async () => {
+  const group = crypto.randomUUID();
+  const request = (bytes = 1, draft: string = group, sid = sessionId) => POST(upload(new Uint8Array([bytes]), undefined, draft, sid));
+  const client = await mocks.user();
+  const chain = client.from('reference_uploads');
+  expect((await request()).status).toBe(201);
+  expect(mocks.intent).toHaveBeenCalledTimes(2);
+  const ready = { id: mocks.intent.mock.calls[0]![2], status: 'active', write_state: 'ready', upload_expires_at: new Date(Date.now() + 60_000).toISOString() };
+  chain.or.mockResolvedValue({ data: [ready], count: 64, error: null });
+  const replay = await request();
+  expect(replay.status).toBe(201);
+  expect(await replay.json()).toMatchObject({ id: ready.id, name: 'reference.png', size: 1, expiresAt: ready.upload_expires_at });
+  expect((await request(2)).status).toBe(400);
+  expect((await request(1, crypto.randomUUID())).status).toBe(400);
+  expect((await request(1, group, crypto.randomUUID())).status).toBe(400);
+  client.rpc = async () => ({ data: '00000000-0000-4000-8000-000000000003', error: null });
+  expect((await request()).status).toBe(400);
+  expect(mocks.admin).toHaveBeenCalledTimes(1);
+  expect(mocks.intent).toHaveBeenCalledTimes(2);
+});
+
+it('never reuses pending or expired objects or starts another write under a conflicting key', async () => {
+  const group = crypto.randomUUID();
+  const request = () => POST(upload(undefined, undefined, group));
+  const chain = (await mocks.user()).from('reference_uploads');
+  expect((await request()).status).toBe(201);
+  const ready = { id: mocks.intent.mock.calls[0]![2], status: 'active', write_state: 'ready', upload_expires_at: new Date(Date.now() + 60_000).toISOString() };
+  for (const change of [{ write_state: 'pending' }, { status: 'expired' }, { upload_expires_at: '2020-01-01T00:00:00.000Z' }]) {
+    chain.or.mockResolvedValue({ data: [{ ...ready, ...change }], count: 1, error: null });
+    expect((await request()).status).toBe(503);
+  }
+  chain.maybeSingle = async () => ({ data: null, error: null });
+  expect((await request()).status).toBe(404);
+  expect((await POST(upload(undefined, undefined, 'bad-group'))).status).toBe(400);
+  expect(mocks.admin).toHaveBeenCalledTimes(1);
+  expect(mocks.intent).toHaveBeenCalledTimes(2);
+});
 
 it('enforces Origin and maintenance before SDK, parsing, bytes or Storage', async () => {
   expect((await POST(upload(undefined, 'http://untrusted.test'))).status).toBe(403);

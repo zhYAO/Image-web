@@ -1325,10 +1325,16 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
                 return true;
               }}
               onReferenceAdd={addReferences} onReferenceRemove={removeReference} referencesPreparing={preparingReferences > 0 || Boolean(activeSessionId && restoringAttachments[activeSessionId])}
-              onReferencesAdopt={(next, sessionId) => {
+              onReferencesAdopt={(next, sessionId, sourceIds) => {
                 if (!isOwnerCurrent()) return false;
                 const current = useWorkspaceStore.getState();
                 if (current.activeComposerSessionId !== sessionId) return false;
+                if (sourceIds) {
+                  if (current.references.some(ref => !ref.id || !sourceIds.includes(ref.id)) ||
+                      next.length > MAX_PRODUCT_REFERENCES || next.some(ref => !ref.id || !sourceIds.includes(ref.id))) return false;
+                  setReferences(next);
+                  return true;
+                }
                 const merged = [...current.references, ...next.filter((reference) => !current.references.some((item) => reference.id ? item.id === reference.id : item === reference))];
                 if (merged.length > maxActiveReferences) return false;
                 setReferences(merged);

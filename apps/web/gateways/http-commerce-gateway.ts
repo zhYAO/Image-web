@@ -3,6 +3,7 @@ import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
 import {
   commerceTaskSchema,
+  commerceDownloadSchema,
   commercePromoteResultSchema,
   commerceExportResultSchema,
   referenceUploadResponseSchema,
@@ -29,7 +30,7 @@ export class HttpCommerceGateway implements CommerceGateway {
   private readonly referenceRequests = new Map<string, Promise<{ url?: string; expired: boolean }>>();
   private assetEpoch = 0;
   readonly apparel: HttpApparelGateway;
-  constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = fetch, readonly assertOwnerCurrent: () => void = () => undefined) {
+  constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init), readonly assertOwnerCurrent: () => void = () => undefined) {
     this.apparel = new HttpApparelGateway(json, (sessionId, reference) => this.upload(sessionId, reference), fetcher, assertOwnerCurrent);
   }
   async downloadFile(taskId: string, input: unknown) {
@@ -45,6 +46,14 @@ export class HttpCommerceGateway implements CommerceGateway {
     }
     const blob = await response.blob();
     this.assertOwnerCurrent();
+    return blob;
+  }
+  async previewForDelivery(taskId: string, revision: number, slotId: string, generationId: string) {
+    const request = commerceDownloadSchema.parse({
+      mode: 'preview', format: 'png', requestId: crypto.randomUUID(), revision, selections: [{ slotId, generationId }],
+    });
+    const blob = await this.downloadFile(taskId, request);
+    if (blob.type !== 'image/png' || !blob.size) throw new Error('暂时无法载入套图预览。');
     return blob;
   }
   async list(sessionId: string) {
@@ -161,6 +170,7 @@ export class HttpCommerceGateway implements CommerceGateway {
   async upload(
     sessionId: string,
     reference: Parameters<CommerceGateway["upload"]>[1],
+    uploadGroupId?: string,
   ) {
     if (reference.id) return reference.id;
     if (!reference.file)
@@ -171,6 +181,7 @@ export class HttpCommerceGateway implements CommerceGateway {
       });
     const form = new FormData();
     form.set("sessionId", sessionId);
+    if (uploadGroupId) form.set("uploadGroupId", uploadGroupId);
     form.set("file", await normalizeReferenceUploadFile(reference.file));
     return (
       await this.json("/api/uploads", referenceUploadResponseSchema, {
