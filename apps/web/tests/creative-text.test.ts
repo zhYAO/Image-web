@@ -118,3 +118,30 @@ it('distinguishes product and style references for image-only copy and rejects i
   expect(result.text).toContain('衬衫');
   expect(() => validateOptimizedText(input,'轻薄衬衫，100%纯棉')).toThrow();
 });
+
+it('uses platform-specific editorial copy without injecting photography notes into a short title', async () => {
+  let calls = 0;
+  const response = await optimizeCreativeText({
+    field: 'title', text: '白色短袖', productContext: { platform: 'xiaohongshu', scene: 'xhs-poster' },
+  }, async function* (prompt) {
+    calls++;
+    expect(prompt).toContain('小红书标题用一个可见细节或具体场景切入');
+    expect(prompt).not.toContain('只写各模块共享的摄影与排版原则');
+    yield JSON.stringify({ text: '白色短袖的日常' });
+  });
+  expect(calls).toBe(1);
+  expect(response.text).toBe('白色短袖的日常');
+});
+
+it('keeps the shared art direction separate from literal A+ module copy', async () => {
+  const result = await optimizeCreativeText({
+    field: 'strategy', text: '棕色徒步鞋，模块：产品展示', expectedModules: ['产品展示'],
+  }, async function* (prompt) {
+    expect(prompt).toContain('不锁死每张主体的位置');
+    expect(prompt).toContain('不写镜头和版式指令');
+    yield JSON.stringify({ text: JSON.stringify({
+      strategy:'侧光突出实物纹理', modules: [{name:'产品展示',copy:'棕色徒步鞋'}],
+    }) });
+  });
+  expect(JSON.parse(result.text).modules[0].copy).toBe('棕色徒步鞋');
+});

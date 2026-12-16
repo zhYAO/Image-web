@@ -218,7 +218,7 @@ export class MockCommerceGateway implements CommerceGateway {
       )
         throw conflict("会话不存在。");
       input.plan.slots.forEach((slot) =>
-        compileCommerceSlot(input.plan.brief, slot, input.plan.templateId),
+        compileCommerceSlot(input.plan.brief, slot, input.plan.templateId, input.plan.slots),
       );
       const time = new Date().toISOString();
       const task = commerceTaskSchema.parse({
@@ -248,7 +248,7 @@ export class MockCommerceGateway implements CommerceGateway {
       if (task!.revision !== input.expectedRevision || task!.archived)
         throw conflict();
       input.plan.slots.forEach((slot) =>
-        compileCommerceSlot(input.plan.brief, slot, input.plan.templateId),
+        compileCommerceSlot(input.plan.brief, slot, input.plan.templateId, input.plan.slots),
       );
       await this.refresh(state, task!);
       const slots = this.slots(state, task!);
@@ -336,7 +336,7 @@ export class MockCommerceGateway implements CommerceGateway {
               ]).totalMinor}
             : undefined,
           count: 1,
-          prompt: compileCommerceSlot(task!.brief, slot, task!.templateId),
+          prompt: compileCommerceSlot(task!.brief, slot, task!.templateId, task!.slots),
           sessionId: task!.sessionId,
           requestId: crypto.randomUUID(),
         })),

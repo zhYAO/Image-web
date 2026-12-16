@@ -3,6 +3,7 @@ import { CreativeTextField } from "./CreativeTextField";
 import { CommerceSelect } from "./CommerceSelect";
 import {
   COMMERCE_TEMPLATES,
+  commerceTextMode,
   SELLING_LAYOUTS,
   APLUS_SPECS,
   type CommercePlan,
@@ -116,6 +117,8 @@ export function CommercePlanFields({
             <label>文字方式<CommerceSelect aria-label={`第 ${number} 张文字方式`} disabled={disabled} value={slot.textMode ?? (slot.exactText ? 'exact' : 'none')} onChange={value => update(slot.id, { textMode: value as CommerceSlot['textMode'] })}>
               <option value="auto">从商品描述提炼</option><option value="exact">指定准确文案</option><option value="none">不加文字</option>
             </CommerceSelect></label>
+            {slot.textMode === 'auto' && commerceTextMode(plan.brief, slot) === 'none' &&
+              <small>已按无字要求关闭本张自动文案。</small>}
             <CreativeTextField productContext={{
                 name: plan.brief.name, facts: plan.brief.facts, description: plan.brief.description,
                 sellingPoints: plan.brief.sellingPoints, platform: plan.brief.platform,

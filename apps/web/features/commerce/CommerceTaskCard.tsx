@@ -8,6 +8,7 @@ import { notifyCreditsChanged } from "@/gateways/credit-events";
 import {
   COMMERCE_PLATFORMS,
   COMMERCE_SCENES,
+  commerceTextMode,
   WorkspaceError,
   validateCommercePlan,
   type CommerceGateway,
@@ -548,6 +549,7 @@ export function CommerceTaskCard({
         active={active} onVisible={markDetailVisible}><CommerceDetailPreview task={displayTask} /></VisibleCommerceSlot>}
       <div className={styles.resultGrid}>
         {task.slots.map((slot, index) => {
+          const textMode = commerceTextMode(task.brief, slot);
           const candidates = task.runs
             .flatMap((run) => run.items)
             .filter(
@@ -636,9 +638,9 @@ export function CommerceTaskCard({
                 )}
               <p>
                 {slot.instruction || (task.brief.contentMode === "content" ? "按原文内容与模板排版" : "按商品事实与模板规划")}
-                {slot.textMode === 'auto' && <><br />文案：从商品描述自动提炼</>}
-                {slot.textMode === 'none' && <><br />不加文字</>}
-                {slot.exactText && (!slot.textMode || slot.textMode === 'exact') && (
+                {textMode === 'auto' && <><br />文案：从商品描述自动提炼</>}
+                {textMode === 'none' && <><br />不加文字</>}
+                {slot.exactText && textMode === 'exact' && (
                   <>
                     <br />
                     文案：{slot.exactText}

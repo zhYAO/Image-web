@@ -62,7 +62,7 @@ export const COMMERCE_PLATFORMS = [
 const source = {
   kind: "original" as const,
   inspiration: "https://github.com/freestylefly/awesome-gpt-image-2",
-  commit: "b477278bb2a36d4c59655eb0daa4ce48e8dbc4c4",
+  commit: "cbe4381e9722d57879b7bb41ec223e30de334b1a",
 };
 export const COMMERCE_TEMPLATES = (
   [
@@ -90,19 +90,19 @@ export const COMMERCE_TEMPLATES = (
     ],
     ["detail-hero", "详情首屏", "商品主视觉与简短标题结合，突出已确认核心信息"],
     ["detail-module", "详情模块", "模块化信息层级，主体和文案各有空间"],
-    ["xhs-fresh", "清新种草", "清新自然光与轻盈杂志标题"],
-    ["xhs-collage", "杂志拼贴", "有秩序的生活摄影拼贴"],
-    ["xhs-minimal", "极简大字", "大字与留白构成视觉中心"],
-    ["xhs-sketch", "手绘知识卡", "柔和手绘图解与清晰知识模块"],
-    ["xhs-checklist", "攻略清单", "编号清单与精简线描插图"],
-    ["xhs-retro", "复古海报", "复古印刷肌理与强烈标题"],
+    ["xhs-fresh", "清新种草", "日光下的生活抓拍，醒目的杂志标题直接落在照片留白处。"],
+    ["xhs-collage", "杂志拼贴", "一张现场主照配同主题近景，像翻开一本独立杂志。"],
+    ["xhs-minimal", "极简大字", "大字、小主体、纸白留白，适合一句话讲清的主题。"],
+    ["xhs-sketch", "手绘知识卡", "钢笔线描配局部水彩，用手帐插图讲清细节。"],
+    ["xhs-checklist", "攻略清单", "墨黑与柿橙双色排版，每个段落对应一条清单。"],
+    ["xhs-retro", "复古海报", "砖红与海军蓝套色，搭配粗网点和紧凑的大标题。"],
   ] as const
 ).map(([id, name, guidance]) => ({
   id,
   name,
-  guidance: `${guidance}。${VISUAL_DIRECTIONS[id]!.guidance}`,
+  guidance,
   visual: VISUAL_DIRECTIONS[id]!,
-  version: "2.1.0",
+  version: "2.2.0",
   source,
   validation: "待真实模型评测",
   published: true,

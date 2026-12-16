@@ -6,7 +6,7 @@ import { ReferenceThumbnail } from './ReferenceThumbnail';
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
 import { imageCreditItem } from "@zimage/domain";
 import { CommerceEditor } from "./CommerceEditor";
-import { commerceGenerationPreset, hasCommerceModel } from "./commerce-presets";
+import { commerceGenerationPreset, hasCommerceModel, portraitIfSupported } from "./commerce-presets";
 import { CommerceSelect } from "./CommerceSelect";
 import {
   buildCommerceSlots,
@@ -113,7 +113,7 @@ export function CommerceWizard({
   sourceProduct,
   initialTemplateId,
   promotedStyleIds = [],
-  platform = "taobao",
+  platform = scene === 'social' ? 'xiaohongshu' : 'taobao',
   prompt = "",
   sessionId,
   gateway,
@@ -144,17 +144,21 @@ export function CommerceWizard({
   const packageFlow=scene==='detail'&&(packagesAvailable||Boolean(restored?.packageRecovery));
   useEffect(()=>{if(scene!=='detail')return;let live=true;void defaultPackageClient.available().then(value=>{if(live)setPackagesAvailable(value);});return()=>{live=false;};},[scene]);
   const remoteSession = useRef(restored?.sessionId);
+  const socialCover = scene === 'social' && platform === 'xiaohongshu';
   const [generationSettings, setGenerationSettings] = useState(() => {
     const previous = restored?.plan?.slots[0] ?? seedPlan?.slots[0];
     const prior = restored?.settings ?? (previous ? { provider: previous.provider, model: previous.model, aspectRatio: previous.aspectRatio, resolution: previous.resolution } : undefined);
-    return prior ?? (simplified || !hasCommerceModel(capabilities,settings) ? commerceGenerationPreset(capabilities) : settings);
+    if (prior) return prior;
+    const base = simplified || !hasCommerceModel(capabilities,settings) ? commerceGenerationPreset(capabilities) : settings;
+    return socialCover && base.aspectRatio === '1:1' ? portraitIfSupported(capabilities, base) : base;
   });
   const defaultsReady = useRef(Boolean(restored || seedPlan) || capabilities.length > 0);
   useEffect(() => {
     if (defaultsReady.current || !capabilities.length) return;
     defaultsReady.current = true;
-    setGenerationSettings(commerceGenerationPreset(capabilities));
-  }, [capabilities]);
+    const base = commerceGenerationPreset(capabilities);
+    setGenerationSettings(socialCover ? portraitIfSupported(capabilities, base) : base);
+  }, [capabilities, socialCover]);
   const [step, setStep] = useState(1);
   const [brief, setBrief] = useState<CommerceBrief>(
     restored?.brief ?? seedPlan?.brief ?? {
@@ -488,7 +492,7 @@ export function CommerceWizard({
   const makePlan = (preparedBrief: CommerceBrief) => {
     const generatedExactText = (source: CommerceBrief, role: string) => {
       if (
-        ["商品主图", "使用场景", "生活场景", "模特展示", "风格创作"].includes(
+        ["商品主图", "使用场景", "生活场景", "模特展示", "风格创作", "参考风格"].includes(
           role,
         )
       )

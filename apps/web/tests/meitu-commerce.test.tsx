@@ -104,6 +104,17 @@ async function wizard(scene: CommerceScene, references = [ref("product.png")]) {
 }
 
 describe("Meitu commerce workflow contracts", () => {
+  it('starts a fresh social shoot in portrait, then keeps an explicitly chosen square', async () => {
+    const view = await wizard('social');
+    expect(screen.getByLabelText('创作平台')).toHaveValue('xiaohongshu');
+    expect(screen.getByLabelText('电商画面比例')).toHaveValue('3:4');
+    fireEvent.change(screen.getByLabelText('电商画面比例'), { target: { value: '1:1' } });
+    const create = vi.spyOn(view.gateway.commerce, 'create');
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(create.mock.calls[0]![0].plan.slots.map(slot => slot.aspectRatio)).toEqual(['1:1', '1:1', '1:1']);
+  });
+
   it('allows configuring product-main before upload and retains those settings on submission', async () => {
     const view = await wizard('product-main', []);
     expect(screen.getByLabelText('电商画面比例')).toBeVisible();
@@ -296,6 +307,19 @@ describe("Meitu commerce workflow contracts", () => {
     expect(
       screen.getByRole("region", { name: "mobile 模块顺序" }),
     ).toHaveTextContent(`2. ${moduleName}`);
+  });
+  it('never typesets the fallback task name on reference-only clones', async () => {
+    const { gateway } = await wizard('clone');
+    const create = vi.spyOn(gateway.commerce, 'create');
+    fireEvent.change(screen.getByLabelText('商品描述'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    const plan = create.mock.calls[0]![0].plan;
+    expect(plan.brief.name).toBe('参考图复刻');
+    expect(plan.slots[0]!.exactText).toBe('');
+    const prompt = compileCommerceSlot(plan.brief, plan.slots[0]!, plan.templateId);
+    expect(prompt).toContain('不添加营销文字');
+    expect(prompt).not.toContain('参考图复刻');
   });
   it("pairs clone references with individual instructions and preserves link-import state", async () => {
     const { gateway, props } = await wizard("clone", [

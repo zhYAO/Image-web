@@ -80,7 +80,7 @@ describe("trusted commerce service", () => {
     expect(rpc).toHaveBeenCalledTimes(2);
     const args = rpc.mock.calls[1]![1];
     expect(args.p_compiled).toHaveLength(2);
-    expect(args.p_compiled[0].compilerVersion).toBe('commerce-6');
+    expect(args.p_compiled[0].compilerVersion).toBe('commerce-7');
     expect(args.p_compiled[0].config.count).toBe(1);
     expect(args.p_compiled[0].prompt).toContain("陶瓷杯");
   });

@@ -131,7 +131,7 @@ function failure(message: string) {
         },
   );
 }
-const compilerVersion = 'commerce-6';
+const compilerVersion = 'commerce-7';
 
 async function compile(plan: CommercePlan) {
   const template = COMMERCE_TEMPLATES.find(
@@ -161,7 +161,7 @@ async function compile(plan: CommercePlan) {
           message: `所选模型不支持当前比例、分辨率或参考图数量；每张最多 ${capability.maxReferences ?? 10} 张参考图。` });
       let prompt: string;
       try {
-        prompt = compileCommerceSlot(plan.brief, slot, plan.templateId);
+        prompt = compileCommerceSlot(plan.brief, slot, plan.templateId, plan.slots);
       } catch (error) {
         throw new ApiRouteError({
           code: "bad_request",

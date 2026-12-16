@@ -11,3 +11,9 @@ export function commerceGenerationPreset(capabilities: ProviderCapability[]): Co
 export function hasCommerceModel(capabilities: ProviderCapability[], settings: CommerceGenerationSettings) {
   return capabilities.some(item => item.provider === settings.provider && item.models.some(model => model.id === settings.model));
 }
+
+export function portraitIfSupported(capabilities: ProviderCapability[], settings: CommerceGenerationSettings) {
+  const provider = capabilities.find(item => item.provider === settings.provider);
+  const model = provider?.models.find(item => item.id === settings.model);
+  return model?.aspectRatios.includes('3:4') ? { ...settings, aspectRatio: '3:4' as const } : settings;
+}

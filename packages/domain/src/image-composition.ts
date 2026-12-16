@@ -1,4 +1,17 @@
 import type { AspectRatio } from './types';
+import type { CommerceSlot } from './commerce';
+
+// GPT returns 3:2 or 2:3 for non-square requests. The export is a cover crop.
+// Reserve the lost edges as well as the margin on the finished artwork.
+export function commerceCropGuidance(slot: CommerceSlot, margin: number) {
+  const [w, h] = slot.aspectRatio.split(':').map(Number);
+  const ratio = (slot.targetWidth ?? w!) / (slot.targetHeight ?? h!);
+  if (ratio === 1) return '';
+  const native = ratio > 1 ? 3 / 2 : 2 / 3;
+  const visible = Math.min(native / ratio, ratio / native);
+  const inset = Math.ceil(50 - (50 - margin) * visible);
+  return `为居中裁切预留出血：原始画布${ratio > native ? '上下' : '左右'}各${inset}%只延伸背景，不放关键内容。`;
+}
 
 /** Prompt guidance only: it cannot verify anatomy or repair missing source pixels. */
 export function kneeFramingGuidance(instruction: string, aspectRatio: AspectRatio): string {
