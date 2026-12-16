@@ -139,17 +139,11 @@ function isRejectionCode(value: unknown): value is RejectionCode {
   return value === 'moderation' || value === 'provider_error' || value === 'provider_unavailable';
 }
 
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 32_768) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768));
-  }
-  return btoa(binary);
-}
-
 function base64ToBytes(value: string) {
   const binary = atob(value);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 async function rpc<T>(admin: AdminClient, name: string, input?: Record<string, unknown>) {
@@ -190,17 +184,46 @@ function preparationDiagnostic(stage: PreparationStage, error: unknown) {
   };
 }
 
-async function downloadReferences(admin: AdminClient, references: QueueReference[], signal: AbortSignal) {
+// The reader belongs to one invocation, never to a module or an account-wide
+// cache. A claimed immutable upload can be reused by the sibling lane. Each
+// consumer still checks its own deadline and lease before provider submission.
+export function createReferenceReader(download: (ref: QueueReference) => Promise<Blob>, cacheBytes = 10 * 1024 * 1024) {
+  const entries = new Map<string, Promise<Blob>>();
+  let retained = 0;
+  return (owner: string, session: string, ref: QueueReference) => {
+    const key = JSON.stringify([owner, session, ref.bucket, ref.id, ref.path, ref.mimeType]);
+    const existing = entries.get(key);
+    if (existing) return existing;
+    const pending = download(ref).then(blob => {
+      if (!blob.size || blob.size > 10 * 1024 * 1024) throw new Error('reference_download_invalid');
+      if (retained + blob.size <= cacheBytes) retained += blob.size;
+      else entries.delete(key);
+      return blob;
+    }).catch(error => {
+      entries.delete(key);
+      throw error;
+    });
+    entries.set(key, pending);
+    return pending;
+  };
+}
+
+export function invocationReferenceReader(admin: AdminClient) {
+  return createReferenceReader(async reference => {
+    const { data, error } = await admin.storage.from(reference.bucket).download(reference.path);
+    if (error || !data) throw new ReferenceDownloadFailure(error ?? undefined);
+    return data;
+  });
+}
+
+async function downloadReferences(read: ReturnType<typeof createReferenceReader>, claim: ClaimedGeneration, signal: AbortSignal) {
+  const { references } = claim;
   const downloaded: ProviderReference[] = [];
   async function download(reference: QueueReference): Promise<ProviderReference> {
     signal.throwIfAborted();
-    const { data, error } = await admin.storage.from(reference.bucket).download(reference.path);
+    const file = await read(claim.userId, claim.sessionId, reference);
     signal.throwIfAborted();
-    if (error || !data) throw new ReferenceDownloadFailure(error ?? undefined);
-    const bytes = new Uint8Array(await data.arrayBuffer());
-    signal.throwIfAborted();
-    if (bytes.length === 0 || bytes.length > 10 * 1024 * 1024) throw new Error('reference_download_invalid');
-    return { bytesBase64: bytesToBase64(bytes), mimeType: reference.mimeType };
+    return { file, mimeType: reference.mimeType };
   }
   for (let index = 0; index < references.length; index += 2) {
     downloaded.push(...await Promise.all(references.slice(index,index+2).map(download)));
@@ -296,12 +319,14 @@ export async function generationQueueRpc<T>(admin: AdminClient, name: 'claim_ima
 export interface GenerationDependencies {
   callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal): Promise<ProviderImageResult>;
 }
+export type GenerationTimings = { prepareMs?: number; providerMs?: number; totalMs?: number };
 
 // Every invocation, including recovery, uses the same fenced state machine. A
 // checkpoint contains bytes as well as the upload intent, so a process crash on
 // either side of Storage never requires buying a second provider result.
 export async function processClaim(
   admin: AdminClient, claim: ClaimedGeneration, dependencies: GenerationDependencies = { callProvider },
+  read = invocationReferenceReader(admin), timings?: GenerationTimings,
 ) {
   const controller = new AbortController();
   const startedAt = performance.now();
@@ -357,6 +382,7 @@ export async function processClaim(
       return { action: 'failed', code: claim.rejectionCode };
     }
     let checkpoint = claim.checkpoint;
+    let decoded: Uint8Array | undefined;
     if (claim.action !== 'recover') {
       let references: ProviderReference[];
       let preparationStage: PreparationStage = 'provider_availability';
@@ -370,7 +396,7 @@ export async function processClaim(
           preparationStage = 'reference_validation';
           if ((claim.params.referenceIds?.length ?? 0) !== claim.references.length) throw new Error('reference_count_mismatch');
           preparationStage = 'reference_download';
-          return downloadReferences(admin, claim.references, signal);
+          return downloadReferences(read, claim, signal);
         }, PREPARATION_MS, controller.signal));
       } catch (error) {
         if (error instanceof LeaseLost) throw error;
@@ -381,6 +407,8 @@ export async function processClaim(
           preparation: preparationDiagnostic(preparationStage, error) };
       }
       await bounded(() => step('submitted'));
+      const providerStart = performance.now();
+      if (timings) timings.prepareMs = Math.round(providerStart - startedAt);
       let result: ProviderImageResult;
       try { result = await bounded(() => withinStage(signal => dependencies.callProvider(claim, references, signal), PROVIDER_MS, controller.signal)); }
       catch (error) {
@@ -399,8 +427,9 @@ export async function processClaim(
         }));
         return { action: 'reconcile', code: 'provider_reconciliation_required' };
       }
-      const bytes = base64ToBytes(result.bytesBase64);
-      if (bytes.length === 0 || bytes.length > 30 * 1024 * 1024) {
+      if (timings) timings.providerMs = Math.round(performance.now() - providerStart);
+      decoded = base64ToBytes(result.bytesBase64);
+      if (decoded.length === 0 || decoded.length > 30 * 1024 * 1024) {
         await bounded(() => step('unknown', { messageId: claim.messageId }));
         return { action: 'reconcile', code: 'provider_image_size_invalid' };
       }
@@ -418,13 +447,15 @@ export async function processClaim(
       // after this check, the durable path/tombstone sweep still compensates it.
       await step('renew');
       if (performance.now() - startedAt > EXECUTION_MS - UPLOAD_RESERVE_MS) throw new CheckpointYield();
-      const { error } = await admin.storage.from('generated').upload(saved.storagePath, base64ToBytes(saved.bytesBase64), {
+      decoded ??= base64ToBytes(saved.bytesBase64);
+      const { error } = await admin.storage.from('generated').upload(saved.storagePath, decoded, {
         cacheControl: '31536000', contentType: saved.mimeType, upsert: true,
       });
       if (error) throw new Error('result_storage_failed');
     });
     await retry(() => step('uploaded'));
     await retry(() => step('complete', { messageId: claim.messageId }));
+    if (timings) timings.totalMs = Math.round(performance.now() - startedAt);
     return { action: 'completed' };
   } catch (error) {
     if (error instanceof CheckpointYield) return { action: 'deferred', code: 'generation_checkpoint_saved' };

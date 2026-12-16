@@ -57,7 +57,7 @@ it.each([
 });
 
 it('sends up to 10 private reference bytes as multipart edits without a public image URL', async () => {
-  const refs = Array.from({ length: 10 }, () => ({ bytesBase64: pngBase64, mimeType: 'image/png' as const }));
+  const refs = Array.from({ length: 10 }, () => ({ file: new Blob([atob(pngBase64)], { type: 'image/png' }), mimeType: 'image/png' as const }));
   const fetcher = vi.fn(async () => response());
   const r = await generateOpenAiImage({ ...input, references: refs }, 'test-only', fetcher);
   expect(fetcher.mock.calls[0]?.[0]).toBe('https://api.openai.com/v1/images/edits');
@@ -77,7 +77,7 @@ it('does not retry an ambiguous response or follow a returned image URL', async 
 
 it('rejects unconfigured keys, models, >10 references, and unsupported geometry before transport', async () => {
   const fetcher = vi.fn();
-  const elevenRefs = Array.from({ length: 11 }, () => ({ bytesBase64: pngBase64, mimeType: 'image/png' as const }));
+  const elevenRefs = Array.from({ length: 11 }, () => ({ file: new Blob([atob(pngBase64)], { type: 'image/png' }), mimeType: 'image/png' as const }));
   for (const [change, key] of [
     [{}, ''],
     [{ model: 'gpt-image-unknown' }, 'test'],

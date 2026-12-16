@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { generateOpenAiImage } from '../_shared/image-providers';
 
-const ref = { mimeType: 'image/png' as const, bytesBase64: 'iVBORw0KGgo=' };
+const ref = { mimeType: 'image/png' as const, file: new Blob([atob('iVBORw0KGgo=')], { type: 'image/png' }) };
 const input = {
   model: 'gpt-image-2.6-flare',
   aspectRatio: '16:9' as const,

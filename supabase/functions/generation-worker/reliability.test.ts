@@ -184,8 +184,10 @@ describe('generation worker reliability', () => {
       download: async () => { downloads++; await new Promise(r => setTimeout(r, 30_000)); return { data: new Blob(['image']), error: null }; },
       upload: async () => ({ error: null }),
     });
-    const reference = { id, bucket: 'uploads', path: 'synthetic', mimeType: 'image/png' } as const;
-    const running = processClaim(f.admin, { ...claim, params: { ...claim.params, referenceIds: [id, id, id] }, references: [reference, reference, reference] }, { callProvider: f.provider });
+    const references = [1, 2, 3].map(i => ({
+      id: id.slice(0, -1) + i, bucket: 'uploads', path: `synthetic-${i}`, mimeType: 'image/png' as const,
+    }));
+    const running = processClaim(f.admin, { ...claim, params: { ...claim.params, referenceIds: references.map(r => r.id) }, references }, { callProvider: f.provider });
     await vi.advanceTimersByTimeAsync(21_000);
     expect(await Promise.race([running, Promise.resolve({ action: 'still_running' })])).toMatchObject({ action: 'retry' });
     await vi.advanceTimersByTimeAsync(40_000);

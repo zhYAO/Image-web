@@ -2,7 +2,7 @@ export type ImageAspectRatio = '1:1' | '3:4' | '4:3' | '9:16' | '16:9';
 export type ImageResolution = '1K' | '2K';
 
 export interface ProviderReference {
-  bytesBase64: string;
+  file: Blob;
   mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
 }
 
@@ -198,6 +198,17 @@ export function isImageModel(model: unknown): model is 'gpt-image-2.6-sunburst' 
   return model === 'gpt-image-2.6-sunburst' || model === 'gpt-image-2.6-flare';
 }
 
+// Only short, single-reference product photos have a predictable layout.
+// Keep the default planning budget for typography, A+, multiple references
+// and freeform edits. Complexity is independent of output resolution/quality.
+function photoComplexity(input: ProviderImageInput) {
+  if (input.model !== 'gpt-image-2.6-flare' || input.references.length !== 1 ||
+      input.targetWidth || input.targetHeight || input.prompt.length > 700) return;
+  const role = /^制作一张独立电商摄影成片，(?:1:1|3:4|4:3|9:16|16:9)，1K，([^。\n]+)。/.exec(input.prompt)?.[1];
+  if (role === '白底主图' || role === '配色与外观' || role === '材质特写') return 'low';
+  if (role === '使用场景图' || role === '使用效果图') return 'medium';
+}
+
 export async function generateOpenAiImage(
   input: ProviderImageInput,
   apiKey: string,
@@ -214,6 +225,7 @@ export async function generateOpenAiImage(
     throw new ImageProviderError('provider_error', 'openai_configuration_or_geometry_invalid', false, 'rejected');
   }
   const geometry = resolveOpenAiImageSize(input);
+  const complexity = photoComplexity(input);
   const fields = {
     model: input.model,
     prompt: input.prompt,
@@ -221,6 +233,7 @@ export async function generateOpenAiImage(
     size: geometry.size,
     quality: 'medium',
     output_format: 'png',
+    ...(complexity ? { complexity } : {}),
   };
   let body: BodyInit;
   const headers: Record<string, string> = { authorization: `Bearer ${apiKey}` };
@@ -228,18 +241,13 @@ export async function generateOpenAiImage(
     const form = new FormData();
     for (const [k, v] of Object.entries(fields)) form.set(k, String(v));
     for (const [r, reference] of input.references.entries()) {
-      let bytes: Uint8Array;
-      try {
-        bytes = Uint8Array.from(atob(reference.bytesBase64), (c) => c.charCodeAt(0));
-      } catch {
-        throw new ImageProviderError('provider_error', 'invalid_private_reference', false, 'rejected');
-      }
-      if (!bytes.length || bytes.length > 10 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(reference.mimeType)) {
+      const { file, mimeType } = reference;
+      if (!(file instanceof Blob) || !file.size || file.size > 10 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
         throw new ImageProviderError('provider_error', 'invalid_private_reference', false, 'rejected');
       }
       form.append(
         'image[]',
-        new Blob([bytes as BlobPart], { type: reference.mimeType }),
+        file.type === mimeType ? file : file.slice(0, file.size, mimeType),
         `reference-${r}.${reference.mimeType === 'image/jpeg' ? 'jpg' : reference.mimeType.split('/')[1]}`,
       );
     }

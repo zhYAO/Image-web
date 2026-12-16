@@ -11,7 +11,7 @@ const input: ProviderImageInput = {
   aspectRatio: '3:4',
   model: 'gpt-image-2.6-flare',
   prompt: 'A clean product photograph',
-  references: [{ bytesBase64: 'iVBORw0KGgoAAA==', mimeType: 'image/png' }],
+  references: [{ file: new Blob([atob('iVBORw0KGgoAAA==')], { type: 'image/png' }), mimeType: 'image/png' }],
   resolution: '1K',
 };
 
