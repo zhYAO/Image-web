@@ -45,7 +45,7 @@ it('does not click an old apparel ZIP after download resolves under a new mount'
 
 it('keeps multiple apparel photos and sparse size rows together when handed to the Vite composer', () => {
   const prepare = vi.fn<(prompt: string, photos: unknown[]) => boolean>(() => true);
-  const files = ['front.jpg', 'detail.jpg'].map(name => new File(['jpeg'], name, { type: 'image/jpeg' }));
+  const files = Array.from({ length: 9 }, (_, index) => new File(['jpeg'], 'photo-' + index + '.jpg', { type: 'image/jpeg' }));
   const references = files.map(file => ({ file, name: file.name, size: file.size, mimeType: file.type,
     previewUrl: 'blob:' + file.name, status: 'ready' as const }));
   const view = render(<ApparelWorkspace {...props} onPrepareModelPrompt={prepare} />);
@@ -54,7 +54,7 @@ it('keeps multiple apparel photos and sparse size rows together when handed to t
   fireEvent.change(picker, { target: { files } });
   expect(props.onReferenceAdd).toHaveBeenCalledWith(files);
   view.rerender(<NavigationProvider><ApparelWorkspace {...props} references={references} onPrepareModelPrompt={prepare} /></NavigationProvider>);
-  expect(screen.getAllByRole('button', { name: /^移除 .*jpg$/ })).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: /^移除 .*jpg$/ })).toHaveLength(9);
   expect(screen.getAllByLabelText('主图')).toHaveLength(1);
   const input = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
@@ -67,6 +67,7 @@ it('keeps multiple apparel photos and sparse size rows together when handed to t
   click('带入生图工作台');
   expect(prepare).toHaveBeenCalledWith(expect.stringContaining('胸围："102 cm"'), references);
   const prompt = String(prepare.mock.calls[0]?.[0]);
+  expect(prompt).toContain('参考图 9：商品主视觉');
   expect(prompt).toContain('尺码："L"');
   expect(prompt).not.toContain('肩宽：');
   expect(prompt).not.toContain('袖长：');

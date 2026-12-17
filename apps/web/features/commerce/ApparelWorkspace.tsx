@@ -9,7 +9,7 @@ import { CommerceSelect } from "@/features/commerce/CommerceSelect";
 
 import { publicAssetUrl } from "@/lib/public-assets";
 import {
-  MAX_DIRECT_REFERENCES,
+  MAX_APPAREL_REFERENCES,
   isReferenceSize,
   APPAREL_LAYOUT_VERSION,
   apparelBriefSchema,
@@ -177,7 +177,7 @@ export function ApparelWorkspace({
     .sort((a, b) => order.indexOf(roleOf(a)) - order.indexOf(roleOf(b)));
   const single = selected.length === 1 ? selected[0] : undefined;
   const saved = materials.filter(ref => !ref.file && roleOf(ref) !== "unused");
-  const full = selected.length >= MAX_DIRECT_REFERENCES;
+  const full = selected.length >= MAX_APPAREL_REFERENCES;
   const photosBusy = busy || referencesPreparing;
   const add = (files: FileList | null, role: string) => {
     if (photosBusy || !files?.length) return;
@@ -193,8 +193,8 @@ export function ApparelWorkspace({
       );
       return;
     }
-    if (selected.length + list.length > MAX_DIRECT_REFERENCES) {
-      setError(`生图最多支持 ${MAX_DIRECT_REFERENCES} 张参考图。`);
+    if (selected.length + list.length > MAX_APPAREL_REFERENCES) {
+      setError(`服装生图最多支持 ${MAX_APPAREL_REFERENCES} 张参考图，还可添加 ${MAX_APPAREL_REFERENCES - selected.length} 张。`);
       return;
     }
     if (role === "logo" && (list.length > 1 || selected.some(ref => roleOf(ref) === "logo"))) {
@@ -414,7 +414,7 @@ export function ApparelWorkspace({
             placeholder="描述要保留的服装细节、模特姿势和拍摄背景（选填）"
             value={draft.shooting} onChange={event => update({ shooting: event.target.value })} />
         </div>
-        <p className={styles.hint}><ImagePlus size={17}/>可带入最多 {MAX_DIRECT_REFERENCES} 张参考图，含 Logo。照片支持 JPEG。</p>
+        <p className={styles.hint}><ImagePlus size={17}/>主图、展示照片和 Logo 合计最多 {MAX_APPAREL_REFERENCES} 张。照片支持 JPEG。</p>
         <ApparelSizes rows={draft.sizes} onChange={sizes => update({ sizes })} />
         <details className={styles.extra}>
           <summary>更多商品资料 <small>选填</small></summary>

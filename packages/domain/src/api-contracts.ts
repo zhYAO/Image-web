@@ -1,4 +1,4 @@
-import { MAX_DIRECT_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
+import { MAX_APPAREL_REFERENCES, MAX_DIRECT_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
 import { creditConfirmationSchema } from "./credits";
 import { skillTaskSchema, visibleImageSettingsSchema } from './skill-contracts';
 import { z } from "zod";
@@ -241,12 +241,21 @@ export const generationBatchResponseSchema = z.strictObject({
   batch: generationBatchSchema,
 });
 
-export const imageParamsSchema = z.strictObject({
+const directImageParams = z.strictObject({
   aspectRatio: z.enum(['1:1', '3:4', '4:3', '9:16', '16:9']),
   count: z.number().int().min(1).max(4),
   referenceIds: z.array(z.uuid()).max(MAX_DIRECT_REFERENCES).optional(),
   resolution: z.enum(['1K', '2K']),
 });
+
+// Keep ordinary requests unchanged and expose both limits in the OpenAPI projection.
+export const imageParamsSchema = z.union([
+  directImageParams,
+  directImageParams.extend({
+    scene: z.literal('apparel-catalog'),
+    referenceIds: z.array(z.uuid()).max(MAX_APPAREL_REFERENCES).optional(),
+  }),
+]);
 
 export const imageRequestSchema = z.strictObject({
   billing: creditConfirmationSchema.optional(),

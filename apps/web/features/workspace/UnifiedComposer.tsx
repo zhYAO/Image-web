@@ -42,6 +42,7 @@ interface UnifiedComposerProps {
   imageCreationEnabled: boolean;
   quota?: Quota;
   references: UploadReference[];
+  referenceLimit?: number;
   resolution: ImageResolution;
   selectedModel?: ModelCapability;
   selectedProvider?: string;
@@ -73,6 +74,7 @@ export function UnifiedComposer({
   imageCreationEnabled,
   quota,
   references,
+  referenceLimit = MAX_DIRECT_REFERENCES,
   resolution,
   selectedModel,
   selectedProvider,
@@ -127,6 +129,7 @@ export function UnifiedComposer({
           <div
             aria-label={zhCN.composer.reference}
             className={styles.inlineReferences}
+            data-many={references.length >= MAX_DIRECT_REFERENCES && referenceLimit > MAX_DIRECT_REFERENCES}
           >
             {references.map((reference, index) => (
               <div
@@ -157,7 +160,7 @@ export function UnifiedComposer({
                 <span className={styles.srOnly}>{reference.name}</span>
               </div>
             ))}
-            {references.length < MAX_DIRECT_REFERENCES && <>
+            {references.length < referenceLimit && <>
               <input ref={fileInput} accept={REFERENCE_MIME_TYPES.join(',')} aria-label="上传参考图"
                 hidden multiple onChange={onReferenceFiles} type="file" />
               <button type="button" aria-label={zhCN.composer.addReference}
@@ -255,7 +258,7 @@ export function UnifiedComposer({
       </div>
       <span className={styles.srOnly} id="composer-help">
         Enter 发送，Shift + Enter 换行。
-        {imageCreationEnabled && `最多上传 ${MAX_DIRECT_REFERENCES} 张参考图，本次生成 ${count} 张图片。`}
+        {imageCreationEnabled && `最多上传 ${referenceLimit} 张参考图，本次生成 ${count} 张图片。`}
       </span>
     </Glass>
   );

@@ -50,6 +50,26 @@ describe('session composer ownership', () => {
     expect(store().references).toEqual([]);
     expect(store().selectedSkillId).toBeUndefined();
   });
+  it('keeps the apparel limit with its draft across sessions and restores only a local editor link', () => {
+    const store = useWorkspaceStore.getState;
+    store().activateComposer('apparel');
+    store().setDraft('edited prompt');
+    store().setApparelSource({ name: '棉衬衫', href: '/session/old', prompt: 'original prompt' });
+    store().setReferences(Array.from({ length: 10 }, (_, index) => ({ name: index + '.jpg', size: 2, mimeType: 'image/jpeg' })));
+    store().activateComposer('ordinary');
+    expect(store().apparelSource).toBeUndefined();
+    expect(loadComposer('apparel')?.apparelSource).toEqual({
+      name: '棉衬衫', href: '/create/apparel-catalog', prompt: 'edited prompt',
+    });
+    store().activateComposer('apparel');
+    expect(store().apparelSource?.name).toBe('棉衬衫');
+    expect(store().references).toHaveLength(10);
+    store().setDraft('');
+    expect(store().apparelSource).toBeDefined();
+    store().setReferences([]);
+    expect(store().apparelSource).toBeUndefined();
+    expect(loadComposer('apparel')?.apparelSource).toBeUndefined();
+  });
   it('restores a server-selected session after a page reload without restoring file handles', () => {
     const store = useWorkspaceStore.getState;
     store().activateComposer('reload');

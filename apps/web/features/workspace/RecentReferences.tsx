@@ -7,6 +7,7 @@ import { SetImage } from '@/features/commerce/SetImage';
 import s from './studio.module.css';
 
 export type ReferencePicker = {
+  limit?: number;
   remaining: number;
   onFiles: (files: FileList | File[]) => void;
   onClose: () => void;
@@ -20,6 +21,7 @@ export function RecentReferences({ picker, gateway, owner, tasks, feedback }: {
   feedback: ReactNode;
 }) {
   const [loading, setLoading] = useState(false);
+  const limit = picker.limit ?? MAX_DIRECT_REFERENCES;
   const [error, setError] = useState('');
   const scope = useRef<object | undefined>(undefined);
   useLayoutEffect(() => {
@@ -35,7 +37,7 @@ export function RecentReferences({ picker, gateway, owner, tasks, feedback }: {
   const add = (files: FileList | File[]) => {
     if (!files.length) return;
     if (files.length > picker.remaining) {
-      setError(`最多 ${MAX_DIRECT_REFERENCES} 张参考图，还可添加 ${picker.remaining} 张。`);
+      setError(`最多 ${limit} 张参考图，还可添加 ${picker.remaining} 张。`);
       return;
     }
     picker.onFiles(files);
@@ -49,7 +51,7 @@ export function RecentReferences({ picker, gateway, owner, tasks, feedback }: {
       }}>
       <CloudUpload size={25} />
       <strong>拖入或上传本地图片</strong>
-      <span>最多 {MAX_DIRECT_REFERENCES} 张参考图，还可添加 {picker.remaining} 张</span>
+      <span>最多 {limit} 张参考图，还可添加 {picker.remaining} 张</span>
       <input aria-label="选择本地图片" type="file" multiple disabled={loading} accept={REFERENCE_MIME_TYPES.join(',')}
         onChange={event => {
           if (event.currentTarget.files) add(event.currentTarget.files);

@@ -4,11 +4,11 @@ import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { ArrowLeft, Download, Maximize2, PanelsTopLeft, Pencil } from 'lucide-react';
 import type { GenerationBatch } from '@zimage/domain';
+import type { ApparelSource } from '@/store/workspace-store';
 import { ImageGallery, PreviewImage } from '@/features/controls/PreviewImage';
 import { VisibleAsset } from './WorkspaceTimeline';
 import s from './apparel-generation.module.css';
 
-export type ApparelSource = { name: string; href: string; shooting?: string; prompt: string };
 export type ApparelSubmission = { source: ApparelSource; files: File[] };
 
 function Original({ file }: { file: File }) {

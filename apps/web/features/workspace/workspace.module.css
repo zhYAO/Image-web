@@ -2589,6 +2589,30 @@ textarea.composerInput { resize:none; }
 .inlineComposer .toolbarButton { border:1px solid var(--z-border) !important; color:var(--z-text) !important; font-size:14px !important; }
 .inlineComposer :is(.referenceCard, .referenceAddCard) { flex-basis:64px; width:64px; height:64px; transform:none; }
 .inlineComposer .referenceAddCard span { display:none; }
+.inlineReferences[data-many="true"] {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  width: min(44%, 352px);
+  max-width: none;
+  overflow: visible;
+}
+.inlineReferences[data-many="true"] :is(.referenceCard, .referenceAddCard) {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  transform: none;
+}
+.inlineReferences[data-many="true"] .referenceAddCard span { display: none; }
+@media (max-width: 900px) {
+  .composerBody:has(.inlineReferences[data-many="true"]) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .inlineReferences[data-many="true"] { width: min(100%, 282px); }
+  .inlineReferences[data-many="true"] + .composerInput { flex: auto; }
+}
 .inlineComposer .submitButton { border-radius:12px !important; width:auto !important; min-width:132px; height:46px !important; font-size:15px; gap:8px; }
 .workspace[data-studio="true"] .inlineComposer .submitButton:disabled { background:#eeedf3; color:#85818e; opacity:1; }
 @media(max-width:767px) {

@@ -29,6 +29,7 @@ import {
   sessionResponseSchema,
   skillsResponseSchema,
   timelineResponseSchema,
+  validateImageReferenceCount,
   type ChatEvent,
   type ChatRequest,
   type ErrorCode,
@@ -290,6 +291,9 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
   }
 
   async submitImage(request: ImageRequest): Promise<GenerationBatch> {
+    // Reject an oversized selection before creating a session or consuming uploads.
+    const countCheck = validateImageReferenceCount(request);
+    if (!countCheck.ok) throw new WorkspaceError(countCheck.error);
     const state = this.submission(request);
     if (state.pending) return state.pending;
     const run = async () => {
@@ -326,6 +330,7 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
           params: {
             aspectRatio: request.aspectRatio,
             count: request.count,
+            scene: request.scene,
             referenceIds: state.referenceIds.length
               ? state.referenceIds
               : undefined,

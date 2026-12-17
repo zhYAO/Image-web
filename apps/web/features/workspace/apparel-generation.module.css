@@ -37,7 +37,8 @@
   white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85;
 }
 .original { min-height: 110px; flex: 0 1 244px; margin-top: 12px; }
-.indices { justify-content: center; gap: 6px; padding-top: 8px; }
+.indices { flex: none; justify-content: center; gap: 6px; padding-top: 8px; }
+.indices:has(> :nth-child(6)) { display: grid; grid-template-columns: repeat(5, minmax(0, 40px)); }
 .indices button { padding: 0 10px; min-height: 32px; border-radius: 8px; }
 .indices button[aria-pressed=true] { color: #593d9b; background: var(--z-primary-soft); }
 .result { position: relative; background: #eeedf2; border-radius: 18px; overflow: hidden; min-height: 0; }

@@ -196,6 +196,7 @@ export type ChatEvent =
 
 export interface ImageRequest {
   billing?: CreditConfirmation;
+  scene?: 'apparel-catalog';
   requestId?: string;
   sessionId?: string;
   prompt: string;

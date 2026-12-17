@@ -12,6 +12,7 @@ import {
   templatesForScene,
   hasTextOnlyImageIntent,
   isReferenceMime,
+  MAX_APPAREL_REFERENCES,
   MAX_COMMERCE_REFERENCES,
   MAX_DIRECT_REFERENCES,
   MAX_PRODUCT_REFERENCES,
@@ -38,6 +39,7 @@ import { Archive, ArrowDown, ChevronRight, CircleHelp, CloudCheck, History, Menu
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { CommerceWorkspace, type CommerceWorkspaceHandle, type CommerceLaunch } from '@/features/commerce/CommerceWorkspace';
+import { editApparelPhotoNotes } from '@/features/commerce/apparel-model-prompt';
 import { isCommerceDiscussion, resolveCommerceLaunch } from '@/features/commerce/commerce-ui';
 
 import { useCredits, CreditBalance } from '@/features/credits/CreditsProvider';
@@ -47,7 +49,7 @@ import { notifyCreditsChanged } from '@/gateways/credit-events';
 import { normalizeReferenceUploadFile } from '@/gateways/reference-upload-file';
 import { zhCN } from '@/i18n';
 import { NavGlassFilter } from './NavGlassFilter';
-import { releaseWorkspacePreviews, restoreComposerPreviews, useWorkspaceStore, snapshotComposer, type ComposerState } from '@/store/workspace-store';
+import { releaseWorkspacePreviews, restoreComposerPreviews, useWorkspaceStore, snapshotComposer, type ApparelSource, type ComposerState } from '@/store/workspace-store';
 import { commerceHref, sessionHref, isLocalCommerceDraft, type WorkspaceRoute } from './workspace-route';
 import { mergeSessionActivity } from './session-category';
 import { lastComposerSession } from '@/store/composer-storage';
@@ -71,7 +73,7 @@ import { ProductSetStart } from '@/features/commerce/ProductSetStart';
 import { loadCommerceDraft } from '@/features/commerce/commerce-draft-storage';
 import { referenceTitle, StudioIntro, StudioToolbar, StudioTools } from './StudioHome';
 import studio from './studio.module.css';
-import type { ApparelSource, ApparelSubmission } from './ApparelGeneration';
+import type { ApparelSubmission } from './ApparelGeneration';
 const ApparelGeneration = dynamic(() => import('./ApparelGeneration'));
 const RecentDrafts = dynamic(() => import('./RecentDrafts'));
 const CreationLibrary = dynamic(() => import('./CreationLibrary').then(module => module.default), { loading: () => <p role="status">正在打开创作记录…</p> });
@@ -98,7 +100,6 @@ interface OptimisticImageTurn extends OptimisticImageTurnView {
 
 interface SessionRuntime {
   apparelResult?: ApparelSubmission & { batchId: string };
-  apparelEdit?: ApparelSource;
   awaitingFirstDelta: boolean;
   chatBusy: boolean;
   isChatStreaming: boolean;
@@ -188,6 +189,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     selectedProvider, setSelectedProvider,
     selectedModelId, setSelectedModelId,
     selectedChatModel,
+    apparelSource, setApparelSource,
     composers, references, setReferences, restoringAttachments,
     activePopover,
     configDrawerOpen,
@@ -289,7 +291,8 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
   const tasksActive = studioHome && route.view === 'tasks';
   const assetsActive = route?.kind === 'assets';
   const catalogueActive = route?.kind === 'catalogue';
-  const maxActiveReferences = commerceActive || route?.kind === 'commerce' ? MAX_COMMERCE_REFERENCES : MAX_DIRECT_REFERENCES;
+  const referenceLimit = apparelSource ? MAX_APPAREL_REFERENCES : MAX_DIRECT_REFERENCES;
+  const maxActiveReferences = commerceActive || route?.kind === 'commerce' ? MAX_COMMERCE_REFERENCES : referenceLimit;
   const onCommerceModeChange = useCallback((sessionId: string | undefined, active: boolean, scene?: CommerceScene) => {
     setCommerceMode((current) => current?.sessionId === sessionId && current?.active === active && current?.scene === scene ? current : { sessionId, active, scene });
   }, []);
@@ -453,7 +456,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     return () => { cancelled = true; };
   }, [captureOwner, gateway, modelsAttempt, setSelectedProvider, setSelectedModelId, setAspectRatio, setCount, setResolution]);
 
-  const [apparelSource, setApparelSource] = useState<ApparelSource>();
   const appliedRoute = useRef<string | undefined>(undefined);
   const routeScope = route?.kind === 'session' ? `session:${route.sessionId}` : route?.kind === 'commerce' ? `commerce:${ownerKey}:${route.scene}` : route?.kind === 'home' ? 'home:' + (route.view ?? '') : route?.kind;
   useEffect(() => {
@@ -473,7 +475,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       setRouteError('页面不存在，请选择创作方式或历史会话。');
       return;
     }
-    if (route.kind === 'session' || route.kind === 'commerce') setApparelSource(undefined);
     if (route.kind === 'session') {
       if (!sessionsRef.current.some(session => session.id === route.sessionId)) {
         setRouteError('会话不存在、已删除或无权访问。');
@@ -616,7 +617,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
   }, [routeScope]);
   const editorDraft = route?.kind === 'commerce' && draftInfo?.scope === routeScope &&
     (apparelEditor || references.length > 0 || draftInfo?.name) ? draftInfo : undefined;
-  if (composerHome && apparelSource && !draft && !references.length) setApparelSource(undefined);
   const fromApparel = composerHome && apparelSource && (draft || references.length) ? apparelSource : undefined;
   const fromReference = composerHome && !fromApparel && references.length > 0;
   const homeTheme = composerHome && !fromApparel ? (darkHome ? 'dark' : 'light') : undefined;
@@ -662,7 +662,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     const currentOwner = captureOwner();
     if (!currentOwner()) return;
     if (onNavigate) {
-      setApparelSource(undefined);
       setActiveSessionId(undefined); setDraft(''); setReferences([]); setSessionDrawerOpen(false); onNavigate('/workspace?view=start'); return;
     }
     try {
@@ -740,8 +739,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       refreshSettledImageCredits(batch);
       updateRuntime(sessionId, (runtime) => ({
         ...runtime,
-        apparelResult: turn.apparel && { ...turn.apparel, batchId: batch.id },
-        apparelEdit: undefined,
+        apparelResult: turn.apparel && turn.request.count === 1 ? { ...turn.apparel, batchId: batch.id } : undefined,
         optimisticImages: runtime.optimisticImages.filter((item) => item.id !== turnId),
         timeline: runtime.timeline.some((item) => item.type === 'generation' && item.batch.id === batch.id)
           ? runtime.timeline
@@ -763,7 +761,10 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       const composer = useWorkspaceStore.getState();
       if (['QUOTA_EXCEEDED','CONFLICT'].includes(safe.code) && composer.activeComposerSessionId === sessionId && !composer.draft.trim()) {
         composer.setDraft(turn.request.prompt);
-        if (!composer.references.length && turn.request.references?.length) composer.setReferences(turn.request.references.map((reference,index) => ({...reference,previewUrl:turn.previewUrls[index]})));
+        if (!composer.references.length) {
+          if (turn.request.references?.length) composer.setReferences(turn.request.references.map((reference,index) => ({...reference,previewUrl:turn.previewUrls[index]})));
+          composer.setApparelSource(turn.apparel?.source);
+        }
       }
       updateRuntime(sessionId, (runtime) => ({
         ...runtime,
@@ -791,6 +792,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       aspectRatio,
       count: imageCount,
       model: selectedModelId,
+      scene: apparel ? 'apparel-catalog' : undefined,
       prompt,
       provider: selectedProvider,
       references: references.map((reference) => ({
@@ -805,7 +807,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       sessionId,
     };
     const turn: OptimisticImageTurn = {
-      apparel: apparel && imageCount === 1 ? { source: apparel, files: references.flatMap(ref => ref.file ? [ref.file] : []) } : undefined,
+      apparel: apparel ? { source: apparel, files: references.flatMap(ref => ref.file ? [ref.file] : []) } : undefined,
       batch: {
         assets: Array.from({ length: imageCount }, (_, index) => ({ id: `${turnId}-${index}`, status: 'pending' })),
         config: { aspectRatio, count: imageCount, resolution },
@@ -830,7 +832,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     }));
     if (useWorkspaceStore.getState().activeComposerSessionId === sessionId) setReferences([]);
     else useWorkspaceStore.setState(state => ({ composers: { ...state.composers,
-      ...(state.composers[sessionId] ? { [sessionId]: { ...state.composers[sessionId], references: [] } } : {}) } }));
+      ...(state.composers[sessionId] ? { [sessionId]: { ...state.composers[sessionId], references: [], apparelSource: undefined } } : {}) } }));
     void renameIfDefaultTitle(sessionId, prompt);
     void admitImageTurn(sessionId, turnId, turn);
   }, [isOwnerCurrent, admitImageTurn, aspectRatio, imageCount, references, renameIfDefaultTitle, resolution, selectedModelId, selectedProvider, updateRuntime, setReferences]);
@@ -980,13 +982,12 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
       return;
     }
     setFeedback(undefined);
-    setApparelSource(undefined);
     if (generate && imageCount > 1) setCount(1);
     setDraft('');
     requestFollow('smooth');
     const start = (sessionId: string) => {
       if (!currentOwner()) return;
-      if (generate) beginImageTurn(sessionId, prompt, billing, fromApparel ?? activeRuntime?.apparelEdit);
+      if (generate) beginImageTurn(sessionId, prompt, billing, apparelSource);
       else beginChatTurn(sessionId, prompt, undefined, billing);
     };
     if (activeSessionId) start(activeSessionId);
@@ -1180,6 +1181,16 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     } catch { if (currentOwner()) setFeedback({ message: '进度暂时无法刷新，请稍后重试。' }); }
   };
 
+  const editApparelNotes = (change: { remove: number } | { append: number }) => {
+    const current = useWorkspaceStore.getState();
+    const source = current.apparelSource;
+    if (!source) return;
+    const updated = editApparelPhotoNotes(current.draft, current.references.length, change);
+    if (updated === current.draft) return;
+    if (source.prompt === current.draft) setApparelSource({ ...source, prompt: updated });
+    setDraft(updated);
+  };
+
   const addReferences = async (files: FileList | File[], replaceIndex?: number, startListing = false) => {
     const currentOwner = captureOwner();
     if (!currentOwner()) return;
@@ -1230,7 +1241,8 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
         setActiveSessionId(setSession);
       }
       const existing = useWorkspaceStore.getState().references;
-      const limit = listing ? MAX_PRODUCT_REFERENCES : maxActiveReferences;
+      // Editing a result restores the source and its files in the same event.
+      const limit = listing ? MAX_PRODUCT_REFERENCES : current.apparelSource ? MAX_APPAREL_REFERENCES : maxActiveReferences;
       const remaining = Math.max(0, limit - existing.length + (replaceIndex === undefined ? 0 : 1));
       const acceptedFiles = validFiles.slice(0, remaining);
       if (validFiles.length > remaining) validationError = { code: 'VALIDATION_IMAGE_COUNT', message: `当前最多可添加 ${limit} 张参考图。`, retryable: false };
@@ -1245,7 +1257,10 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
         const previous = existing[replaceIndex]?.previewUrl;
         setReferences(existing.map((item, index) => index === replaceIndex ? additions[0]! : item));
         if (previous) cleanupPreviewUrls([previous]);
-      } else setReferences((current) => [...current, ...additions]);
+      } else if (additions.length) {
+        editApparelNotes({ append: additions.length });
+        setReferences((current) => [...current, ...additions]);
+      }
       if (startListing && additions.length) onNavigate?.(commerceHref('product-set'));
     } finally {
       if (currentOwner() && needsPreparation) setReferencePreparation(current => current?.version === version && current.scope === referenceScope
@@ -1254,6 +1269,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
   };
 
   const removeReference = (index: number) => {
+    editApparelNotes({ remove: index });
     setReferences((current) => {
       const reference = current[index];
       if (reference?.previewUrl) cleanupPreviewUrls([reference.previewUrl]);
@@ -1266,22 +1282,23 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     const current = useWorkspaceStore.getState();
     const home = current.activeComposerSessionId ? current.composers[''] : current;
     if (preparingReferences || firstSubmissionLock.current) throw new Error('请等待当前操作完成后再试。');
-    if ((home?.references.length ?? 0) >= MAX_DIRECT_REFERENCES) {
-      throw new Error('生图工作台已有 ' + MAX_DIRECT_REFERENCES + ' 张参考图，请先移除一张。');
+    const limit = home?.apparelSource ? MAX_APPAREL_REFERENCES : MAX_DIRECT_REFERENCES;
+    if ((home?.references.length ?? 0) >= limit) {
+      throw new Error('生图工作台已有 ' + limit + ' 张参考图，请先移除一张。');
     }
     setActiveSessionId(undefined);
     setCommerceLaunch(undefined);
     setCommerceMode(undefined);
-    setApparelSource(undefined);
     setExplicitImageToolEnabled(true);
     void addReferences([file]);
     onNavigate('/workspace?view=image');
   } : undefined;
 
-  const pickerOpen = pickerScope === referenceScope && imageCreationEnabled && references.length < MAX_DIRECT_REFERENCES;
+  const pickerOpen = pickerScope === referenceScope && imageCreationEnabled && references.length < referenceLimit;
   const picker = pickerOpen
     ? {
-        remaining: MAX_DIRECT_REFERENCES - references.length,
+        limit: referenceLimit,
+        remaining: referenceLimit - references.length,
         onClose: () => setPickerScope(undefined),
         onFiles: (files: FileList | File[]) => {
           if (!isOwnerCurrent() || routeRef.current !== route || useWorkspaceStore.getState().activeComposerSessionId !== activeSessionId) return;
@@ -1330,10 +1347,11 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
     if (!activeSessionId || !apparelResult || !isOwnerCurrent()) return;
     const { batch, submission } = apparelResult;
     updateRuntime(activeSessionId, runtime => ({
-      ...runtime, apparelResult: undefined, apparelEdit: edit ? submission.source : undefined,
+      ...runtime, apparelResult: undefined,
     }));
     if (edit) {
       setDraft(batch.prompt);
+      setApparelSource(submission.source);
       setExplicitImageToolEnabled(true);
       if (submission.files.length) void addReferences(submission.files);
       requestAnimationFrame(() => {
@@ -1420,13 +1438,14 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
               onDraftSaved={reportDraft}
               onUseReference={reusePicture}
               onPrepareApparelModelPrompt={(prompt, apparelReferences) => {
-                if (!isOwnerCurrent() || preparingReferences || apparelReferences.length > MAX_DIRECT_REFERENCES) return false;
+                if (!isOwnerCurrent() || preparingReferences || apparelReferences.length > MAX_APPAREL_REFERENCES) return false;
                 const current = useWorkspaceStore.getState();
                 const home = current.activeComposerSessionId ? current.composers[''] : current;
                 if (home?.draft.trim() || home?.references.length) return false;
                 setActiveSessionId(undefined);
                 setCommerceLaunch(undefined);
                 setCommerceMode(undefined);
+                setDraft(prompt);
                 setApparelSource({
                   name: editorDraft?.name.trim() || '服装商品图', shooting: editorDraft?.shooting, prompt,
                   href: route?.kind === 'session' ? sessionHref(route.sessionId, route.taskId) : commerceHref('apparel-catalog'),
@@ -1437,7 +1456,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
                   if (previewUrl) localPreviewUrls.current.add(previewUrl);
                   return { ...reference, id: undefined, previewUrl };
                 }));
-                setDraft(prompt);
                 setExplicitImageToolEnabled(true);
                 onNavigate?.('/workspace');
                 return true;
@@ -1512,6 +1530,7 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
             {warnImageHealth && <p className={studio.serviceNotice} role="status">生图服务近期不稳定，请在提交前确认。</p>}
             <UnifiedComposer
               inline={composerHome}
+              referenceLimit={referenceLimit}
               count={imageCount}
               onCountChange={setCount}
               chatModel={selectedChatModel}
@@ -1523,9 +1542,6 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
                   cleanupPreviewUrls(references.flatMap(ref => ref.previewUrl ? [ref.previewUrl] : []));
                   setReferences([]);
                   setDraft('');
-                  setApparelSource(undefined);
-                  if (activeSessionId && activeRuntime?.apparelEdit)
-                    updateRuntime(activeSessionId, runtime => ({ ...runtime, apparelEdit: undefined }));
                 } : undefined} />}
               activePopover={activePopover}
               aspectRatio={aspectRatio}

@@ -49,4 +49,20 @@ describe('reference image contracts', () => {
     expect(styleReferenceIds.safeParse(ids(20)).success).toBe(true);
     expect(styleReferenceIds.safeParse(ids(21)).success).toBe(false);
   });
+
+  it('allows ten ordered references only for apparel, with the same output and file limits', () => {
+    const scene = 'apparel-catalog' as const;
+    for (const count of [4, 5, 10, 11]) {
+      const referenceIds = ids(count);
+      const references = referenceIds.map(id => ({ ...sample, id }));
+      const params = imageParamsSchema.safeParse({ ...settings, scene, referenceIds });
+      expect(params.success).toBe(count <= 10);
+      if (params.success) expect(params.data.referenceIds).toEqual(referenceIds);
+      expect(validateImageRequest({ ...image, scene, references }).ok).toBe(count <= 10);
+    }
+    expect(imageParamsSchema.safeParse({ ...settings, scene: 'product-set', referenceIds: ids(5) }).success).toBe(false);
+    expect(imageParamsSchema.safeParse({ ...settings, scene, count: 5 }).success).toBe(false);
+    expect(validateImageRequest({ ...image, scene, references: [{ ...sample, size: 10 * 1024 * 1024 + 1 }] }).ok).toBe(false);
+    expect(validateImageRequest({ ...image, scene, skillId: 'white-background', references: ids(5).map(id => ({ ...sample, id })) }).ok).toBe(false);
+  });
 });

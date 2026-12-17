@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { ApparelWorkspace } from "@/features/commerce/ApparelWorkspace";
 import { APPAREL_DRAFT_PREFIX } from "@/features/commerce/apparel-draft-storage";
-import { buildApparelModelPrompt } from "@/features/commerce/apparel-model-prompt";
+import { buildApparelModelPrompt, editApparelPhotoNotes } from "@/features/commerce/apparel-model-prompt";
 import { apparelTaskSchema, type ApparelGateway } from "@zimage/domain";
 import { apparelFixture, apparelIds } from "./apparel-fixtures";
 const props = {
@@ -223,7 +223,7 @@ describe("apparel form in the shared commerce workspace", () => {
     expect(() => buildApparelModelPrompt({ ...apparelFixture.brief, composition: "麻".repeat(1001) }, [])).toThrow(/面料成分最多填写 1000/);
   });
   it("adds several main photos at once and keeps removal and prompt order aligned", () => {
-    const files = ["一个非常长的文件名不应挤开删除按钮.jpg", "second.jpg", "third.jpg", "fourth.jpg"]
+    const files = ["一个非常长的文件名不应挤开删除按钮.jpg", "second.jpg", ...Array.from({ length: 8 }, (_, i) => (i + 3) + ".jpg")]
       .map(name => new File(["jpeg"], name, { type: "image/jpeg" }));
     const references = files.map(file => ({ name: file.name, file, size: file.size, mimeType: file.type,
       previewUrl: "blob:" + file.name, status: "ready" as const }));
@@ -245,7 +245,16 @@ describe("apparel form in the shared commerce workspace", () => {
     view.rerender(<ApparelWorkspace {...props} references={rest} />);
     expect(screen.getByLabelText("主图")).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "带入生图工作台" }));
-    expect(props.onPrepareModelPrompt).toHaveBeenCalledWith(expect.stringContaining("参考图 3：商品主视觉"), rest);
+    expect(props.onPrepareModelPrompt).toHaveBeenCalledWith(expect.stringContaining("参考图 9：商品主视觉"), rest);
+  });
+  it("renumbers display and logo references without overwriting manually edited instructions", () => {
+    const prompt = buildApparelModelPrompt(apparelFixture.brief, ["main", "display", "logo"]);
+    const changed = editApparelPhotoNotes(prompt, 3, { remove: 0 });
+    expect(changed).toContain("参考图 1：商品上身或展示\n参考图 2：品牌 Logo");
+    expect(changed).not.toContain("参考图 3：");
+    const manual = prompt.replace("商品上身或展示", "使用第二张的姿势");
+    expect(editApparelPhotoNotes(manual, 3, { remove: 1 })).toBe(manual);
+    expect(editApparelPhotoNotes(prompt, 0, { append: 3 })).toBe(prompt);
   });
   it("stages shooting changes and resets only when applied", () => {
     render(<ApparelWorkspace {...props} />);
@@ -321,25 +330,25 @@ describe("apparel form in the shared commerce workspace", () => {
   it("counts main, display and logo files together and keeps the existing set on rejected selections", () => {
     const jpg = (name: string) => new File(["jpeg"], name, { type: "image/jpeg" });
     const logo = new File(["png"], "logo.png", { type: "image/png" });
-    const photos = [jpg("a.jpg"), jpg("b.jpg")];
+    const photos = Array.from({ length: 8 }, (_, i) => jpg(`main-${i}.jpg`));
     const display = jpg("front.jpg");
     const refs = [...photos, display, logo].map(file => ({ file, name: file.name, size: file.size, mimeType: file.type, status: "ready" as const }));
     const view = render(<ApparelWorkspace {...props} />);
     const pick = (label: string, files: File[]) => fireEvent.change(screen.getByLabelText(label), { target: { files } });
     pick("主图", photos);
-    view.rerender(<ApparelWorkspace {...props} references={refs.slice(0, 2)} />);
+    view.rerender(<ApparelWorkspace {...props} references={refs.slice(0, 8)} />);
     pick("主图", [photos[0]!]);
     expect(screen.getByRole("alert")).toHaveTextContent("不同素材");
     pick("展示照片（可选）", [display, jpg("side.jpg"), jpg("back.jpg")]);
-    expect(screen.getByRole("alert")).toHaveTextContent("最多支持 4 张");
+    expect(screen.getByRole("alert")).toHaveTextContent("最多支持 10 张");
     expect(props.onReferenceAdd).toHaveBeenCalledTimes(1);
     pick("展示照片（可选）", [display]);
-    view.rerender(<ApparelWorkspace {...props} references={refs.slice(0, 3)} />);
+    view.rerender(<ApparelWorkspace {...props} references={refs.slice(0, 9)} />);
     expect(screen.getByLabelText("透明 PNG Logo")).not.toHaveAttribute("multiple");
     pick("透明 PNG Logo", [logo]);
     view.rerender(<ApparelWorkspace {...props} references={refs} />);
     fireEvent.click(screen.getByRole("button", { name: "带入生图工作台" }));
-    expect(props.onPrepareModelPrompt).toHaveBeenCalledWith(expect.stringMatching(/参考图 3：商品上身或展示\n参考图 4：品牌 Logo/), refs);
+    expect(props.onPrepareModelPrompt).toHaveBeenCalledWith(expect.stringMatching(/参考图 9：商品上身或展示\n参考图 10：品牌 Logo/), refs);
     expect(screen.queryByLabelText("主图")).toBeNull();
   });
   it("migrates a v1 draft once, keeping numbered main photos and honoring deletion of the last size", () => {

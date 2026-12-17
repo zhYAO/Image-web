@@ -10,7 +10,8 @@ const MAX_AGE = 24 * 60 * 60 * 1000;
  */
 export function saveComposer(sessionId: string, state: ComposerState) {
   try {
-    const draft = { ...state, references: undefined };
+    // Restore the apparel allowance with the draft, never a saved link or a second copy of the prompt.
+    const draft = { ...state, references: undefined, apparelSource: undefined, apparelName: state.apparelSource?.name };
     window.sessionStorage.setItem(PREFIX + sessionId, JSON.stringify({ savedAt: Date.now(), draft }));
     window.sessionStorage.setItem(ACTIVE, sessionId);
   } catch { /* Storage restrictions must not prevent editing or submission. */ }
@@ -39,6 +40,9 @@ export function loadComposer(sessionId: string): Partial<ComposerState> | undefi
     const provider = IMAGE_PROVIDER_CAPABILITIES.find(group => group.provider === draft.selectedProvider);
     return {
       draft: draft.draft, explicitImageToolEnabled: draft.explicitImageToolEnabled,
+      apparelSource: typeof draft.apparelName === 'string' && draft.apparelName.trim() && draft.apparelName.length <= 160
+        ? { name: draft.apparelName, href: '/create/apparel-catalog', prompt: draft.draft }
+        : undefined,
       aspectRatio: draft.aspectRatio, resolution: '1K', count: 1,
       selectedChatModel: isActiveChatModel(draft.selectedChatModel) ? draft.selectedChatModel : 'gpt-6.1-sol',
       selectedProvider: provider?.provider,

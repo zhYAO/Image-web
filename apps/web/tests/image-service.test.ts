@@ -6,6 +6,29 @@ const userId = '00000000-0000-4000-8000-0000000000a1';
 const sessionId = '10000000-0000-4000-8000-0000000000a1';
 
 describe('image submission service', () => {
+  it('preserves the apparel scene for queue admission and replay without widening chat or ordinary image requests', async () => {
+    const referenceIds = Array.from({ length: 10 }, () => crypto.randomUUID());
+    const params = { aspectRatio: '3:4' as const, resolution: '1K' as const, count: 1, referenceIds };
+    const request = { prompt: '服装照片', params: { ...params, scene: 'apparel-catalog' as const }, sessionId };
+    const key = crypto.randomUUID();
+    const submit = vi.fn();
+    const lookupSubmission = vi.fn();
+    const service = createImageService({ submit, lookupSubmission } as GenerationSubmissionStore);
+    const prepared = await service.prepare(userId, request, key, crypto.randomUUID());
+    expect(prepared.config).toMatchObject(request.params);
+    expect(prepared.source).toBe('direct');
+    expect(prepared.skillId).toBeUndefined();
+    await expect(service.prepare(userId, { ...request, params }, key, crypto.randomUUID())).rejects.toThrow();
+    await expect(service.prepare(userId, request, key, crypto.randomUUID(), 'chat_tool')).rejects.toThrow();
+    await expect(service.prepare(userId, { ...request, skillId: 'white-background' }, key, crypto.randomUUID())).rejects.toThrow();
+    const batchId = crypto.randomUUID();
+    lookupSubmission.mockResolvedValue({ ...prepared, batchId });
+    await expect(service.submit(userId, request, key, crypto.randomUUID())).resolves.toMatchObject({ batchId });
+    await expect(service.recover(userId, { ...request, params: { ...request.params, referenceIds: [...referenceIds].reverse() } }, key))
+      .rejects.toMatchObject({ status: 409 });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('removes internal submission metadata from the public response', () => {
     expect(toImageSubmissionResponse({
       batchId: '30000000-0000-4000-8000-0000000000a1',

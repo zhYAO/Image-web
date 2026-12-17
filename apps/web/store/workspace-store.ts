@@ -18,7 +18,10 @@ interface WorkspaceSlice {
   setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
+export type ApparelSource = { name: string; href: string; shooting?: string; prompt: string };
+
 export interface ComposerState {
+  apparelSource?: ApparelSource;
   aspectRatio: AspectRatio;
   resolution: ImageResolution;
   count: number;
@@ -40,6 +43,7 @@ interface ComposerSlice extends ComposerState {
   activateComposer: (sessionId?: string, defaults?: Partial<ComposerState>, inheritCurrent?: boolean, preserveHome?: boolean) => void;
   forgetComposer: (sessionId: string) => void;
   transferComposer: (from: string, to: string) => void;
+  setApparelSource: (source?: ApparelSource) => void;
   setAspectRatio: (value: AspectRatio) => void;
   setResolution: (value: ImageResolution) => void;
   setCount: (value: number) => void;
@@ -59,6 +63,7 @@ type WorkspaceUiState = WorkspaceSlice & ComposerSlice & {
 };
 
 const emptyComposer = (): ComposerState => ({
+  apparelSource: undefined,
   draft: '', explicitImageToolEnabled: false, selectedSkillId: undefined, skillValues: {},
   aspectRatio: '1:1', resolution: '1K', count: 1, selectedChatModel: 'gpt-6.1-sol',
   selectedProvider: undefined, selectedModelId: undefined, skillPromptOverride: undefined, references: [],
@@ -123,7 +128,11 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
   setSelectedModelId: (selectedModelId) => set({ selectedModelId }),
   setSelectedChatModel: (value) => set({ selectedChatModel: isActiveChatModel(value) ? value : 'gpt-6.1-sol' }),
   setSkillPromptOverride: (skillPromptOverride) => set({ skillPromptOverride }),
-  setReferences: (value) => set((state) => ({ references: typeof value === 'function' ? value(state.references) : value })),
+  setApparelSource: (apparelSource) => set({ apparelSource }),
+  setReferences: (value) => set((state) => {
+    const references = typeof value === 'function' ? value(state.references) : value;
+    return { references, apparelSource: references.length || state.draft ? state.apparelSource : undefined };
+  }),
   selectSkill: (selectedSkillId) =>
     set((state) => ({
       activePopover: selectedSkillId ? 'skill' : state.activePopover,
@@ -132,7 +141,7 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
     })),
   setConfigDrawerOpen: (configDrawerOpen) => set({ configDrawerOpen }),
   setActivePopover: (activePopover) => set({ activePopover }),
-  setDraft: (draft) => set({ draft }),
+  setDraft: (draft) => set(state => ({ draft, apparelSource: draft || state.references.length ? state.apparelSource : undefined })),
   setExplicitImageToolEnabled: (explicitImageToolEnabled) => set({ explicitImageToolEnabled }),
   setSessionDrawerOpen: (sessionDrawerOpen) => set({ sessionDrawerOpen }),
   setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),

@@ -103,6 +103,12 @@ export async function prepareImageSubmission(
   }
 
   const capability = resolvedModel.capability;
+  if ('scene' in request.params && (source !== 'direct' || request.skillId)) {
+    throw invalidSelection('服装商品图仅支持直接生图。');
+  }
+  if (capability.maxReferences !== undefined && (request.params.referenceIds?.length ?? 0) > capability.maxReferences) {
+    throw invalidSelection(`当前生图配置最多支持 ${capability.maxReferences} 张参考图。`);
+  }
   if (
     request.params.count > capability.maxImages
     || !capability.aspectRatios.includes(request.params.aspectRatio)

@@ -5,7 +5,7 @@ import type {
   SafeError,
   ValidationResult,
 } from './types';
-import { isReferenceMime, isReferenceSize, MAX_DIRECT_REFERENCES } from './reference-image';
+import { isReferenceMime, isReferenceSize, MAX_APPAREL_REFERENCES, MAX_DIRECT_REFERENCES } from './reference-image';
 
 const ratios = new Set(['1:1', '3:4', '4:3', '9:16', '16:9']);
 const resolutions = new Set(['1K', '2K']);
@@ -26,6 +26,14 @@ function invalid(code: SafeError['code'], message: string): ValidationResult {
   return { error: { code, message, retryable: false }, ok: false };
 }
 
+export function validateImageReferenceCount(request: ImageRequest): ValidationResult {
+  if (request.scene && request.skillId) return invalid('BAD_REQUEST', '服装商品图不能同时使用其他技能。');
+  const limit = request.scene === 'apparel-catalog' ? MAX_APPAREL_REFERENCES : MAX_DIRECT_REFERENCES;
+  return (request.references?.length ?? 0) > limit
+    ? invalid('BAD_REQUEST', `最多可添加 ${limit} 张参考图。`)
+    : { ok: true };
+}
+
 export function validateImageRequest(request: ImageRequest): ValidationResult {
   if (!request.prompt.trim()) return invalid('VALIDATION_PROMPT_REQUIRED', '请输入生图提示词。');
   if (!Number.isInteger(request.count) || request.count < 1 || request.count > 4) {
@@ -37,9 +45,8 @@ export function validateImageRequest(request: ImageRequest): ValidationResult {
   if (!resolutions.has(request.resolution)) {
     return invalid('VALIDATION_RESOLUTION', '请选择 1K 或 2K 分辨率。');
   }
-  if ((request.references?.length ?? 0) > MAX_DIRECT_REFERENCES) {
-    return invalid('BAD_REQUEST', `最多可添加 ${MAX_DIRECT_REFERENCES} 张参考图。`);
-  }
+  const countCheck = validateImageReferenceCount(request);
+  if (!countCheck.ok) return countCheck;
   for (const reference of request.references ?? []) {
     if (!isReferenceSize(reference.size)) {
       return invalid('VALIDATION_UPLOAD_SIZE', '单张参考图不能超过 10 MB。');

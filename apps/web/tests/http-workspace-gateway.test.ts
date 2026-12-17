@@ -29,6 +29,45 @@ function sse(frames: string[]): Response {
 }
 
 describe('HttpWorkspaceGateway', () => {
+  it('uploads all ten apparel files in order and resumes a failed upload without re-sending earlier files', async () => {
+    const ids = Array.from({ length: 10 }, () => crypto.randomUUID());
+    const references = ids.map((_, i) => {
+      const file = new File([referencePng], `garment-${i}.png`, { type: 'image/png' });
+      return { file, mimeType: file.type, name: file.name, size: file.size };
+    });
+    let interrupted = false;
+    const uploaded: string[] = [];
+    const submitted: unknown[] = [];
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (path, init) => {
+      if (path === '/api/uploads') {
+        const data = init!.body as FormData;
+        expect(data.get('sessionId')).toBe(sessionId);
+        const file = data.get('file') as File;
+        uploaded.push(file.name);
+        const index = references.findIndex(ref => ref.name === file.name);
+        if (index === 6 && !interrupted) {
+          interrupted = true;
+          return json({}, 503);
+        }
+        return json({ id: ids[index], name: file.name, mimeType: file.type, size: file.size, width: 64, height: 48, expiresAt: '2026-11-01T00:00:00Z' }, 201);
+      }
+      if (path === '/api/image') {
+        submitted.push(JSON.parse(String(init!.body)));
+        return json({ batchId, sessionId, status: 'pending' }, 202);
+      }
+      return json({ batch: { id: batchId, sessionId, provider: 'openai', model: 'gpt-image-2.6-flare', prompt: '商品图', source: 'direct', status: 'pending', config: { aspectRatio: '1:1', count: 1, resolution: '1K' }, createdAt: '2026-10-12T00:00:00Z', assets: [{ id: generationId, status: 'pending' }] } });
+    });
+    const gateway = new HttpWorkspaceGateway({ fetcher });
+    const request = { aspectRatio: '1:1' as const, count: 1, prompt: '商品图', resolution: '1K' as const, scene: 'apparel-catalog' as const, sessionId, references };
+    await expect(gateway.submitImage({ ...request, references: [...references, references[0]!] })).rejects.toThrow(/10 张/);
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(gateway.submitImage(request)).rejects.toThrow();
+    expect(submitted).toHaveLength(0);
+    await expect(gateway.submitImage(request)).resolves.toMatchObject({ id: batchId });
+    expect(uploaded).toEqual([...references.slice(0, 7), ...references.slice(6)].map(ref => ref.name));
+    expect(submitted).toEqual([expect.objectContaining({ params: expect.objectContaining({ scene: 'apparel-catalog', referenceIds: ids }) })]);
+  });
+
   it('shares an in-flight status request but refreshes after activation', async () => {
     const status = (state: string) => json({
       registryVersion: 'v1', capabilities: [],

@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { buildOpenApiDocument } from '@/server/openapi';
 
 describe('OpenAPI document', () => {
+  it('documents separate direct and apparel reference limits on the image endpoint', () => {
+    const { components, paths } = buildOpenApiDocument();
+    expect(paths['/api/image']?.post?.description).toContain('apparel-catalog');
+    expect(components.schemas.ImageRequest).toMatchObject({ properties: { params: { anyOf: [
+      { properties: { referenceIds: { maxItems: 4 } } },
+      { required: expect.arrayContaining(['scene']), properties: { scene: { const: 'apparel-catalog' }, referenceIds: { maxItems: 10 } } },
+    ] } } });
+  });
+
   it('documents optional draft replay and read-only previews separately from recorded exports', () => {
     const { paths, components } = buildOpenApiDocument();
     expect(paths['/api/uploads']).toMatchObject({ post: { requestBody: { content: { 'multipart/form-data': { schema: {

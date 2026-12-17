@@ -2,6 +2,27 @@ import { apparelBriefSchema, type ApparelBrief } from "@zimage/domain";
 
 import { sizeFacts, sizesFromBrief } from "./apparel-sizes";
 
+const photoLabels = { main: "商品主视觉", display: "商品上身或展示", logo: "品牌 Logo", extra: "补充参考" };
+const photoNote = (label: string, index: number) => "参考图 " + (index + 1) + "：" + label;
+
+/** Only renumber an intact generated block. A manually rewritten brief belongs to the user. */
+export function editApparelPhotoNotes(text: string, count: number, change: { remove: number } | { append: number }) {
+  if (!count) return text;
+  const lines = text.split("\n");
+  const start = lines.findIndex(line => line.startsWith("参考图 1："));
+  if (start < 0) return text;
+  const labels: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const label = Object.values(photoLabels).find(value => lines[start + i] === photoNote(value, i));
+    if (!label) return text;
+    labels.push(label);
+  }
+  if ("remove" in change) labels.splice(change.remove, 1);
+  else labels.push(...Array(change.append).fill(photoLabels.extra));
+  lines.splice(start, count, ...labels.map(photoNote));
+  return lines.join("\n");
+}
+
 export function buildApparelModelPrompt(brief: ApparelBrief, roles: string[], sizes = sizesFromBrief(brief), shooting = "") {
   const hasPhoto = roles.some(role => role === "main" || role.startsWith("main-") || role === "display");
   if (!brief.name.trim() && !hasPhoto) throw new Error("请上传服装照片或填写商品名称。");
@@ -19,7 +40,9 @@ export function buildApparelModelPrompt(brief: ApparelBrief, roles: string[], si
     if (!fields[key].safeParse(value).success) throw new Error(`${label}最多填写 ${fields[key].maxLength} 字。`);
     return [label + "：" + JSON.stringify(value)];
   });
-  const referenceNotes = roles.map((role, index) => "参考图 " + (index + 1) + "：" + (role === "logo" ? "品牌 Logo" : role === "display" ? "商品上身或展示" : "商品主视觉")).join("\n");
+  const referenceNotes = roles.map((role, index) =>
+    photoNote(role === "logo" || role === "display" ? photoLabels[role] : photoLabels.main, index)
+  ).join("\n");
   const prompt = [
     "生成一张独立时装品牌型录主图。完整展示服装，沿自然重力舒展，有松有紧地保留两三处真实褶皱，轮廓干净，四边留白。",
     "浅色哑面背景与衣服拉开明度，宽侧光贴着面料走，缝线清楚，亮部保留纤维，暗部有柔和灰阶。用原服装的一处颜色做画面焦点，不加陈列道具。",
