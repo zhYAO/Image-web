@@ -40,12 +40,11 @@ describe('UnifiedWorkspace', () => {
     expect(consoleError.mock.calls.flat().join(' ')).not.toContain('NaN');
   });
 
-  it('separates image models and parameters without exposing quantity', async () => {
+  it('keeps image parameters without exposing model or quantity controls', async () => {
     render(<UnifiedWorkspace gateway={createTestGateway()} />);
     await screen.findByText('你好，想创作什么？');
     fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
-    fireEvent.click(screen.getByRole('combobox', { name: /^生成模型/ }));
-    expect(screen.getByRole('listbox', { name: '生成模型' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /模型/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^生成参数/ }));
     expect(screen.queryByRole('listbox', { name: '生成模型' })).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: '生成参数' })).toBeInTheDocument();
@@ -121,7 +120,8 @@ describe('UnifiedWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
     fireEvent.click(screen.getByRole('button', { name: '打开移动端生成配置' }));
     await screen.findByText('生成配置');
-    expect(screen.getByLabelText('移动端生成模型')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/移动端.*模型/)).toBeNull();
+    expect(screen.getByText('分辨率')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /选择技能/ })).not.toBeInTheDocument();
   });
 

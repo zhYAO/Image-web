@@ -51,6 +51,20 @@ describe('chat route terminal events', () => {
   });
 });
 
+it('gives a usable recovery step for a stale chat configuration without asking for a model', async () => {
+  vi.stubEnv('ZIMAGE_CREDITS_ENABLED', 'false');
+  try {
+    const request = new Request('http://app.test/api/chat', {
+      method: 'POST', body: JSON.stringify({ message: '你好', chatModel: 'legacy-chat' }),
+    });
+    await expect(POST(request)).rejects.toMatchObject({
+      status: 400, code: 'bad_request', retryable: false, message: '当前对话配置已失效，请刷新页面后重试。',
+    });
+    expect(mocks.graph).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
+});
+
 it('rejects unbilled OpenAI before creating a session or forwarding history',async()=>{
  mocks.resolveChatProvider.mockReturnValueOnce({edgeRelay:true});
  vi.stubEnv('ZIMAGE_CREDITS_ENABLED','false');try{await expect(POST(new Request('http://app.test/api/chat',{method:'POST',body:JSON.stringify({message:'x',chatModel:'gpt-6.1-sol'})}))).rejects.toMatchObject({status:503});expect(mocks.graph).not.toHaveBeenCalled();}finally{vi.unstubAllEnvs();}

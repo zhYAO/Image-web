@@ -8,7 +8,7 @@ let attachmentEpoch = 0;
 const forgottenAttachments = new Set<string>();
 
 interface WorkspaceSlice {
-  activePopover?: 'image-settings' | 'image-model' | 'model' | 'skill';
+  activePopover?: 'image-settings' | 'skill';
   sidebarCollapsed: boolean;
   sessionDrawerOpen: boolean;
   configDrawerOpen: boolean;
@@ -37,7 +37,7 @@ interface ComposerSlice extends ComposerState {
   restoringAttachments: Record<string, boolean>;
   activeComposerSessionId?: string;
   composers: Record<string, ComposerState>;
-  activateComposer: (sessionId?: string, defaults?: Partial<ComposerState>, inheritCurrent?: boolean) => void;
+  activateComposer: (sessionId?: string, defaults?: Partial<ComposerState>, inheritCurrent?: boolean, preserveHome?: boolean) => void;
   forgetComposer: (sessionId: string) => void;
   transferComposer: (from: string, to: string) => void;
   setAspectRatio: (value: AspectRatio) => void;
@@ -84,12 +84,15 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
   composers: {},
   restoringAttachments: {},
   reset: () => { attachmentEpoch++; clearComposer(); void clearAttachments(); set({ ...initialState, ...emptyComposer(), composers: {}, restoringAttachments: {}, activeComposerSessionId: undefined }); },
-  activateComposer: (sessionId, defaults, inheritCurrent = false) => set((state) => {
+  activateComposer: (sessionId, defaults, inheritCurrent = false, preserveHome = true) => set((state) => {
     if (sessionId === state.activeComposerSessionId) return {};
     const composers = { ...state.composers };
     if (state.activeComposerSessionId) composers[state.activeComposerSessionId] = snapshotComposer(state);
     else if (inheritCurrent && sessionId) composers[sessionId] = snapshotComposer(state);
-    return { ...emptyComposer(), ...defaults, ...(sessionId ? loadComposer(sessionId) : undefined), ...composers[sessionId ?? ''], composers,
+    else if (preserveHome && (state.draft.trim() || state.references.length)) composers[''] = snapshotComposer(state);
+    const saved = composers[sessionId ?? ''];
+    if (!sessionId) delete composers[''];
+    return { ...emptyComposer(), ...defaults, ...(sessionId ? loadComposer(sessionId) : undefined), ...saved, composers,
       count: 1, activeComposerSessionId: sessionId, activePopover: undefined, configDrawerOpen: false };
   }),
   forgetComposer: (sessionId) => set((state) => {
@@ -136,6 +139,32 @@ export const useWorkspaceStore = create<WorkspaceUiState>((set) => ({
   setSkillValue: (key, value) =>
     set((state) => ({ skillValues: { ...state.skillValues, [key]: value } })),
 }));
+
+// Composer state can survive the workspace view. A revoked URL is unusable on
+// remount, but the local file is still available, including in inactive drafts.
+const expiredPreviews = new WeakSet<UploadReference>();
+
+export function releaseWorkspacePreviews(urls: Set<string>) {
+  if (!urls.size) return;
+  const state = useWorkspaceStore.getState();
+  for (const composer of [state, ...Object.values(state.composers)]) {
+    for (const reference of composer.references) {
+      if (reference.file && reference.previewUrl && urls.has(reference.previewUrl)) expiredPreviews.add(reference);
+    }
+  }
+  for (const url of urls) URL.revokeObjectURL(url);
+  urls.clear();
+}
+
+export function restoreComposerPreviews() {
+  const { references, setReferences } = useWorkspaceStore.getState();
+  if (!references.some(ref => expiredPreviews.has(ref))) return references;
+  const restored = references.map(ref => expiredPreviews.has(ref) && ref.file
+    ? { ...ref, previewUrl: URL.createObjectURL(ref.file) }
+    : ref);
+  setReferences(restored);
+  return restored;
+}
 
 useWorkspaceStore.subscribe((state, previous) => {
   if (state.activeComposerSessionId) saveComposer(state.activeComposerSessionId, snapshotComposer(state));

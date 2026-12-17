@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCommerceSlots, IMAGE_PROVIDER_CAPABILITIES, type CommerceGateway, type CommerceTask } from '@zimage/domain';
 import { CommerceWizard } from '@/features/commerce/CommerceWizard';
@@ -15,6 +15,74 @@ beforeEach(() => { sessionStorage.clear(); window.history.replaceState({}, '', '
 const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
 
 describe('commerce navigation and durable drafts', () => {
+  it('does not overwrite an unsent home draft when returning with an apparel prompt', async () => {
+    const props = { gateway: createTestGateway(), ownerKey: 'draft-owner', onNavigate: vi.fn() };
+    const home = <UnifiedWorkspace {...props} route={{ kind: 'home', view: 'image' }} />;
+    const view = render(home);
+    fireEvent.change(await screen.findByLabelText('创作输入'), { target: { value: '暂时保留的内容' } });
+    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
+    fireEvent.change(await screen.findByLabelText('商品名称'), { target: { value: '浅棕外套' } });
+    fireEvent.click(screen.getByRole('button', { name: '带入生图工作台' }));
+    expect(screen.getByText(/生图工作台已有未发送的草稿/)).toBeVisible();
+    expect(props.onNavigate).not.toHaveBeenCalled();
+    view.rerender(home);
+    expect(await screen.findByLabelText('创作输入')).toHaveValue('暂时保留的内容');
+  });
+  it('lists only the current owner’s nonempty drafts and links back to the apparel editor', async () => {
+    const props = { gateway: createTestGateway(), ownerKey: 'draft-owner', onNavigate: vi.fn() };
+    const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
+    fireEvent.change(await screen.findByLabelText('商品名称'), { target: { value: '浅棕色亚麻外套' } });
+    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'clone' }} />);
+    await screen.findByLabelText('上传风格参考图');
+    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home', view: 'image' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
+    const list = within(await screen.findByRole('dialog', { name: '最近草稿' }));
+    expect(await list.findByRole('link', { name: /浅棕色亚麻外套/ })).toHaveAttribute('href', '/create/apparel-catalog');
+    expect(list.queryByRole('link', { name: /未命名商品/ })).toBeNull();
+    view.unmount();
+    render(<UnifiedWorkspace {...props} ownerKey="other-owner" route={{ kind: 'home', view: 'image' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
+    expect(await screen.findByText('还没有可继续的草稿')).toBeVisible();
+    expect(screen.queryByRole('link', { name: /浅棕色亚麻外套/ })).toBeNull();
+  });
+  it('ignores blank size rows but keeps a draft that only contains a custom measurement', async () => {
+    const props = { gateway: createTestGateway(), ownerKey: 'sizes-owner', onNavigate: vi.fn() };
+    const editor = <UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />;
+    const home = <UnifiedWorkspace {...props} route={{ kind: 'home', view: 'image' }} />;
+    const view = render(editor);
+    fireEvent.click(await screen.findByRole('button', { name: '添加尺码' }));
+    fireEvent.click(screen.getByRole('button', { name: '自定义尺寸' }));
+    view.rerender(home);
+    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
+    expect(await screen.findByText('还没有可继续的草稿')).toBeVisible();
+    view.rerender(editor);
+    fireEvent.change(await screen.findByLabelText('第 1 行自定义尺寸 1 名称'), { target: { value: '腰围' } });
+    fireEvent.change(screen.getByLabelText('第 1 行自定义尺寸 1 数值'), { target: { value: '70 cm' } });
+    view.rerender(home);
+    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
+    expect(await screen.findByRole('link', { name: /未命名商品/ })).toHaveAttribute('href', '/create/apparel-catalog');
+  });
+  it('allows text edits but waits for saved photos before adding files or handing off apparel', async () => {
+    render(<UnifiedWorkspace gateway={createTestGateway()} ownerKey="photos-owner" onNavigate={vi.fn()}
+      route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
+    const name = await screen.findByLabelText('商品名称');
+    const key = useWorkspaceStore.getState().activeComposerSessionId!;
+    await waitFor(() => expect(useWorkspaceStore.getState().restoringAttachments[key]).toBeFalsy());
+    const restoring = (busy: boolean) => act(() => {
+      useWorkspaceStore.setState({ restoringAttachments: { [key]: busy } });
+    });
+    restoring(true);
+    fireEvent.change(name, { target: { value: '亚麻衬衫' } });
+    expect(name).toBeEnabled();
+    expect(screen.getByLabelText('主图')).toBeDisabled();
+    expect(screen.getByLabelText('展示照片（可选）')).toBeDisabled();
+    const submit = screen.getByRole('button', { name: '带入生图工作台' });
+    expect(submit).toBeDisabled();
+    restoring(false);
+    expect(name).toHaveValue('亚麻衬衫');
+    expect(screen.getByLabelText('主图')).toBeEnabled();
+    expect(submit).toBeEnabled();
+  });
   it('preserves legacy scenes and real task/view addresses', () => {
     expect(workspaceRoute('/create')).toEqual({ kind: 'catalogue' });
     expect(workspaceRoute('/', 'scene=xhs-poster&platform=xiaohongshu')).toMatchObject({ kind: 'commerce', scene: 'xhs-poster' });
@@ -41,7 +109,9 @@ describe('commerce navigation and durable drafts', () => {
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home' }} />);
     await screen.findByRole('textbox', { name: '创作输入' }, { timeout: 10000 });
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-main' }} />);
-    await screen.findByText('在左侧上传或拖放商品图片，开始创作。');
+    const product = await screen.findByRole('region', { name: 'AI 商品图向导' });
+    expect(within(product).getByLabelText('上传电商参考图')).toBeEnabled();
+    expect(screen.getByRole('button', { name: '请上传产品图' })).toBeDisabled();
     expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('');
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
     await waitFor(() => expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('米白色棉质衬衫，宽松版型。'), { timeout: 10000 });

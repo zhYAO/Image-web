@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react';
 import {
-  ArrowRight, ChevronDown, ChevronLeft, Download, FileArchive, ImagePlus, Info, Pencil, Plus,
-  RefreshCw, RotateCcw, ShieldCheck, SlidersHorizontal, X,
+  ArrowRight, ChevronDown, ChevronLeft, Download, FileArchive, FileImage, ImagePlus, Info, Maximize2, Pencil, Plus,
+  RefreshCw, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Square, X,
 } from 'lucide-react';
 import { MAX_PRODUCT_REFERENCES, PRODUCT_SET_SHOTS, type CommerceGateway, type ProviderCapability, type SetGenerationSettings, type UploadReference } from '@zimage/domain';
 import { ContentDialog } from '@/features/controls/NativeControls';
@@ -45,8 +45,10 @@ export default function ProductSetPlan({
   const index = Math.min(preview, references.length - 1);
   const current = references[index];
   const price = useSetPrice(settings, value.size);
-  const models = capabilities.flatMap(provider => provider.models.map(model => ({ ...model, provider: provider.provider })));
-  const selected = models.find(model => model.id === settings.model && model.provider === settings.provider);
+  const selected = capabilities.find(group => group.provider === settings.provider)?.models.find(model => model.id === settings.model);
+  const specs = selected?.aspectRatios.flatMap(aspectRatio =>
+    selected.resolutions.map(resolution => ({ aspectRatio, resolution, label: aspectRatio + ' · ' + resolution }))) ?? [];
+  const specLabel = settings.aspectRatio + ' · ' + settings.resolution;
   const suggested = productNameFromFile(references[0]?.name);
   const text = description ?? suggested;
   const frozen = busy || recovering;
@@ -84,44 +86,51 @@ export default function ProductSetPlan({
         event.target.value = '';
       }} />
       {current && <>
-        <div className={styles.mainRef}><ReferenceThumbnail reference={current} gateway={gateway} className={styles.thumb} /></div>
-        <div className={styles.filename}><span title={current.name}>{current.name}</span>
-          <button type="button" className={styles.link} disabled={frozen} onClick={() => pick(index)}><RefreshCw size={14} />更换</button>
+        <div className={styles.mainRef}>
+          <ReferenceThumbnail reference={current} gateway={gateway} className={styles.thumb} />
+          <Maximize2 aria-hidden size={16} className={styles.expandRef} />
         </div>
-        <div className={styles.sources}>
-          {references.map((ref, i) => <button key={ref.previewUrl ?? ref.id ?? i} type="button" disabled={frozen}
-            aria-label={`原图 ${i + 1}`} aria-pressed={i === index} onClick={() => setPreview(i)}>
-            <ImagePlus size={13} />{i + 1}</button>)}
-          {references.length < MAX_PRODUCT_REFERENCES && <button type="button" disabled={frozen} onClick={() => pick()} aria-label="添加同款商品图"><Plus size={16} /></button>}
-          <button type="button" disabled={frozen} aria-label="移除当前原图" onClick={() => {
+        <div className={styles.filename}>
+          <FileImage size={16} />
+          <span title={current.name}>{current.name}</span>
+          <button type="button" className={styles.link} disabled={frozen} onClick={() => pick(index)}><RefreshCw size={14} />更换</button>
+          {references.length < MAX_PRODUCT_REFERENCES && <button type="button" disabled={frozen} onClick={() => pick()} aria-label="添加同款商品图" title="添加同款商品图"><Plus size={16} /></button>}
+          <button type="button" disabled={frozen} aria-label="移除当前原图" title="移除当前原图" onClick={() => {
             remove(index); setPreview(0);
             if (references.length === 1) describe(undefined);
           }}><X size={16} /></button>
         </div>
+        {references.length > 1 && <div className={styles.sources}>
+          {references.map((ref, i) => <button key={ref.previewUrl ?? ref.id ?? i} type="button" disabled={frozen}
+            aria-label={`原图 ${i + 1}`} aria-pressed={i === index} onClick={() => setPreview(i)}>
+            <ImagePlus size={13} />{i + 1}</button>)}
+        </div>}
       </>}
-      <label className={styles.description}>商品描述
-        <textarea maxLength={1000} disabled={frozen} value={text} rows={3}
+      <label className={styles.description}>
+        <span>商品描述{description === undefined && text.trim() && <small>取自文件名 · 可修改</small>}</span>
+        <textarea aria-label="商品描述" maxLength={1000} disabled={frozen} value={text} rows={3}
           placeholder="选填，例如赤陶橙头戴式耳机，米白色耳垫" onChange={e => describe(e.target.value)} />
       </label>
-      {!text.trim() ? <small>可留空，直接按原图生成。</small> :
-        description === undefined && <small>根据文件名填写，可直接修改。</small>}
-      <div className={styles.spec}>
-        <div className={styles.heading}><h2>生成规格</h2><span>{settings.resolution}</span></div>
-        <label>画面比例<select disabled={frozen} value={settings.aspectRatio} onChange={e =>
-          setSettings({ ...settings, aspectRatio: e.target.value as SetGenerationSettings['aspectRatio'] })}>
-          {selected?.aspectRatios.map(ratio => <option key={ratio}>{ratio}</option>)}</select></label>
-        <label>图片模型<select disabled={frozen} value={selected?.id ?? ''} onChange={e => {
-          const model = models.find(item => item.id === e.target.value);
-          if (model) setSettings({ provider: model.provider, model: model.id,
-            aspectRatio: model.aspectRatios.includes(settings.aspectRatio) ? settings.aspectRatio : model.aspectRatios[0]!,
-            resolution: model.resolutions[0]! });
-        }}>
-          {!selected && <option value="">请选择模型</option>}
-          {models.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
-        </select></label>
-      </div>
+      {!text.trim() && <small>可留空，直接按原图生成。</small>}
+      <label className={styles.spec}>
+        生成规格
+        <span>
+          <Square aria-hidden size={16} />
+          <select aria-label="生成规格" disabled={frozen || !specs.length} value={specLabel} onChange={event => {
+            const next = specs.find(spec => spec.label === event.target.value);
+            if (next) setSettings({ ...settings, aspectRatio: next.aspectRatio, resolution: next.resolution });
+          }}>
+            {!specs.some(spec => spec.label === specLabel) && <option disabled>{specLabel}</option>}
+            {specs.map(spec => <option key={spec.label}>{spec.label}</option>)}
+          </select>
+          <ChevronDown aria-hidden size={16} />
+        </span>
+      </label>
       <p className={styles.tip}><ShieldCheck size={16} />以第一张原图为准，其他图补充细节。</p>
-      <button type="button" className={styles.link} disabled={frozen} onClick={onAdvanced}><SlidersHorizontal size={15} />高级设置</button>
+      <div className={styles.heading}>
+        <button type="button" className={styles.link} onClick={onClose} disabled={frozen}><ChevronLeft size={15} />返回工作台</button>
+        <button type="button" className={styles.link} disabled={frozen} onClick={onAdvanced}><SlidersHorizontal size={15} />高级设置</button>
+      </div>
     </aside>
     <section className={styles.planning}>
       <div className={styles.planHead}>
@@ -152,17 +161,18 @@ export default function ProductSetPlan({
           {price.warning && <button type="button" className={styles.link} disabled={busy} onClick={price.refresh}>刷新报价</button>}</p>}
         {recovering && !busy && <p role="status"><Info size={15} /> 已保留原方案，请先恢复任务并核对状态。</p>}
         <div className={styles.cost}>
-          <div><strong>{value.size} 张{price.total && ` · ${price.total} 积分`}</strong>
-            <span>{price.unit && `${price.unit} 积分 / 张 · `}{settings.aspectRatio} · {settings.resolution}</span></div>
-          <label className={styles.selectWrap}><FileArchive size={17} />ZIP · {value.format.toUpperCase()}<ChevronDown size={15} />
+          <div>
+            {price.total && <>预计 <strong>{price.total}</strong> 积分</>}
+            <span>{value.size} 张{price.unit && ` × ${price.unit} 积分 / 张`}</span>
+          </div>
+          <label className={styles.selectWrap}><FileArchive size={17} />{value.format.toUpperCase()} / ZIP<ChevronDown size={15} />
             <select value={value.format} disabled={frozen} aria-label="套图下载格式" onChange={e =>
               update({ ...value, format: e.target.value === 'png' ? 'png' : 'jpg' })}>
               <option value="jpg">JPG · 推荐</option><option value="png">PNG · 无损</option>
             </select></label>
         </div>
         <div className={styles.actions}>
-          <button type="button" className={styles.link} onClick={onClose} disabled={frozen}><ChevronLeft size={15} />返回工作台</button>
-          {!recovering && <button type="button" className={styles.secondary} disabled={blocked} onClick={() => onSubmit(false)}>仅生成</button>}
+          {!recovering && <button type="button" className={styles.secondary} disabled={blocked} onClick={() => onSubmit(false)}><Sparkles size={16} />仅生成</button>}
           <button type="button" className={styles.primary} disabled={blocked} onClick={() => onSubmit(true)}>
             {busy ? <span role="status">{busyText ?? '正在提交…'}</span> : recovering ? <>恢复任务<ArrowRight size={17} /></> : <><Download size={17} />确认生成并下载 {value.size} 张</>}
           </button>

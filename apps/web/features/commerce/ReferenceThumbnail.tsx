@@ -7,9 +7,10 @@ interface Props {
   reference: UploadReference;
   gateway?: CommerceGateway;
   className?: string;
+  previewEnabled?: boolean;
 }
 
-export function ReferenceThumbnail({ reference, gateway, className }: Props) {
+export function ReferenceThumbnail({ reference, gateway, className, previewEnabled }: Props) {
   const { id, name, previewUrl } = reference;
   const [signed, setSigned] = useState<{ id: string; url?: string }>();
   const [failed, setFailed] = useState<string>();
@@ -27,7 +28,7 @@ export function ReferenceThumbnail({ reference, gateway, className }: Props) {
   }, [gateway, local, id, failed]);
 
   if (url && url !== failed) return (
-    <PreviewImage src={url} rootClassName={className} width={80} height={80}
+    <PreviewImage previewEnabled={previewEnabled} src={url} rootClassName={className} width={80} height={80}
       style={{ objectFit: 'contain' }} alt={name} onError={() => setFailed(url)} />
   );
   return failed || (signed && signed.id === id)

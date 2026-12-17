@@ -22,7 +22,7 @@ it("does not transfer old owner data after changing the apparel workspace owner"
   const old = render(<ApparelWorkspace {...props} task={task} onPrepareModelPrompt={prepare} />);
   old.unmount();
   render(<ApparelWorkspace {...props} ownerKey="owner-B" onPrepareModelPrompt={prepare} />);
-  fireEvent.click(screen.getByRole("button", { name: "前往生图工作台" }));
+  fireEvent.click(screen.getByRole("button", { name: "带入生图工作台" }));
   expect(prepare).not.toHaveBeenCalled();
 });
 it('does not click an old apparel ZIP after download resolves under a new mount', async () => {
@@ -41,4 +41,33 @@ it('does not click an old apparel ZIP after download resolves under a new mount'
   await act(async () => { finish(new Blob(['owner A private zip'])); });
   expect(create).not.toHaveBeenCalled();
   expect(click).not.toHaveBeenCalled();
+});
+
+it('keeps multiple apparel photos and sparse size rows together when handed to the Vite composer', () => {
+  const prepare = vi.fn<(prompt: string, photos: unknown[]) => boolean>(() => true);
+  const files = ['front.jpg', 'detail.jpg'].map(name => new File(['jpeg'], name, { type: 'image/jpeg' }));
+  const references = files.map(file => ({ file, name: file.name, size: file.size, mimeType: file.type,
+    previewUrl: 'blob:' + file.name, status: 'ready' as const }));
+  const view = render(<ApparelWorkspace {...props} onPrepareModelPrompt={prepare} />);
+  const picker = screen.getByLabelText('主图') as HTMLInputElement;
+  expect(picker.multiple).toBe(true);
+  fireEvent.change(picker, { target: { files } });
+  expect(props.onReferenceAdd).toHaveBeenCalledWith(files);
+  view.rerender(<NavigationProvider><ApparelWorkspace {...props} references={references} onPrepareModelPrompt={prepare} /></NavigationProvider>);
+  expect(screen.getAllByRole('button', { name: /^移除 .*jpg$/ })).toHaveLength(2);
+  expect(screen.getAllByLabelText('主图')).toHaveLength(1);
+  const input = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('添加尺码');
+  input('第 1 行尺码', 'M');
+  input('第 1 行胸围', '102 cm');
+  click('添加尺码');
+  input('第 2 行尺码', 'L');
+  expect(screen.queryByRole('combobox', { name: /模型/ })).toBeNull();
+  click('带入生图工作台');
+  expect(prepare).toHaveBeenCalledWith(expect.stringContaining('胸围："102 cm"'), references);
+  const prompt = String(prepare.mock.calls[0]?.[0]);
+  expect(prompt).toContain('尺码："L"');
+  expect(prompt).not.toContain('肩宽：');
+  expect(prompt).not.toContain('袖长：');
 });

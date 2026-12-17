@@ -83,7 +83,7 @@ export async function POST(request: Request) {
     const admin = createSupabaseAdminClient();
     if (creditsEnabled())
       return billedChat(admin, userId, input, request, correlationId);
-    if (input.chatModel && !isActiveChatModel(input.chatModel)) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '所选聊天模型不受支持，请选择 GPT-6.1 Sol。' });
+    if (input.chatModel && !isActiveChatModel(input.chatModel)) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '当前对话配置已失效，请刷新页面后重试。' });
     if (resolveChatProvider(input.chatModel).edgeRelay) throw new ApiRouteError({ code: 'service_not_ready', status: 503, retryable: false, message: '聊天服务需要先开启积分授权。' });
     const store = new SupabaseChatStore(admin);
     await store.assertProviderAvailable(

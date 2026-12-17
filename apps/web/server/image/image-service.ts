@@ -108,7 +108,7 @@ export async function prepareImageSubmission(
     || !capability.aspectRatios.includes(request.params.aspectRatio)
     || !capability.resolutions.includes(request.params.resolution)
   ) {
-    throw invalidSelection('所选模型不支持当前生成参数。');
+    throw invalidSelection('请检查图片比例、分辨率和生成张数。');
   }
 
   const config = {

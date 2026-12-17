@@ -1,7 +1,8 @@
 "use client";
 
 import { CommercePackageRecoveryList } from '@/features/commerce/CommercePackageRecoveryList';
-import { Glass } from "@/features/brand/Glass";
+import r from "@/features/workspace/records.module.css";
+import s from "@/features/account/account.module.css";
 import { ContentDialog } from '@/features/controls/NativeControls';
 import {
   createContext,
@@ -15,7 +16,7 @@ import {
 } from "react";
 import Link from "next/link";
 
-import { Coins } from "lucide-react";
+import { ChevronRight, Coins, Info } from "lucide-react";
 import {
   IMAGE_PROVIDER_CAPABILITIES,
   isActiveChatModel,
@@ -153,7 +154,12 @@ function OwnerCreditsProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   );
 }
-export function CreditFee({ items }: { items: CreditItem[] }) {
+export function CreditFee({ items, compact = false, quoteOnly = false }: {
+  items: CreditItem[];
+  compact?: boolean;
+  /** For inline choices inside another button. Never render links or controls here. */
+  quoteOnly?: boolean;
+}) {
   const state = useCredits();
   if (!state.present) return null;
   if (state.catalog?.enabled === false)
@@ -162,20 +168,21 @@ export function CreditFee({ items }: { items: CreditItem[] }) {
     return (
       <small className="credit-fee">
         {state.error ?? "正在获取积分报价…"}{" "}
-        <button type="button" onClick={state.refresh}>
+        {!quoteOnly && <button type="button" onClick={state.refresh}>
           刷新
-        </button>
+        </button>}
       </small>
     );
   let quote;
   try {
     quote = quoteCredits(state.catalog, items);
   } catch {}
-  if (!quote) return <small className="credit-fee">所选模型报价暂不可用</small>;
+  if (!quote) return <small className="credit-fee">当前规格报价暂不可用</small>;
+  if (quoteOnly) return <small className="credit-fee">{formatCredits(quote.totalMinor)} 积分</small>;
   return (
-    <small className="credit-fee">
+    <small className="credit-fee" title={compact ? "按实际输入和输出用量结算，多余积分退回。停止后仍会结算可核实的用量，未知用量待核对。" : undefined}>
       {items[0]?.operation==='chat'&&quote.rateVersion?'最高冻结':'本次'} {formatCredits(quote.totalMinor)} 积分
-      {items[0]?.operation==='chat'&&quote.rateVersion&&<span> · 按实际输入/输出 token 结算，多余退回；停止后可核实用量照常结算，未知用量待核对。</span>}
+      {!compact&&items[0]?.operation==='chat'&&quote.rateVersion&&<span> · 按实际输入/输出 token 结算，多余退回；停止后可核实用量照常结算，未知用量待核对。</span>}
       {quote.totalMinor > state.wallet.availableMinor && (
         <>
           {" "}
@@ -286,6 +293,7 @@ export function CreditBalance() {
         {state.wallet
           ? `${formatCredits(state.wallet.availableMinor)} 积分`
           : "积分详情"}
+        <ChevronRight size={14} aria-hidden />
       </button>
       <ContentDialog
         open={open}
@@ -308,6 +316,9 @@ export function CreditBalance() {
 export function CreditAccount() {
   const state = useCreditDisplay();
   const [ledger, setLedger] = useState<CreditLedger>();
+  const [limit, setLimit] = useState(5);
+  const [detail, setDetail] = useState<CreditLedger["items"][number]>();
+  const [showPrices, setShowPrices] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async (cursor?: string) => {
@@ -342,44 +353,76 @@ export function CreditAccount() {
     release: "退回",
     review: "待核对",
   };
+  const operations: Record<string, string> = { image: "图片生成", chat: "对话", optimize: "提示词优化" };
+  const rows = ledger?.items.slice(0, limit);
+  const remaining = ledger && ledger.items.length > limit;
   return (
-    <section aria-label="积分账户" className="zi-credit-account">
-      <CommercePackageRecoveryList/>
-      <Glass as="section" className="zi-account-card" aria-labelledby="zi-credit-title">
-        <div className="zi-card-heading"><h2 id="zi-credit-title">我的积分</h2><span>创作消耗，一目了然</span></div>
-        <div className="zi-credit-overview">
-          <div><span>可用积分</span><strong>{state.wallet ? formatCredits(state.wallet.availableMinor) : "—"}<small>CREDITS</small></strong></div>
-          <div className="zi-credit-emblem" aria-hidden="true"><Coins /></div>
-        </div>
-        <div className="zi-balance-grid">
-          <div><span>冻结积分</span><strong>{state.wallet ? formatCredits(state.wallet.frozenMinor) : "—"}</strong></div>
-          <div><span>累计消费</span><strong>{state.wallet ? formatCredits(state.wallet.spentMinor) : "—"}</strong></div>
-        </div>
-        <details className="zi-details"><summary>模型价格与计费说明</summary><Prices catalog={state.catalog} /></details>
-        <p className="zi-local-note">验证账号一次性获赠 10.00 积分，非每日重置。</p>
-        {state.error && <p className="zi-feedback" role="alert">{state.error}</p>}
-      </Glass>
-      <Glass as="section" className="zi-account-card" aria-labelledby="zi-ledger-title">
-        <div className="zi-card-heading"><h2 id="zi-ledger-title">积分流水</h2><span>创作记录</span></div>
-        {error && <p className="zi-feedback" role="alert">{error} <button className="zi-text-button" type="button" onClick={() => void load()}>重试</button></p>}
-        <div className="zi-table-wrap">
-          <table className="zi-ledger">
-            <caption className="sr-only">积分流水</caption>
-            <thead><tr><th scope="col">时间 / 用途</th><th scope="col">类型</th><th scope="col">积分</th></tr></thead>
-            <tbody>
-              {ledger?.items.map((row) => (
-                <tr key={row.id}>
-                  <td><strong>{row.model ?? row.reason ?? "账号操作"}</strong><small>{new Date(row.createdAt).toLocaleString("zh-CN")}</small></td>
-                  <td><span className="zi-ledger-type">{labels[row.kind] ?? row.kind}{row.status === "needs_review" ? " · 待核对" : ""}</span></td>
-                  <td className={row.kind === "grant" || row.kind === "release" ? "zi-credit-return" : undefined}>{formatCredits(row.amountMinor)}</td>
-                </tr>
-              ))}
-              {ledger?.items.length === 0 && <tr><td colSpan={3}>暂无积分流水。</td></tr>}
-            </tbody>
-          </table>
-        </div>
-        {ledger?.nextCursor && <button className="zi-button zi-secondary" type="button" disabled={busy} onClick={() => void load(ledger.nextCursor!)}>加载更多</button>}
-      </Glass>
+    <section aria-label="积分账户">
+      <div className={s.balances}>
+        <section className={s.balance}>
+          <h2><Coins size={20} />可用积分</h2>
+          <strong>{state.wallet ? formatCredits(state.wallet.availableMinor) : "—"}<small>积分</small></strong>
+          <div className={r.actions}>
+            <p>可用余额已扣除冻结部分</p>
+            <button type="button" onClick={() => setShowPrices(true)}>计费说明 <Info size={15} /></button>
+          </div>
+        </section>
+        <section className={s.balance}>
+          <h2>冻结中</h2>
+          <strong>{state.wallet ? formatCredits(state.wallet.frozenMinor) : "—"}<small>积分</small></strong>
+          <div className={r.actions}>
+            <p>累计消费 {state.wallet ? formatCredits(state.wallet.spentMinor) : "—"} 积分</p>
+            <Link href="/workspace?view=tasks">查看任务<ChevronRight size={15} /></Link>
+          </div>
+        </section>
+      </div>
+      {state.error && <p role="alert">{state.error}</p>}
+      <ContentDialog open={showPrices} title="计费说明" footer={null} onClose={() => setShowPrices(false)}>
+        <Prices catalog={state.catalog} />
+        <p>验证账号一次性获赠 10.00 积分，非每日重置。</p>
+      </ContentDialog>
+      <div className={r.subhead}>
+        <h2>积分流水</h2>{rows && <span>最近 {rows.length} 笔</span>}
+        <Link href="/workspace?view=tasks">任务记录<ChevronRight size={16} /></Link>
+      </div>
+      {error && <p role="alert">{error} <button type="button" onClick={() => void load()}>重试</button></p>}
+      <div className={r.tableWrap}>
+        <table className={`${r.table} ${s.ledger}`} aria-label="积分流水">
+          <thead><tr>{["用途", "类型", "时间", "积分", "查看"].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>
+            {rows?.map(row => (
+              <tr key={row.id}>
+                <td><div className={r.product}><div className={r.thumb}><Coins size={18} /></div>
+                  {operations[row.operation ?? ""] ?? row.model ?? row.reason ?? "账号操作"}</div></td>
+                <td>{labels[row.kind] ?? row.kind}{row.status === "needs_review" ? " · 待核对" : ""}</td>
+                <td><time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString("zh-CN", {
+                  month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+                })}</time></td>
+                <td className={row.kind === "grant" || row.kind === "release" ? s.returned : undefined}>
+                  {row.kind === "grant" || row.kind === "release" ? "+" : ""}{formatCredits(row.amountMinor)}
+                </td>
+                <td><button type="button" onClick={() => setDetail(row)}>明细<ChevronRight size={14} /></button></td>
+              </tr>
+            ))}
+            {!rows?.length && <tr><td colSpan={5}>{busy ? "正在加载积分流水…" : error ? "积分流水暂不可用。" : "暂无积分流水。"}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {ledger && (remaining || ledger.nextCursor) && <button type="button" className={`${r.button} ${r.more}`}
+        disabled={busy} onClick={() => {
+          if (!remaining && ledger.nextCursor) void load(ledger.nextCursor);
+          setLimit(value => value + 5);
+        }}>加载更多</button>}
+      <ContentDialog open={Boolean(detail)} title="积分明细" onClose={() => setDetail(undefined)} footer={null}>
+        {detail && <div className={s.detail}>
+          <p>{labels[detail.kind] ?? detail.kind} · {formatCredits(detail.amountMinor)} 积分</p>
+          <p>{new Date(detail.createdAt).toLocaleString("zh-CN")}</p>
+          {detail.model && <p>{detail.model}</p>}
+          {detail.reason && <p>{detail.reason}</p>}
+          {detail.status === "needs_review" && <p>该笔记录待核对。</p>}
+        </div>}
+      </ContentDialog>
+      <div className={`${r.panel} ${s.recovery}`}><CommercePackageRecoveryList /></div>
     </section>
   );
 }

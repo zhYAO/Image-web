@@ -2,8 +2,6 @@ export const zhCN = {
   composer: {
     addReference: '添加参考图',
     chatMode: '聊天模式',
-    chatModel: '聊天模型',
-    chatModelHint: '聊天模型与图片模型独立选择',
     chatPlaceholder: '聊聊你的想法，或让 AI 帮你完善提示词…',
     imageMode: '生图模式',
     imagePlaceholder: '上传参考图，输入文字描述你想生成的图片…',
@@ -12,7 +10,6 @@ export const zhCN = {
     openMobileConfig: '打开移动端生成配置',
     reference: '参考图',
     submit: '发送创作请求',
-    selectModel: '选择模型',
     serviceDegraded: '服务降级',
     serviceHealthy: '服务正常',
   },

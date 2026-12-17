@@ -1,0 +1,137 @@
+.page {
+  color: var(--z-text);
+  width: min(1360px, calc(100% - 64px));
+  margin: 32px auto 36px;
+  min-width: 0;
+}
+.page :where(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-decoration: none;
+  color: var(--z-primary);
+}
+.page :is(a, button):hover { color: #55348e; }
+.page button:disabled { opacity: .6; cursor: wait; }
+.page :is(h1,h2,p) { margin: 0; }
+.page p { font-size: 14px; line-height: 22px; color: var(--z-muted); }
+.page > p { margin: 12px 0; }
+.head, .subhead, .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.head { margin-bottom: 22px; }
+.head > div { min-width: 0; overflow-wrap: anywhere; }
+.head h1 { font-size: 26px; line-height: 36px; font-weight: 650; margin-bottom: 6px; }
+.subhead { margin: 32px 0 18px; justify-content: flex-start; }
+.subhead h2 { font-size: 20px; font-weight: 620; line-height: 30px; }
+.subhead span { font-size: 13px; color: var(--z-muted); }
+.subhead > a:last-child { margin-left: auto; }
+.page .button {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--z-border);
+  background: var(--z-panel);
+  color: var(--z-text);
+  padding: 8px 24px;
+  flex: none;
+}
+.page .button:hover { background: var(--z-primary-soft); }
+.page .primary { background: var(--z-primary); color: white; border-color: transparent; }
+.page .primary:hover { background: #604098; color: white; }
+.page .more { display: flex; margin: 18px auto 0; }
+.alerts { display: grid; gap: 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.alerts article, .panel {
+  background: var(--z-panel);
+  border: 1px solid var(--z-border);
+  padding: 20px;
+  border-radius: 18px;
+  min-width: 0;
+}
+.alerts article { display: grid; align-content: space-between; gap: 24px; min-height: 178px; }
+.alerts .product { display: flex; gap: 14px; }
+.alerts .thumb { height: 64px; width: 64px; }
+.alerts h2 { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+.product { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.product > div, .product > a { min-width: 0; }
+.product > :is(a,div) { overflow-wrap: anywhere; }
+.product a { color: var(--z-text); }
+.product small { display: block; margin-top: 2px; color: var(--z-muted); }
+.page .thumb {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #f5f3f8;
+  color: #9185a8;
+  flex: none;
+  overflow: hidden;
+}
+.page :is(.thumb,.photo) :is(:global(.zi-control-image), img) {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+  object-fit: cover;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.status { display: inline-block; flex: none; border-radius: 7px; padding: 5px 9px; white-space: nowrap; font-size: 12px; color: #6746a0; background: #f3effb; }
+.status[data-state="ready"] { background: #eaf6f0; color: #21664b; }
+.status[data-state="review"] { background: #fcf4e6; color: #865019; }
+.status[data-state="failed"] { background: #fceded; color: #a2362b; }
+.alerts .status { margin-left: auto; }
+.tableWrap { border: 1px solid var(--z-border); border-radius: 18px; overflow: hidden; background: var(--z-panel); }
+.table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; font-size: 14px; }
+.table :is(th,td) { font-weight: 400; padding: 9px 12px; overflow-wrap: anywhere; color: var(--z-muted); }
+.table th { background: #f0eff5; font-size: 13px; height: 44px; }
+.table td { height: 63px; border-top: 1px solid var(--z-border); }
+.table :is(th,td):first-child { width: 32%; padding-left: 24px; }
+.table :is(th,td):last-child { width: 21%; text-align: right; padding-right: 24px; }
+.table .actions { justify-content: flex-end; flex-wrap: wrap; gap: 4px 12px; }
+.table .actions :is(button,a) { min-height: 34px; }
+.table .actions button { min-width: 30px; }
+.empty { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 200px; padding: 20px; background: var(--z-panel); border-radius: 18px; border: 1px solid var(--z-border); }
+.empty strong { font-size: 16px; font-weight: 500; }
+@container workspace (max-width: 960px) {
+  .page { width: calc(100% - 40px); margin: 24px auto; }
+  .alerts { grid-template-columns: minmax(0, 1fr); }
+  .table :is(th,td) { padding-inline: 6px; }
+  .table :is(th,td):first-child { padding-left: 12px; }
+  .table :is(th,td):last-child { padding-right: 12px; }
+  .page .button { padding-inline: 14px; }
+}
+@container workspace (max-width: 740px) {
+  .page { width: calc(100% - 28px); margin: 18px auto; }
+  .head { align-items: flex-start; margin-bottom: 16px; flex-wrap: wrap; }
+  .head h1 { font-size: 23px; line-height: 31px; }
+  .page .button { min-height: 38px; padding: 7px 12px; }
+  .subhead { margin: 22px 0 14px; gap: 8px; }
+  .subhead h2 { font-size: 18px; }
+  .subhead > span { display: none; }
+  .alerts article, .panel { padding: 14px; min-height: auto; }
+  .alerts .product { gap: 9px; flex-wrap: wrap; }
+  .alerts .thumb { height: 48px; width: 48px; }
+  .alerts .product div { flex: 1; }
+  .alerts .actions { flex-wrap: wrap; }
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .table tr { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; padding: 14px; }
+  .table tr + tr { border-top: 1px solid var(--z-border); }
+  .table :is(td,td:first-child,td:last-child) { width: auto; padding: 0; border: none; height: auto; font-size: 13px; }
+  .table td:first-child { grid-column: 1/-1; }
+  .table td:nth-child(3) { text-align: right; }
+  .product { gap: 10px; }
+}
+.page .photo { display: grid; position: relative; place-items: center; width: 100%; min-width: 0; aspect-ratio: 1; overflow: hidden; border-radius: 14px; background: #edeaf2; }
+.page :is(.photo,.thumb) > span { width: 100%; height: 100%; font-size: 12px; color: var(--z-muted); }
+.page .thumb > span { font-size: 0; }
+.photo > div { width: 100%; height: 100%; min-height: 0; }

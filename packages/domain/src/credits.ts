@@ -122,7 +122,7 @@ export function quoteCredits(
         p.model === item.model &&
         p.resolution === item.resolution,
     );
-    if (!price) throw new Error("所选模型暂无积分价格");
+    if (!price) throw new Error("当前设置暂无积分报价。");
     return {
       ...item,
       unitMinor: price.unitMinor,

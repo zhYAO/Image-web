@@ -61,6 +61,7 @@ describe('image submission service', () => {
       provider: 'legacy-provider',
     }, crypto.randomUUID(), crypto.randomUUID())).rejects.toMatchObject({
       code: 'bad_request',
+      message: '不支持当前生图配置，请刷新页面后重新确认生成设置。',
       status: 400,
     });
     expect(submit).not.toHaveBeenCalled();

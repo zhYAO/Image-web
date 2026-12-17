@@ -63,6 +63,17 @@ describe("credit accounting boundaries", () => {
       "billing_pending",
     );
   });
+  it("keeps service errors actionable when there is no model picker", () => {
+    expect(creditFailure({ message: "image_model_upgrade_required" })).toMatchObject({
+      code: "bad_request", status: 400, retryable: false,
+      message: "不支持当前生图配置，请刷新页面后重新确认生成设置。",
+    });
+    expect(creditFailure({ message: "provider_unavailable" })).toMatchObject({
+      code: "provider_error", status: 503, retryable: false,
+      message: "创作服务暂不可用，请稍后重试。",
+    });
+    expect(creditFailure({ message: "invalid_params" }).message).toBe("请检查生成参数和选中的图片。");
+  });
   it("passes authenticated identity to the only billing RPC", async () => {
     const rpc = vi.fn().mockResolvedValue({
       data: { availableMinor: 1000, frozenMinor: 0, spentMinor: 0 },

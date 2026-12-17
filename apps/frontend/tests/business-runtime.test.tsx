@@ -92,10 +92,13 @@ describe('actual migrated business modules over HTTP fixtures', () => {
   it.each([
     '/create/product-main?platform=amazon&template=white-main#examples',
     '/workspace?scene=clone&platform=taobao',
+    '/create/apparel-catalog',
   ])('preserves a guest commerce destination through login: %s', async href => {
     window.history.replaceState(null, '', href);
     const request = api(false); vi.stubGlobal('fetch', request); mount();
-    await screen.findByRole('heading', { name: '登录' }, { timeout: 20000 });
+    await screen.findByRole('heading', { name: '欢迎回来' }, { timeout: 20000 });
+    expect(screen.getByRole('button', { name: '登录并继续' })).toBeTruthy();
+    if (href.endsWith('apparel-catalog')) expect(screen.getByText('登录后将直接进入「服装商品图」。')).toBeTruthy();
     expect(window.location.pathname).toBe('/login');
     expect(new URLSearchParams(window.location.search).get('returnTo')).toBe(href);
     expect(request.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);

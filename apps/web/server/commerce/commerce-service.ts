@@ -2,6 +2,7 @@ import { creditsEnabled, creditCall } from "@/server/credits/credit-service";
 import {
   COMMERCE_TEMPLATES,
   MODEL_REGISTRY_VERSION,
+  UNSUPPORTED_IMAGE_CONFIG_MESSAGE,
   commerceCreateSchema,
   commerceSaveSchema,
   commerceSubmitSchema,
@@ -40,7 +41,7 @@ interface CommerceRpc {
   }>;
 }
 function failure(message: string) {
-  if (/image_model_upgrade_required|image_model_unavailable/.test(message)) return new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '当前图片模型不受支持或已停用，请选择可用图片模型后重试。' });
+  if (/image_model_upgrade_required|image_model_unavailable/.test(message)) return new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: UNSUPPORTED_IMAGE_CONFIG_MESSAGE });
   if (/invalid_commerce_plan|PGRST202|commerce_not_ready/.test(message))
     return new ApiRouteError({
       code: "service_not_ready",
@@ -52,7 +53,7 @@ function failure(message: string) {
     return new ApiRouteError({
       code: "bad_request",
       status: 400,
-      message: "所选模型不支持当前比例或分辨率，请检查逐图设置。",
+      message: "不支持当前比例或分辨率，请检查逐图设置。",
       retryable: false,
     });
   if (/commerce_brief_incomplete/.test(message))
@@ -158,7 +159,7 @@ async function compile(plan: CommercePlan) {
         slot.referenceIds.length > (capability.maxReferences ?? 10)
       )
         throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false,
-          message: `所选模型不支持当前比例、分辨率或参考图数量；每张最多 ${capability.maxReferences ?? 10} 张参考图。` });
+          message: `请检查比例、分辨率和参考图数量。每张图最多可用 ${capability.maxReferences ?? 10} 张参考图。` });
       let prompt: string;
       try {
         prompt = compileCommerceSlot(plan.brief, slot, plan.templateId, plan.slots);

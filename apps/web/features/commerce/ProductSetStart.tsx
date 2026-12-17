@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRef, useState } from 'react';
-import { ArrowRight, ChevronRight, ImageIcon, ImageUp, MessageCircle, ShieldCheck } from 'lucide-react';
+import { ChevronRight, ImageIcon, ImageUp, Info, MessageCircle, Upload } from 'lucide-react';
 import {
   formatCredits, imageCreditItem, MAX_PRODUCT_REFERENCES, PRODUCT_SET_SHOTS, quoteCredits,
   type ProductSetSize, type SetGenerationSettings,
@@ -46,6 +46,7 @@ export function ProductSetStart({ settings, onFiles, onOther, onAdvanced, busy, 
   const [dragging, setDragging] = useState(false);
   const [issue, setIssue] = useState('');
   const price = useSetPrice(settings, 5);
+  const compactPrice = useSetPrice(settings, 3);
   function accept(files: FileList) {
     if (busy || !files.length) return;
     if (files.length > MAX_PRODUCT_REFERENCES) {
@@ -72,31 +73,33 @@ export function ProductSetStart({ settings, onFiles, onOther, onAdvanced, busy, 
           onDragLeave={() => setDragging(false)}
           onDrop={e => { e.preventDefault(); setDragging(false); accept(e.dataTransfer.files); }}
           onClick={() => input.current?.click()}>
-          <span className={styles.uploadIcon}><ImageUp size={30} strokeWidth={1.7} /></span>
+          <span className={styles.uploadIcon}><ImageUp size={29} /></span>
           <strong>把商品原图拖到这里</strong>
           <span>JPG、PNG 或 WebP · 每张不超过 10 MB</span>
-          <span className={styles.primary}>{busy ? '正在检查图片…' : '上传商品图做套图'}<ArrowRight size={17} /></span>
+          <span className={styles.primary}><Upload size={17} />{busy ? '正在检查图片…' : '上传商品图做套图'}</span>
+          <span>确认方案后才计费</span>
         </button>
         {(issue || error) && <p role="alert" className={styles.warning}>{issue || error}</p>}
         <div className={styles.recommend}>
-          <span className={styles.tag}>推荐</span><b>5 张 · {settings.aspectRatio} · {settings.resolution}</b>
-          <strong>{price.total ? `${price.total} 积分` : price.warning}</strong>
+          <b>推荐 5 张 · {settings.aspectRatio} · {settings.resolution}</b>
+          <span>{price.total ? <>预计 <strong>{price.total}</strong> 积分</> : price.warning}</span>
+          <small>也可改为 3 张{compactPrice.total && `，预计 ${compactPrice.total} 积分`}。</small>
         </div>
-        <p className={styles.tip}><ShieldCheck size={16} />确认生成后才计费，方案可切换为精简 3 张。</p>
-        {onAdvanced && <div className={styles.heading}><button className={styles.link} type="button" onClick={onAdvanced}>自定义张数和版式<ChevronRight size={15} /></button><Link className={styles.link} href="/create">工具目录</Link></div>}
+        <p className={styles.tip}><Info size={16} />可先核对商品和分图方案，再决定是否生成。</p>
+        {onAdvanced && <div className={styles.heading}><button className={styles.link} type="button" onClick={onAdvanced}>自定义张数和版式<ChevronRight size={15} /></button><Link className={styles.link} href="/create">返回工具目录</Link></div>}
       </div>
       <div className={styles.samples}>
         <div className={styles.heading}><h2>套图示例</h2><span>仅展示构图，不会用作你的原图</span></div>
         <div className={styles.mosaic}>{PRODUCT_SET_SHOTS.map((shot, index) =>
           <figure key={shot.role}><ShotExample index={index} priority={index === 0} />
-            <figcaption>0{index + 1} {['白底主图', '配色与外观', '家居场景', '耳垫细节', '佩戴效果'][index]}</figcaption>
+            <figcaption>0{index + 1} {['白底主图', '外观', '场景', '耳垫细节', '佩戴效果'][index]}</figcaption>
           </figure>)}</div>
       </div>
     </div>
     {onOther && <div className={styles.other}>
       <span>其他创作</span>
-      <button type="button" onClick={() => onOther('image')}><ImageIcon size={17} />单张商品图<ChevronRight size={15} /></button>
-      <button type="button" onClick={() => onOther('chat')}><MessageCircle size={17} />先聊想法<ChevronRight size={15} /></button>
+      <button type="button" onClick={() => onOther('image')}><ImageIcon size={17} />单张商品图</button>
+      <button type="button" onClick={() => onOther('chat')}><MessageCircle size={17} />先聊想法</button>
     </div>}
   </section>;
 }

@@ -1,6 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import { ApparelSizes } from "./ApparelSizes";
+import { DraftTextEditor } from "./DraftTextEditor";
+import { sizesFromBrief } from "./apparel-sizes";
 
 import { PreviewImage, ImageGallery } from '@/features/controls/PreviewImage';
 import { CommerceSelect } from "@/features/commerce/CommerceSelect";
@@ -19,7 +21,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HttpApparelGateway } from "@/gateways/http-apparel-gateway";
 
-import { Download, Upload, X } from "lucide-react";
+import { ArrowRight, CircleHelp, Download, ImagePlus, Upload, X } from "lucide-react";
 import {
   loadApparelDraft,
   saveApparelDraft,
@@ -60,20 +62,24 @@ const keyOf = (ref: UploadReference) =>
     : (ref.id ?? ref.name);
 interface Props {
   gateway?: ApparelGateway;
+  onDraftSaved?: (name: string, saved: boolean, shooting?: string) => void;
   sessionId: string;
   ownerKey: string;
   task?: ApparelTask;
   references: UploadReference[];
+  referencesPreparing?: boolean;
   onReferenceAdd: (files: FileList) => void;
   onReferenceRemove: (index: number) => void;
   onPrepareModelPrompt?: (prompt: string, references: UploadReference[]) => boolean;
 }
 export function ApparelWorkspace({
   gateway,
+  onDraftSaved,
   sessionId,
   ownerKey,
   task,
   references,
+  referencesPreparing = false,
   onReferenceAdd,
   onReferenceRemove,
   onPrepareModelPrompt,
@@ -96,6 +102,8 @@ export function ApparelWorkspace({
     () =>
       loadApparelDraft(storageKey) ?? {
         brief: task?.plan.brief ?? empty,
+        sizes: sizesFromBrief(task?.plan.brief ?? empty),
+        shooting: "",
         crop: task?.plan.fabricCrop ?? [0.24, 0.2, 0.76, 0.57],
         roles: {},
         removed: [],
@@ -110,17 +118,21 @@ export function ApparelWorkspace({
     if (!captureOwner()()) return;
     try {
       saveApparelDraft(storageKey, draft);
-    } catch {}
-  }, [captureOwner, storageKey, draft]);
+    } catch {
+      onDraftSaved?.(draft.brief.name, false, draft.shooting);
+      return;
+    }
+    onDraftSaved?.(draft.brief.name, true, draft.shooting);
+  }, [captureOwner, storageKey, draft, onDraftSaved]);
   const update = (patch: Partial<ApparelDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
   const roleOf = (ref: UploadReference) => {
     const explicit = draft.roles[keyOf(ref)];
-    if (explicit) return explicit;
+    if (explicit) return explicit.startsWith("main-") ? "main" : explicit;
     if (!ref.id || draft.removed.includes(ref.id)) return "unused";
     const main = task?.plan.sources.mains.indexOf(ref.id) ?? -1;
     return main >= 0
-      ? `main-${main}`
+      ? "main"
       : ref.id === task?.plan.sources.logo
         ? "logo"
         : task?.plan.sources.displays.some((item) => item.id === ref.id)
@@ -158,10 +170,17 @@ export function ApparelWorkspace({
       )
         materials.push(ref);
   }
-  const group = (role: string) =>
-    materials.filter((ref) => roleOf(ref) === role);
+  // The first reference is also the cover in the studio and result view.
+  // Keep pick order within each role and leave the upload list intact for removal.
+  const order = ["main", "display", "logo"];
+  const selected = materials.filter(ref => ref.file && roleOf(ref) !== "unused")
+    .sort((a, b) => order.indexOf(roleOf(a)) - order.indexOf(roleOf(b)));
+  const single = selected.length === 1 ? selected[0] : undefined;
+  const saved = materials.filter(ref => !ref.file && roleOf(ref) !== "unused");
+  const full = selected.length >= MAX_DIRECT_REFERENCES;
+  const photosBusy = busy || referencesPreparing;
   const add = (files: FileList | null, role: string) => {
-    if (!files) return;
+    if (photosBusy || !files?.length) return;
     const list = Array.from(files),
       expected = role === "logo" ? "image/png" : "image/jpeg";
     if (
@@ -174,16 +193,12 @@ export function ApparelWorkspace({
       );
       return;
     }
-    if (materials.filter((ref) => ref.file && roleOf(ref) !== "unused").length + list.length > MAX_DIRECT_REFERENCES) {
+    if (selected.length + list.length > MAX_DIRECT_REFERENCES) {
       setError(`生图最多支持 ${MAX_DIRECT_REFERENCES} 张参考图。`);
       return;
     }
-    if (group(role).filter((ref) => ref.file).length + list.length > (role === "display" ? MAX_DIRECT_REFERENCES : 1)) {
-      setError(
-        role === "display"
-          ? `展示照片最多 ${MAX_DIRECT_REFERENCES} 张。`
-          : "请先移除当前图片再替换。",
-      );
+    if (role === "logo" && (list.length > 1 || selected.some(ref => roleOf(ref) === "logo"))) {
+      setError("请先移除当前 Logo 再替换。");
       return;
     }
     const keys = list.map((file) =>
@@ -214,6 +229,7 @@ export function ApparelWorkspace({
     onReferenceAdd(files);
   };
   const remove = (ref: UploadReference) => {
+    setError(undefined);
     const index = references.indexOf(ref);
     if (index >= 0) onReferenceRemove(index);
     update({
@@ -239,11 +255,10 @@ export function ApparelWorkspace({
     }
   };
   const prepare = () => {
-    if (!captureOwner()() || !onPrepareModelPrompt) return;
+    if (photosBusy || !captureOwner()() || !onPrepareModelPrompt) return;
     setError(undefined);
     try {
-      const selected = materials.filter((ref) => ref.file && roleOf(ref) !== "unused");
-      const prompt = buildApparelModelPrompt(draft.brief, selected.map(roleOf));
+      const prompt = buildApparelModelPrompt(draft.brief, selected.map(roleOf), draft.sizes, draft.shooting);
       if (!onPrepareModelPrompt(prompt, selected)) setError("生图工作台已有未发送的草稿或参考图；请先处理那份草稿。");
     } catch (error) {
       setError(error instanceof Error ? error.message : "请检查服装照片与商品名称。");
@@ -268,60 +283,38 @@ export function ApparelWorkspace({
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
-  const upload = (title: string, role: string) => (
-    <div className={styles.upload} key={role}>
-      <strong>{title}</strong>
-      {group(role).map((ref) => (
-        <div className={styles.material} key={keyOf(ref)}>
-          {ref.previewUrl && (
-            <PreviewImage
-              src={ref.previewUrl}
-              alt={ref.name}
-              width={58}
-              height={70}
-              style={{ objectFit: "cover" }}
-            />
-          )}
-          <span>{ref.name}</span>
-          <button
-            type="button"
-            disabled={busy}
-            aria-label={`移除 ${ref.name}`}
-            onClick={() => remove(ref)}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      ))}
-      <label className={styles.file}>
-        <Upload size={14} />
-        {group(role).length ? "添加照片" : "上传图片"}
-        <input
-          aria-label={title}
-          type="file"
-          accept={role === "logo" ? "image/png" : "image/jpeg"}
-          multiple={role === "display"}
-          disabled={
-            busy || (role !== "display" && group(role).some((ref) => ref.file))
-          }
-          onChange={(event) => {
-            add(event.target.files, role);
-            event.target.value = "";
-          }}
-        />
-      </label>
+  const upload = (title: string, role: "main" | "display" | "logo") => (
+    <label className={styles.file}>
+      <Upload size={15} />
+      {role === "main" ? (selected.some(ref => roleOf(ref) === role) ? "添加主图" : "上传主图") : title}
+      <input
+        aria-label={title}
+        type="file"
+        accept={role === "logo" ? "image/png" : "image/jpeg"}
+        multiple={role !== "logo"}
+        disabled={photosBusy}
+        onChange={(event) => {
+          add(event.target.files, role);
+          event.target.value = "";
+        }}
+      />
+    </label>
+  );
+  const material = (ref: UploadReference) => (
+    <div className={styles.material} key={keyOf(ref)} title={ref.name}>
+      {ref.previewUrl && <PreviewImage src={ref.previewUrl} alt={ref.name} />}
+      {(!ref.previewUrl || ref !== single) && <span>{ref.name}</span>}
+      <button type="button" disabled={photosBusy} aria-label={`移除 ${ref.name}`} onClick={() => remove(ref)}>
+        <X size={14} />
+      </button>
     </div>
   );
   const fields: Array<
     [keyof Omit<ApparelBrief, "measurements">, string, boolean?]
   > = [
-    ["name", "商品名称"],
-    ["color", "颜色"],
     ["sku", "款号"],
-    ["size", "上架尺码"],
     ["composition", "面料成分", true],
     ["care", "洗涤方式", true],
-    ["weightRecommendation", "体重推荐"],
     ["design", "Design", true],
     ["fabric", "Fabric", true],
   ];
@@ -334,6 +327,8 @@ export function ApparelWorkspace({
     if (!task) return;
     update({
       brief: task.plan.brief,
+      sizes: sizesFromBrief(task.plan.brief),
+      shooting: "",
       crop: task.plan.fabricCrop,
       roles: {},
       removed: [],
@@ -343,15 +338,25 @@ export function ApparelWorkspace({
     });
     setError(undefined);
   };
+  const example = (item: typeof examplePages[number], index: number) => (
+    <PreviewImage
+      key={item.file}
+      previewOrder={index}
+      src={publicAssetUrl(`/commerce/apparel-v2/${item.file}.${index === 0 ? "jpg" : "webp"}`)}
+      alt={`原创 AI 服装示例 · ${item.title}`}
+      loading={index === 0 ? "eager" : "lazy"}
+      fullSource={publicAssetUrl(`/commerce/apparel-v2/${item.file}.jpg`)}
+    />
+  );
   return (
-    <div className={styles.page}>
-      <nav className={styles.breadcrumb} aria-label="工具导航"><Link href="/create">工具目录</Link><span>/</span><h1>服装商品图片</h1></nav>
-    <section className={styles.workspace}>
+    <section className={styles.workspace} aria-label="服装商品图">
       <div className={styles.form}>
         <div className={styles.formScroll}>
-        <header>
-          <h1>服装商品图片</h1>
-          <p>上传服装照片或填写商品名称即可继续。提示词可编辑，发送后才扣费。</p>
+        <header className={styles.sectionHead}>
+          <h2>商品资料</h2>
+          <span className={styles.tag} aria-live="polite">
+            {referencesPreparing ? "正在恢复照片…" : `${selected.length} 张参考图`}
+          </span>
         </header>
         {stale && (
           <p role="status">
@@ -362,20 +367,57 @@ export function ApparelWorkspace({
             </button>
           </p>
         )}
-        <fieldset disabled={busy}>
-          <legend>商品照片</legend>
-          <p>最多 {MAX_DIRECT_REFERENCES} 张，包含 Logo。{task && "历史任务中的照片需重新上传才会传入新提示词。"}</p>
-          <div className={styles.mains}>
-            {Array.from({ length: 5 }, (_, i) =>
-              upload(`主图 ${i + 1}`, `main-${i}`),
-            )}
-          </div>
-          {upload("展示照片（可选）", "display")}
-          {upload("透明 PNG Logo", "logo")}
+        <fieldset disabled={busy} aria-label="商品照片">
+          <ImageGallery>
+            <div className={styles.product}>
+              {single && material(single)}
+              {!selected.length && <label className={styles.drop}>
+                <ImagePlus size={23} />
+                上传主图
+                <input aria-label="主图" type="file" accept="image/jpeg" multiple disabled={photosBusy}
+                  onChange={event => { add(event.target.files, "main"); event.target.value = ""; }} />
+              </label>}
+              <div className={styles.identity}>
+                <input aria-label="商品名称" placeholder="填写商品名称" value={draft.brief.name}
+                  maxLength={apparelBriefSchema.shape.name.maxLength ?? undefined}
+                  onChange={event => patch("name", event.target.value)} />
+                <input aria-label="颜色" placeholder="颜色（选填）" value={draft.brief.color}
+                  maxLength={apparelBriefSchema.shape.color.maxLength ?? undefined}
+                  onChange={event => patch("color", event.target.value)} />
+                {!selected.length && <small>上传服装照片或填写商品名称</small>}
+                {single && <small className={styles.photoMeta}>
+                  {roleOf(single) === "logo" ? "品牌 Logo" : roleOf(single) === "display" ? "展示照片" : "商品主图"}
+                  {single.previewUrl && <span title={single.name}>{single.name}</span>}
+                </small>}
+              </div>
+              {selected.length > 1 && <div className={styles.materials}>{selected.map(material)}</div>}
+            </div>
+          </ImageGallery>
+          {!full && <div className={styles.pickers}>
+            {!!selected.length && upload("主图", "main")}
+            {upload("展示照片（可选）", "display")}
+            {!selected.some(ref => roleOf(ref) === "logo") && upload("透明 PNG Logo", "logo")}
+          </div>}
+          {!!saved.length && <details className={styles.extra}>
+            <summary>历史素材 · 需重新上传才能带入工作台</summary>
+            <div className={styles.materials}>{saved.map(material)}</div>
+          </details>}
         </fieldset>
-        <fieldset disabled={busy}>
-          <legend>商品资料</legend>
-          <p>有服装照片时，以下内容均可选填。未知信息可留空。</p>
+        <div className={styles.shooting}>
+          <div className={styles.sectionHead}>
+            <h3>陈列与拍摄</h3>
+            <DraftTextEditor title="陈列与拍摄" label="拍摄要求" disabled={busy}
+              placeholder="描述要保留的服装细节、模特姿势和拍摄背景（选填）"
+              value={draft.shooting} onApply={shooting => update({ shooting })} />
+          </div>
+          <textarea aria-label="陈列与拍摄" rows={3} maxLength={2000} disabled={busy}
+            placeholder="描述要保留的服装细节、模特姿势和拍摄背景（选填）"
+            value={draft.shooting} onChange={event => update({ shooting: event.target.value })} />
+        </div>
+        <p className={styles.hint}><ImagePlus size={17}/>可带入最多 {MAX_DIRECT_REFERENCES} 张参考图，含 Logo。照片支持 JPEG。</p>
+        <ApparelSizes rows={draft.sizes} onChange={sizes => update({ sizes })} />
+        <details className={styles.extra}>
+          <summary>更多商品资料 <small>选填</small></summary>
           <div className={styles.fields}>
             {fields.map(([field, title, long]) => (
               <label key={field} className={long ? styles.wide : undefined}>
@@ -398,49 +440,23 @@ export function ApparelWorkspace({
                 )}
               </label>
             ))}
-            {(["length", "chest", "shoulder", "sleeve"] as const).map(
-              (field, i) => (
-                <label key={field}>
-                  {["衣长", "胸围", "肩宽", "袖长"][i]}
-                  <input
-                    aria-label={["衣长", "胸围", "肩宽", "袖长"][i]}
-                    value={draft.brief.measurements[field]}
-                    maxLength={80}
-                    onChange={(event) =>
-                      update({
-                        brief: {
-                          ...draft.brief,
-                          measurements: {
-                            ...draft.brief.measurements,
-                            [field]: event.target.value,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </label>
-              ),
-            )}
           </div>
-        </fieldset>
+        </details>
         </div>
         <footer className={styles.actionBar}>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
-        )}
-        <div className={styles.actions}>
-          <button type="button" className={styles.primary} disabled={busy || stale || !onPrepareModelPrompt} onClick={prepare}>
-            前往生图工作台
+          <p>将照片和描述带入生图工作台。</p>
+          <p>确认生成图片后才会计费。</p>
+          {error && <p role="alert" className={styles.error}>{error}</p>}
+          <button type="button" className={styles.primary} disabled={photosBusy || stale || !onPrepareModelPrompt} onClick={prepare}>
+            带入生图工作台 <ArrowRight size={16} />
           </button>
-        </div>
         </footer>
       </div>
-      <aside className={`${styles.preview} ${!task?.runs.length ? styles.previewWithExamples : ""}`}>
+      <aside className={styles.preview}>
         <header>
-          <div><span className={styles.overline}>APPAREL STUDIO</span><h2>{task?.runs.length ? "历史整套效果" : "整套效果示例"}</h2></div>
-          {task && (
+          <h2>{task?.runs.length ? "历史整套效果" : "拍摄效果示例"}</h2>
+          {!task?.runs.length && <small className={styles.previewHint}>点击图片放大</small>}
+          {task && task.runs.length > 0 && (
             <span>
               方案 v{task.revision} · 版式 {APPAREL_LAYOUT_VERSION}
             </span>
@@ -511,30 +527,28 @@ export function ApparelWorkspace({
         ) : (
           <section className={styles.examples} aria-label="服装排版效果示例">
             <ImageGallery>
-              <div className={styles.results}>
-                {examplePages.map((example) => (
-                  <figure key={example.file}>
-                    <PreviewImage
-                      src={publicAssetUrl(`/commerce/apparel-v2/${example.file}.webp`)}
-                      alt={`原创 AI 服装示例 · ${example.title}`}
-                      loading="lazy"
-                      fullSource={publicAssetUrl(`/commerce/apparel-v2/${example.file}.jpg`)}
-                    />
-                    <figcaption>{example.title}<small>{example.width} × {example.height}</small></figcaption>
-                  </figure>
-                ))}
-              </div>
-            </ImageGallery>
-            <details className={styles.exampleNotes}>
-              <summary>示例与历史成品说明</summary>
+              <div className={styles.gallery}>{examplePages.slice(0, 4).map(example)}</div>
+              <details className={styles.exampleNotes}>
+                <summary title="示例与历史成品说明">
+                  <CircleHelp size={16} /><span>示例与历史成品说明</span>
+                </summary>
+                <div className={styles.results}>
+                  {examplePages.slice(4).map((item, index) => (
+                    <figure key={item.file}>
+                      {example(item, index + 4)}
+                      <figcaption>{item.title} · {item.width} × {item.height}</figcaption>
+                    </figure>
+                  ))}
+                </div>
               <p>原创 AI 示例 · 虚构商品，仅展示历史固定排版。示例资料不会填入你的方案。</p>
               <p>历史版式包含 5 张 750 × 1000 主图及 790 px 宽的详情模块。点击示例可查看原始 JPEG。</p>
-              <p>当前流程根据商品资料准备中文提示词，前往生图工作台后可编辑，发送后按所选模型生图和计费。</p>
+              <p>当前流程根据商品资料准备中文提示词，带入生图工作台后可编辑，确认生成后计费。</p>
               <p>历史固定排版成品原定保留 90 天，实际有效期以任务记录为准。未过期的成品仍可下载。</p>
-            </details>
+              </details>
+            </ImageGallery>
           </section>
         )}
       </aside>
-    </section></div>
+    </section>
   );
 }

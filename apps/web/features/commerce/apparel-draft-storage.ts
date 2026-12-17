@@ -1,8 +1,11 @@
 import { apparelPlanSchema, type ApparelBrief } from "@zimage/domain";
+import { sizeFields, sizeRowSchema, sizesFromBrief, type SizeRow } from "./apparel-sizes";
 import { z } from "zod";
 export const APPAREL_DRAFT_PREFIX = "zimage:apparel-draft:v1:";
 export interface ApparelDraft {
   brief: ApparelBrief;
+  sizes: SizeRow[];
+  shooting: string;
   crop: [number, number, number, number];
   roles: Record<string, string>;
   removed: string[];
@@ -20,6 +23,8 @@ export interface ApparelDraft {
 const record = z.object({
   savedAt: z.number(),
   draft: z.object({
+    sizes: z.array(sizeRowSchema).optional(),
+    shooting: z.string().default(""),
     brief: z.object({
       name: z.string(),
       sku: z.string(),
@@ -55,12 +60,17 @@ const record = z.object({
   }),
 });
 export function loadApparelDraft(key: string): ApparelDraft | undefined {
+  return readApparelDraft(key)?.draft;
+}
+export function readApparelDraft(key: string): { draft: ApparelDraft; savedAt: number } | undefined {
   try {
     const parsed = record.safeParse(
       JSON.parse(sessionStorage.getItem(APPAREL_DRAFT_PREFIX + key) ?? "null"),
     );
-    if (parsed.success && Date.now() - parsed.data.savedAt < 86400000)
-      return parsed.data.draft;
+    if (parsed.success && Date.now() - parsed.data.savedAt < 86400000) {
+      const { draft } = parsed.data;
+      return { savedAt: parsed.data.savedAt, draft: { ...draft, sizes: draft.sizes ?? sizesFromBrief(draft.brief) } };
+    }
   } catch {}
   return;
 }
@@ -72,4 +82,13 @@ export function saveApparelDraft(key: string, draft: ApparelDraft) {
 }
 export function hasApparelDraft(key: string) {
   return Boolean(loadApparelDraft(key + ":new"));
+}
+
+// The legacy size fields remain in brief after migration. Only the editable
+// rows reflect the user's current measurements, including any deletions.
+export function hasApparelDetails({ brief, sizes, shooting }: ApparelDraft) {
+  return [brief.name, brief.color, brief.sku, brief.composition, brief.care, brief.design, brief.fabric, shooting]
+    .some(value => value.trim()) || sizes.some(row =>
+      sizeFields.some(([key]) => row[key].trim()) || row.extra.some(item => item.name.trim() || item.value.trim())
+    );
 }

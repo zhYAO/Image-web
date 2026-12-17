@@ -39,7 +39,7 @@ describe("trusted commerce service", () => {
     const legacy={...plan,slots:plan.slots.map(slot=>({...slot,model:'legacy-image-model'})),id:crypto.randomUUID(),sessionId,revision:1,createdAt:'now',updatedAt:'now',runs:[],selections:[]};
     const rpc=vi.fn().mockResolvedValueOnce({data:legacy,error:null}).mockResolvedValueOnce({data:null,error:null});
     expect(await createCommerceService({rpc}).dispatch(userId,'get',legacy.id,{},crypto.randomUUID())).toMatchObject({slots:legacy.slots});
-    await expect(createCommerceService({rpc}).dispatch(userId,'save',legacy.id,{requestId:crypto.randomUUID(),expectedRevision:1,plan:legacy},crypto.randomUUID())).rejects.toThrow("当前图片模型不受支持或已停用，请选择可用图片模型后重试。");
+    await expect(createCommerceService({rpc}).dispatch(userId,'save',legacy.id,{requestId:crypto.randomUUID(),expectedRevision:1,plan:legacy},crypto.randomUUID())).rejects.toThrow("不支持当前生图配置，请刷新页面后重新确认生成设置。");
     expect(rpc.mock.calls).toHaveLength(2);
   });
 

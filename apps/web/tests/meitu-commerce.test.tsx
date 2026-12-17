@@ -308,6 +308,51 @@ describe("Meitu commerce workflow contracts", () => {
       screen.getByRole("region", { name: "mobile 模块顺序" }),
     ).toHaveTextContent(`2. ${moduleName}`);
   });
+  it('switches between four and six detail modules without losing custom copy, order or output settings', async () => {
+    const { props, unmount, gateway } = await wizard('detail');
+    unmount();
+    const create = vi.spyOn(gateway.commerce, 'create');
+    render(<CommerceWizard {...props} listingMode />);
+    expect(screen.queryByRole('combobox', { name: /模型/ })).toBeNull();
+    fireEvent.click(screen.getByLabelText('编辑材质细节'));
+    fireEvent.change(screen.getByLabelText('材质细节模块文案'), { target: { value: '保留亚麻纹理' } });
+    fireEvent.click(screen.getByRole('button', { name: '精简 4 项' }));
+    expect(screen.getByText('4 张图片 · 1K')).toBeVisible();
+    expect(screen.queryByLabelText('编辑材质细节')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '完整 6 项' }));
+    fireEvent.click(screen.getByLabelText('编辑材质细节'));
+    expect(screen.getByLabelText('材质细节模块文案')).toHaveValue('保留亚麻纹理');
+    fireEvent.click(screen.getByRole('button', { name: '下移材质细节' }));
+    fireEvent.change(screen.getByLabelText('A+ 输出规格'), { target: { value: 'advanced' } });
+    expect(screen.getByText('12 张图片 · 1K')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '核对模块内容' }));
+    expect(screen.getByRole('button', { name: '确认生成 12 张' })).toBeVisible();
+    const saved = loadCommerceDraft('unit-draft');
+    expect(saved?.detailModules?.at(-1)).toBe('材质细节');
+    expect(saved?.brief.moduleCopy?.['材质细节']).toBe('保留亚麻纹理');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('uses full-array indices to replace and remove a style when product photos are interleaved', async () => {
+    const first = ref('first.png'), original = ref('original.png'), second = ref('second.png');
+    const { props, unmount } = await wizard('clone', [first, original, second]);
+    unmount();
+    render(<CommerceWizard {...props} listingMode promotedStyleIds={[first.id!, second.id!]} />);
+    expect(screen.getByText('2 张成图')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '查看第 2 张原图' }));
+    fireEvent.change(screen.getByLabelText('参考图 2 要求'), { target: { value: '保留左上角标题' } });
+    const files = [new File(['new photo'], 'new.png', { type: 'image/png' })];
+    fireEvent.change(screen.getByLabelText('更换参考'), { target: { files } });
+    expect(props.onReferenceAdd).toHaveBeenCalledWith(files, 2);
+    const file = files[0]!;
+    const key = `${file.name}:${file.size}:${file.lastModified}`;
+    expect(loadCommerceDraft('unit-draft')?.referenceInstructions?.[key]).toBe('保留左上角标题');
+    fireEvent.click(screen.getByRole('button', { name: '移除参考图 3' }));
+    expect(props.onReferenceRemove).toHaveBeenCalledWith(2);
+    expect(screen.getByLabelText('上传风格参考图')).toHaveAttribute('multiple');
+    expect(screen.queryByRole('combobox', { name: /模型/ })).toBeNull();
+  });
+
   it('never typesets the fallback task name on reference-only clones', async () => {
     const { gateway } = await wizard('clone');
     const create = vi.spyOn(gateway.commerce, 'create');

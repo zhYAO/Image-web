@@ -2,7 +2,7 @@ import { ActionButton, StatusBadge, BusyIndicator, InlineNotice } from '@/featur
 import { PreviewImage } from '@/features/controls/PreviewImage';
 import type { GenerationBatch, RecreateScope, TimelineItem } from '@zimage/domain';
 
-import { Bot, Download, ImageOff, RefreshCw, UserRound } from 'lucide-react';
+import { Bot, Download, ImagePlus, ImageOff, RefreshCw, UserRound } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 
@@ -280,6 +280,7 @@ export function WorkspaceTimeline({
   streamingMessageId,
   assistantKeys,
   onDownloadBatch,
+  onInspiration,
   onRecreate,
   onRetryImage,
   onRetryLoad,
@@ -331,9 +332,14 @@ export function WorkspaceTimeline({
         if (item.type === 'message') {
           return (
             <article className={`${styles.message} ${item.role === 'user' ? styles.messageUser : ''}`} key={assistantKeys?.[item.id] ?? item.id}>
-              <div className={styles.avatar}>{item.role === 'user' ? <UserRound size={15} /> : <Bot size={16} />}</div>
+              <div className={styles.avatar}>{item.role === 'user' ? <UserRound size={15} /> : onInspiration ? <BrandMark /> : <Bot size={16} />}</div>
               <div className={`${styles.bubble} ${item.role === 'assistant' ? styles.assistantBubble : ''}`}>
-                {item.role === 'assistant' ? <AssistantMessageContent content={item.content} streaming={item === live && isChatStreaming} /> : item.content}
+                {item.role === 'assistant' ? <>
+                  {onInspiration && <strong className={styles.assistantName}>ZImage</strong>}
+                  <AssistantMessageContent content={item.content} streaming={item === live && isChatStreaming} />
+                  {onInspiration && item !== live && item.content.trim() && <button className={styles.useSuggestion}
+                    type="button" onClick={() => onInspiration(item.content)}><ImagePlus size={17} />用这段建议生图</button>}
+                </> : item.content}
               </div>
             </article>
           );

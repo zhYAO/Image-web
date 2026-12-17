@@ -1,6 +1,7 @@
 import {
   CHAT_PROVIDER_MODELS,
   IMAGE_PROVIDER_CAPABILITIES,
+  UNSUPPORTED_IMAGE_CONFIG_MESSAGE,
   creditCatalogSchema,
   creditLedgerSchema,
   creditQuoteSchema,
@@ -26,7 +27,7 @@ export function creditFailure(
 ): ApiRouteError {
   const message = error?.message ?? "";
   if (/image_model_upgrade_required|image_model_unavailable/.test(message))
-    return new ApiRouteError({ code: 'bad_request', status: 400, message: '当前图片模型不受支持或已停用，请选择可用图片模型后重试。', retryable: false });
+    return new ApiRouteError({ code: 'bad_request', status: 400, message: UNSUPPORTED_IMAGE_CONFIG_MESSAGE, retryable: false });
   if (message.includes("insufficient_credits"))
     return new ApiRouteError({
       code: "insufficient_credits",
@@ -87,14 +88,14 @@ export function creditFailure(
     return new ApiRouteError({
       code: "provider_error",
       status: 503,
-      message: "所选模型暂不可用，请选择其他模型。",
+      message: "创作服务暂不可用，请稍后重试。",
       retryable: false,
     });
   if (/invalid_|no_generations/.test(message))
     return new ApiRouteError({
       code: "bad_request",
       status: 400,
-      message: "请检查当前模型、参数与选中图片。",
+      message: "请检查生成参数和选中的图片。",
       retryable: false,
     });
   return new ApiRouteError({

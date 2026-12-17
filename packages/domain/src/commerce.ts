@@ -329,7 +329,7 @@ export function validateCommercePlan(
       !capability.aspectRatios.includes(slot.aspectRatio) ||
       !capability.resolutions.includes(slot.resolution)
     )
-      throw new Error("所选模型不支持当前尺寸。");
+      throw new Error("暂不支持当前尺寸，请调整比例或分辨率。");
     if (
       new Set(slot.referenceIds).size !== slot.referenceIds.length ||
       slot.referenceIds.some((id) => !references.includes(id)) ||

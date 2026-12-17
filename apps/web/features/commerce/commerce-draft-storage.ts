@@ -35,11 +35,14 @@ export const commerceDraftSchema = z.object({
 export type CommerceDraftState = z.infer<typeof commerceDraftSchema>;
 
 export function loadCommerceDraft(key: string): CommerceDraftState | undefined {
+  return readCommerceDraft(key)?.draft;
+}
+export function readCommerceDraft(key: string): { draft: CommerceDraftState; savedAt: number } | undefined {
   try {
     const record = JSON.parse(sessionStorage.getItem(prefix + key) ?? 'null');
     if (!record || !Number.isFinite(record.savedAt) || Date.now() - record.savedAt > maxAge) return;
     const parsed = commerceDraftSchema.safeParse(record.draft);
-    return parsed.success ? parsed.data : undefined;
+    return parsed.success ? { draft: parsed.data, savedAt: record.savedAt } : undefined;
   } catch { return; }
 }
 export function saveCommerceDraft(key: string, draft: CommerceDraftState) {

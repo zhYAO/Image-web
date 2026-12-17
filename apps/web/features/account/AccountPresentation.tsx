@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import {
-  Archive,
   ArrowLeft,
   ArrowRight,
   SlidersHorizontal,
@@ -12,6 +11,8 @@ import type { FormEvent } from "react";
 import type { Account } from "@zimage/domain";
 import { CreditAccount } from "@/features/credits/CreditsProvider";
 import { Glass } from "@/features/brand/Glass";
+import r from "@/features/workspace/records.module.css";
+import s from "./account.module.css";
 
 type Props = {
   account: Account;
@@ -35,39 +36,19 @@ export function AccountPresentation({
 }: Props) {
   return (
     <>
-      <nav className="zi-topline" aria-label="账号导航">
-        <Link href="/workspace" className="zi-back">
-          <ArrowLeft />
-          <span>返回工作区</span>
-        </Link>
-        <span className="zi-eyebrow">YOUR CREATIVE SPACE</span>
-      </nav>
-      <header className="zi-account-hero">
-        <div className="zi-account-identity">
-          <div className="zi-profile-avatar" aria-hidden="true">
-            <UserRound />
-          </div>
+      <div className={r.page}>
+        <header className={r.head}>
           <div>
-            <span className="zi-eyebrow">我的账号</span>
-            <h1>{account.displayName || "账号"}</h1>
-            <p>整理资料，专注下一次创作。</p>
+            <h1>个人账户</h1>
+            <p>{account.displayName || account.email}</p>
           </div>
-        </div>
-        <nav className="zi-account-shortcuts" aria-label="创作快捷入口">
-          <Link href="/assets" className="zi-button zi-secondary">
-            <Archive />
-            <span>资产库</span>
+          <Link href="/workspace" className={r.button} aria-label="返回工作区">
+            <ArrowLeft size={16} />返回工作台
           </Link>
-          <Link href="/workspace" className="zi-button zi-primary">
-            <span>开始创作</span>
-            <ArrowRight />
-          </Link>
-        </nav>
-      </header>
-      <div className="zi-account-grid">
-        <div className="zi-account-main">
-          <CreditAccount />
-        </div>
+        </header>
+        <CreditAccount key={account.id} />
+      </div>
+      <div className={`zi-account zi-identity ${s.profile}`}>
         <div className="zi-account-settings">
           <Glass as="section" className="zi-account-card">
             <div className="zi-card-heading">

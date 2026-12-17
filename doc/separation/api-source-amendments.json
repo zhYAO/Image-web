@@ -11,8 +11,8 @@
       "path": "/api/chat",
       "source": "apps/web/app/api/chat/route.ts",
       "beforeSha256": "25d68df36cce9849a4189d803b23391609747f1b9083d04365f95d5020ee3dcb",
-      "afterSha256": "dfae09e11670cebc87a5b7636d53dba7c0427be0cd14f52e94b73d42f109cae4",
-      "reason": "2026-12-10 user-approved OpenAI-only refactor (gpt-6.1-sol) rebased on latest main: removed MiniMax/Doubao/gpt-6-astra chat branches while preserving verified identity, origin checks, SSE contract, bounded stream duration, and billed Edge relay guard."
+      "afterSha256": "e527592f390fd241388182395ef1ba03478f82b75ce2d3d6e36d97ff23a1e5c8",
+      "reason": "2026-12-10 user-approved OpenAI-only refactor (gpt-6.1-sol) removed MiniMax/Doubao/gpt-6-astra chat branches while preserving verified identity, origin checks, SSE contract, bounded stream duration, and billed Edge relay guard. On 2026-12-16 only the inactive chat model error text changed to advise refreshing the page after removal of the model picker. The HTTP 400 status, bad_request code and retry policy are unchanged."
     },
     {
       "path": "/api/uploads",

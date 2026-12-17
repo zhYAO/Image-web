@@ -6,7 +6,7 @@ import { ContentDialog } from '@/features/controls/NativeControls';
 import { PreviewImage } from '@/features/controls/PreviewImage';
 import { publicAssetUrl } from "@/lib/public-assets";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import Image from "@/features/commerce/PublicExampleImage";
 import {
@@ -37,6 +37,11 @@ import { ReferenceThumbnail } from "./ReferenceThumbnail";
 import { CommerceExample } from "./CommerceExample";
 import { CommerceSelect } from "./CommerceSelect";
 import { CreativeTextField } from "./CreativeTextField";
+import { StudioModules } from "./StudioModules";
+import { DraftTextEditor } from "./DraftTextEditor";
+import { StudioPhotos } from "./StudioPhotos";
+import { productNameFromFile } from "./product-set-draft";
+import css from "./commerce-studio.module.css";
 import styles from "./meitu.module.css";
 
 type Settings = Pick<
@@ -47,6 +52,7 @@ type Counts = Record<"white" | "selling" | "scene" | "other", number>;
 export interface CommerceEditorProps {
   gateway?: CommerceGateway;
   analysisPanel?: ReactNode;
+  studio?: boolean;
   packageFlow?:boolean;
   referenceSource: "files" | "url";
   setReferenceSource: (value: "files" | "url") => void;
@@ -59,7 +65,7 @@ export interface CommerceEditorProps {
   patch: (patch: Partial<CommerceBrief>) => void;
   references: UploadReference[];
   roleOf: (reference: UploadReference) => "product" | "style";
-  addFiles: (files: FileList, role: "product" | "style") => void;
+  addFiles: (files: FileList, role: "product" | "style", replaceIndex?: number) => void;
   remove: (index: number) => void;
   settings: Settings;
   capabilities: ProviderCapability[];
@@ -98,7 +104,6 @@ export interface CommerceEditorProps {
   fee: ReactNode;
   productContext: CreativeTextOptimizeRequest["productContext"];
   chatModel: 'gpt-6.1-sol';
-  setChatModel: (value: string) => void;
   busy: boolean;
   busyText?: string;
   recovering: boolean;
@@ -266,11 +271,12 @@ function GenerationSettings({ p }: { p: CommerceEditorProps }) {
 
 function Description({ p }: { p: CommerceEditorProps }) {
   return (
-    <Section title="商品卖点 & 要求">
+    <Section title={p.studio ? "商品资料" : "商品卖点 & 要求"}>
       <CreativeTextField
         field="description"
         chatModel={p.chatModel}
-        label="商品描述"
+        aria-label="商品描述"
+        label={p.studio ? undefined : "商品描述"}
         productContext={p.productContext}
         value={
           p.brief.description ??
@@ -280,10 +286,10 @@ function Description({ p }: { p: CommerceEditorProps }) {
         }
         onChange={(description) => p.patch({ description })}
         multiline
-        rows={5}
+        rows={p.studio ? 3 : 5}
         maxLength={4000}
         placeholder={
-          "建议包含以下信息生成更精准：\n1. 产品名称\n2. 核心卖点\n3. 适用人群\n4. 期望场景\n5. 已确认的规格"
+          p.studio ? "填写商品名称、卖点和画面要求" : "建议包含以下信息生成更精准：\n1. 产品名称\n2. 核心卖点\n3. 适用人群\n4. 期望场景\n5. 已确认的规格"
         }
       />
     </Section>
@@ -433,7 +439,6 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
         confirmLabel="完成"
         hideCancel
         width={720}
-        className={styles.layoutModal}
       >
         <p>为每张卖点图指定版式，生成时将使用对应构图要求。</p>
         {Array.from({ length: p.counts.selling }, (_, i) => (
@@ -459,240 +464,235 @@ export function ProductSetFlow({ p }: { p: CommerceEditorProps }) {
   );
 }
 
-export function DetailFlow({ p }: { p: CommerceEditorProps }) {
-  if (p.stage === "review")
-    return (
-      <>
-        <Section title="模块策略与设计规范">
-          <p>{p.brief.description || p.brief.name}</p>
-          {p.textFee}
-          <button type="button" onClick={p.generateStrategy} disabled={p.busy} aria-busy={p.busy}>
-            {p.busy && !p.busyText ? "正在生成…" : "AI 生成视觉策略与模块文案"}
-          </button>
-          <label>
-            视觉策略
-            <CreativeTextField multiline field="instruction" productContext={p.productContext} context="详情页视觉策略"
-              aria-label="视觉策略"
-              value={p.brief.visualStrategy ?? ""}
-              maxLength={2000}
-              rows={4}
-              onChange={(text) =>
-                p.patch({ visualStrategy: text })
+function ModuleChoices({ p }: { p: CommerceEditorProps }) {
+  return (
+    <Section
+      title="包含模块（多选）"
+      extra={<small>已选 {p.modules.length} 项</small>}
+    >
+      <div className={styles.moduleGrid}>
+        {DETAIL_MODULES.map((module) => (
+          <label
+            className={
+              p.modules.includes(module) ? styles.moduleSelected : ""
+            }
+            key={module}
+          >
+            <input
+              type="checkbox"
+              checked={p.modules.includes(module)}
+              onChange={(event) =>
+                p.setModules(
+                  event.target.checked
+                    ? [...p.modules, module]
+                    : p.modules.filter((m) => m !== module),
+                )
               }
             />
+            <strong>{module}</strong>
+            <small>围绕{module}呈现商品信息</small>
+            {p.modules.includes(module) && <Check size={14} aria-hidden />}
           </label>
-        </Section>
-        <Section title="模块内容" extra={<small>可编辑、排序</small>}>
-          {p.modules.map((module, index) => {
-            const copy = p.brief.moduleCopy?.[module];
-            const previousSlot = p.plan?.slots.find(slot => (slot.module ?? slot.role) === module);
-            const textMode = p.brief.moduleTextModes?.[module]
-              ?? (copy !== undefined ? copy ? 'exact' : 'none' : previousSlot?.textMode ?? 'auto');
-            return (
-            <article className={styles.moduleReview} key={module}>
-              <div>
-                <strong>
-                  {String(index + 1).padStart(2, "0")} · {module}
-                </strong>
-                <span>
-                  {[-1, 1].map((direction) => (
-                    <button
-                      key={direction}
-                      type="button"
-                      aria-label={`${direction < 0 ? "上移" : "下移"}${module}`}
-                      disabled={
-                        index + direction < 0 ||
-                        index + direction >= p.modules.length
-                      }
-                      onClick={() => {
-                        const next = [...p.modules];
-                        [next[index], next[index + direction]] = [
-                          next[index + direction]!,
-                          next[index]!,
-                        ];
-                        p.setModules(next);
-                      }}
-                    >
-                      {direction < 0 ? (
-                        <ArrowUp size={14} />
-                      ) : (
-                        <ArrowDown size={14} />
-                      )}
-                    </button>
-                  ))}
-                </span>
-              </div>
-              <label>
-                画面文字
-                <CommerceSelect aria-label={`${module}文字模式`} value={textMode} onChange={value => p.patch({
-                  moduleTextModes: { ...p.brief.moduleTextModes, [module]: value as 'auto' | 'exact' | 'none' },
-                  ...(value === 'exact' ? { moduleCopy: { ...p.brief.moduleCopy, [module]: copy ?? previousSlot?.exactText ?? '' } } : {}),
-                })}>
-                  <option value="auto">自动文案</option>
-                  <option value="exact">指定文案</option>
-                  <option value="none">不显示文字</option>
-                </CommerceSelect>
-              </label>
-              <CreativeTextField multiline field="exactText" productContext={p.productContext} context={`${module}模块短文案`}
-                aria-label={`${module}模块文案`}
-                rows={3}
-                maxLength={1000}
-                placeholder={textMode === 'auto' ? '由商品资料生成；输入内容将切换为指定文案' : textMode === 'none' ? '此模块不显示文字' : '填写此模块要呈现的准确文案'}
-                disabled={textMode === 'none'}
-                value={textMode === 'exact' ? copy ?? previousSlot?.exactText ?? '' : ''}
-                onChange={(text) =>
-                  p.patch({
-                    moduleCopy: {
-                      ...p.brief.moduleCopy,
-                      [module]: text,
-                    },
-                    moduleTextModes: { ...p.brief.moduleTextModes, [module]: 'exact' },
-                  })
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+export function DetailFlow({ p }: { p: CommerceEditorProps }) {
+  const editModule = (module: string, index: number) => {
+    const copy = p.brief.moduleCopy?.[module];
+    const previousSlot = p.plan?.slots.find(slot => (slot.module ?? slot.role) === module);
+    const textMode = p.brief.moduleTextModes?.[module]
+      ?? (copy !== undefined ? copy ? 'exact' : 'none' : previousSlot?.textMode ?? 'auto');
+    return (
+      <article className={styles.moduleReview} key={module}>
+        <div>
+          <strong>
+            {String(index + 1).padStart(2, "0")} · {module}
+          </strong>
+          <span>
+            {[-1, 1].map((direction) => (
+              <button
+                key={direction}
+                type="button"
+                aria-label={`${direction < 0 ? "上移" : "下移"}${module}`}
+                disabled={
+                  index + direction < 0 ||
+                  index + direction >= p.modules.length
                 }
-              />
-            </article>
-            );
-          })}
-        </Section>
-      </>
-    );
-  return (
-    <>
-      <Uploader p={p} role="product" title="商品原图" />
-      <Uploader p={p} role="style" title="风格参考图" optional />
-      {p.analysisPanel}
-      <GenerationSettings p={p} />
-      <Description p={p} />
-      <Section
-        title="包含模块（多选）"
-        extra={<small>已选 {p.modules.length} 项</small>}
-      >
-        <div className={styles.moduleGrid}>
-          {DETAIL_MODULES.map((module) => (
-            <label
-              className={
-                p.modules.includes(module) ? styles.moduleSelected : ""
-              }
-              key={module}
-            >
-              <input
-                type="checkbox"
-                checked={p.modules.includes(module)}
-                onChange={(event) =>
-                  p.setModules(
-                    event.target.checked
-                      ? [...p.modules, module]
-                      : p.modules.filter((m) => m !== module),
-                  )
-                }
-              />
-              <strong>{module}</strong>
-              <small>围绕{module}呈现商品信息</small>
-              {p.modules.includes(module) && <Check size={14} aria-hidden />}
-            </label>
-          ))}
+                onClick={() => {
+                  const next = [...p.modules];
+                  [next[index], next[index + direction]] = [
+                    next[index + direction]!,
+                    next[index]!,
+                  ];
+                  p.setModules(next);
+                }}
+              >
+                {direction < 0 ? (
+                  <ArrowUp size={14} />
+                ) : (
+                  <ArrowDown size={14} />
+                )}
+              </button>
+            ))}
+          </span>
         </div>
-      </Section>
-    </>
+        <label>
+          画面文字
+          <CommerceSelect aria-label={`${module}文字模式`} value={textMode} onChange={value => p.patch({
+            moduleTextModes: { ...p.brief.moduleTextModes, [module]: value as 'auto' | 'exact' | 'none' },
+            ...(value === 'exact' ? { moduleCopy: { ...p.brief.moduleCopy, [module]: copy ?? previousSlot?.exactText ?? '' } } : {}),
+          })}>
+            <option value="auto">自动文案</option>
+            <option value="exact">指定文案</option>
+            <option value="none">不显示文字</option>
+          </CommerceSelect>
+        </label>
+        <CreativeTextField multiline field="exactText" productContext={p.productContext} context={`${module}模块短文案`}
+          aria-label={`${module}模块文案`}
+          rows={3}
+          maxLength={1000}
+          placeholder={textMode === 'auto' ? '由商品资料生成；输入内容将切换为指定文案' : textMode === 'none' ? '此模块不显示文字' : '填写此模块要呈现的准确文案'}
+          disabled={textMode === 'none'}
+          value={textMode === 'exact' ? copy ?? previousSlot?.exactText ?? '' : ''}
+          onChange={(text) =>
+            p.patch({
+              moduleCopy: {
+                ...p.brief.moduleCopy,
+                [module]: text,
+              },
+              moduleTextModes: { ...p.brief.moduleTextModes, [module]: 'exact' },
+            })
+          }
+        />
+      </article>
+      );
+  };
+  const strategy = (
+    <Section title="模块策略与设计规范">
+      <p>{p.brief.description || p.brief.name}</p>
+      {p.textFee}
+      <button type="button" onClick={p.generateStrategy} disabled={p.busy} aria-busy={p.busy}>
+        {p.busy && !p.busyText ? "正在生成…" : "AI 生成视觉策略与模块文案"}
+      </button>
+      <label>
+        视觉策略
+        <CreativeTextField multiline field="instruction" productContext={p.productContext} context="详情页视觉策略"
+          aria-label="视觉策略"
+          value={p.brief.visualStrategy ?? ""}
+          maxLength={2000}
+          rows={4}
+          onChange={(text) =>
+            p.patch({ visualStrategy: text })
+          }
+        />
+      </label>
+    </Section>
+  );
+  if (p.studio) return <>
+    {p.stage === "review" && strategy}
+    <StudioModules p={p} edit={editModule} />
+  </>;
+  if (p.stage === "review") return <>
+    {strategy}
+    <Section title="模块内容" extra={<small>可编辑、排序</small>}>
+      {p.modules.map(editModule)}
+    </Section>
+  </>;
+  return <>
+    <Uploader p={p} role="product" title="商品原图" />
+    <Uploader p={p} role="style" title="风格参考图" optional />
+    {p.analysisPanel}
+    <GenerationSettings p={p} />
+    <Description p={p} />
+    <ModuleChoices p={p} />
+  </>;
+}
+
+function ImportSource({ p }: { p: CommerceEditorProps }) {
+  return (
+    <label>
+      公开商品链接
+      <input
+        aria-label="公开商品链接"
+        type="url"
+        value={p.brief.sourceUrl ?? ""}
+        placeholder="https://"
+        onChange={(event) => p.patch({ sourceUrl: event.target.value })}
+      />
+      <button
+        type="button"
+        onClick={p.importUrl}
+        disabled={!p.brief.sourceUrl}
+      >
+        从链接导入参考图
+      </button>
+      <small>仅导入公开图片，无法读取时可切换为手动上传。</small>
+    </label>
   );
 }
 
 export function CloneFlow({ p }: { p: CommerceEditorProps }) {
-  const source = p.referenceSource;
-  const setSource = p.setReferenceSource;
+  const stylesOnly = p.references.filter(ref => p.roleOf(ref) === "style");
+  const faithful = p.brief.cloneMode === "faithful";
   return (
     <>
-      <Section title="参考内容">
-        <div className={styles.segments}>
-          <button
-            type="button"
-            aria-pressed={source === "files"}
-            onClick={() => setSource("files")}
-          >
-            上传参考图
-          </button>
-          <button
-            type="button"
-            aria-pressed={source === "url"}
-            onClick={() => setSource("url")}
-          >
-            导入链接
-          </button>
-        </div>
-        {source === "files" ? (
-          <Uploader p={p} role="style" title="复刻参考图" />
-        ) : (
-          <label>
-            公开商品链接
-            <input
-              aria-label="公开商品链接"
-              type="url"
-              value={p.brief.sourceUrl ?? ""}
-              placeholder="https://"
-              onChange={(event) => p.patch({ sourceUrl: event.target.value })}
-            />
-            <button
-              type="button"
-              onClick={p.importUrl}
-              disabled={!p.brief.sourceUrl}
-            >
-              从链接导入参考图
-            </button>
-            <small>仅导入公开图片，无法读取时可切换为手动上传。</small>
-          </label>
-        )}
-      </Section>
-      <Uploader p={p} role="product" optional title="产品原图" />
+      {!p.studio && <>
+        <Section title="参考内容">
+          <div className={styles.segments}>
+            <button type="button" aria-pressed={p.referenceSource === "files"} onClick={() => p.setReferenceSource("files")}>上传参考图</button>
+            <button type="button" aria-pressed={p.referenceSource === "url"} onClick={() => p.setReferenceSource("url")}>导入链接</button>
+          </div>
+          {p.referenceSource === "files" ? <Uploader p={p} role="style" title="复刻参考图" /> : <ImportSource p={p} />}
+        </Section>
+        <Uploader p={p} role="product" optional title="产品原图" />
+      </>}
+      {p.studio && <div className={css.heading}><h2>复刻方案</h2><span className={css.tag}>{stylesOnly.length} 张成图</span></div>}
       <Section title="复刻程度">
-        <div className={styles.cloneModes}>
+        <div className={p.studio ? css.switcher : styles.cloneModes}>
           {(["style", "faithful"] as const).map((value) => (
-            <button
-              type="button"
-              key={value}
-              aria-pressed={p.brief.cloneMode === value}
-              onClick={() => p.patch({ cloneMode: value })}
-            >
+            <button type="button" key={value} aria-pressed={p.brief.cloneMode === value}
+              onClick={() => p.patch({ cloneMode: value })}>
               <strong>{value === "style" ? "参考风格" : "高度复刻"}</strong>
-              <small>
-                {value === "style"
-                  ? "参考整体风格与结构，重新演绎场景。"
-                  : "参照构图和版式，替换商品与文案。"}
-              </small>
+              {!p.studio && <small>{value === "style"
+                ? "参考整体风格与结构，重新演绎场景。"
+                : "参照构图和版式，替换商品与文案。"}</small>}
             </button>
           ))}
         </div>
+        {p.studio && <p>{faithful ? "参照原图的构图和版式，替换商品与文案。" : "沿用原图的用光、色调和氛围，允许重新布置商品。"}</p>}
       </Section>
-      <CreativeTextField
-        field="instruction"
-        label="统一复刻要求（选填）"
-        chatModel={p.chatModel}
-        multiline
-        maxLength={2000}
-        value={p.instruction}
-        onChange={p.setInstruction}
-        productContext={p.productContext}
-      />
-      <Section title="逐图要求（选填）">
-        {p.references
-          .filter((ref) => p.roleOf(ref) === "style")
-          .map((ref, index) => (
-            <label key={`${ref.name}:${index}`}>
-              参考图 {index + 1} · {ref.name}
-              <CreativeTextField multiline field="instruction" productContext={p.productContext} focusImage={ref} context={`第 ${index + 1} 张风格参考图的复刻要求`}
-                aria-label={`参考图 ${index + 1} 要求`}
-                value={p.referenceInstruction(ref)}
-                maxLength={2000}
-                rows={2}
-                placeholder="补充这张图的替换内容、排版或颜色要求"
-                onChange={(text) =>
-                  p.setReferenceInstruction(ref, text)
-                }
-              />
-            </label>
-          ))}
-      </Section>
+      <div className={p.studio ? css.requirement : undefined}>
+      {p.studio && <div className={css.heading}>
+        <h3>替换要求</h3>
+        <DraftTextEditor title="替换要求" label="需要修改的内容" value={p.instruction}
+          placeholder="说明要替换的商品、配色或文案" disabled={p.busy || p.recovering} onApply={p.setInstruction} />
+      </div>}
+      <CreativeTextField field="instruction" label={p.studio ? undefined : "统一复刻要求（选填）"}
+        aria-label={p.studio ? "替换要求" : undefined}
+        placeholder="说明要替换的商品、配色或文案" chatModel={p.chatModel}
+        multiline rows={3} maxLength={2000} value={p.instruction} onChange={p.setInstruction} productContext={p.productContext} />
+      </div>
+      {stylesOnly.map((ref, index) => (
+        <div key={`${ref.name}:${index}`} className={p.studio ? undefined : styles.section}>
+          <div className={css.row}>
+            <strong>第 {String(index + 1).padStart(2, "0")} 张</strong>
+            <small>{p.studio ? faithful ? "高度复刻" : "参考风格" : ref.name}</small>
+          </div>
+          <div className={p.studio ? css.imageNote : undefined}>
+            {p.studio && <ReferenceThumbnail reference={ref} gateway={p.gateway} className={css.photo} />}
+            <CreativeTextField multiline field="instruction" productContext={p.productContext} focusImage={ref}
+              context={`第 ${index + 1} 张风格参考图的复刻要求`} aria-label={`参考图 ${index + 1} 要求`}
+              value={p.referenceInstruction(ref)} maxLength={2000} rows={2}
+              placeholder="补充这张图的替换内容、排版或颜色要求"
+              onChange={(text) => p.setReferenceInstruction(ref, text)} />
+          </div>
+        </div>
+      ))}
       <GenerationSettings p={p} />
-      <Description p={p} />
+      {!p.studio && <Description p={p} />}
     </>
   );
 }
@@ -704,7 +704,7 @@ export function ProductImageFlow({ p }: { p: CommerceEditorProps }) {
   const setMode = p.setSceneTab;
   return (
     <>
-      <Uploader p={p} role="product" title="商品原图" />
+      {!p.studio && <Uploader p={p} role="product" title="商品原图" />}
       <Section title="选择场景">
         <div className={styles.segments}>
           {[
@@ -760,7 +760,7 @@ export function ProductImageFlow({ p }: { p: CommerceEditorProps }) {
           />
         )}
         {mode === "reference" && (
-          <Uploader p={p} role="style" title="背景参考图" />
+          p.studio ? <StudioPhotos p={p} role="style" title="背景参考图" hint="上传需要参考的背景" /> : <Uploader p={p} role="style" title="背景参考图" />
         )}
       </Section>
       <GenerationSettings p={p} />
@@ -776,12 +776,13 @@ export function ProductImageFlow({ p }: { p: CommerceEditorProps }) {
           ))}
         </CommerceSelect>
       </label>
-      <Description p={p} />
+      {!p.studio && <Description p={p} />}
     </>
   );
 }
 
 export function CommerceEditor(p: CommerceEditorProps) {
+  const budget = useRef<HTMLDivElement>(null);
   const isDetail = p.scene === "detail";
   const title =
     p.scene === "product-set"
@@ -804,6 +805,108 @@ export function CommerceEditor(p: CommerceEditorProps) {
     p.total < 1 ||
     p.total > (isDetail ? 32 : p.scene === "product-main" ? 4 : 20);
   const firstUpload = p.scene === "product-main" && !product;
+  const actions = (
+    <footer className={p.studio ? css.actions : styles.actionBar}>
+      {p.error && (
+        <p role="alert" className={p.studio ? css.error : styles.error}>
+          {p.error}
+        </p>
+      )}
+      {p.recovering && !p.busy && <small>方案已保存，可以继续同一任务。</small>}
+      <div className={p.studio ? css.fee : styles.fee}>
+        <span>{p.total} 张图片 · {p.settings.resolution}</span>
+        {p.studio && p.packageFlow
+          ? <button type="button" className={css.budget} onClick={() => {
+              budget.current?.scrollIntoView({ block: "nearest" });
+              budget.current?.focus({ preventScroll: true });
+            }}>{p.fee}</button>
+          : p.fee}
+      </div>
+      <div className={p.studio ? css.submit : styles.footerPrimary}>
+        {isDetail && p.stage === "review" && (
+          <button
+            type="button"
+            disabled={p.busy}
+            onClick={() => p.setStage("configure")}
+          >
+            上一步
+          </button>
+        )}
+        <button
+          className={p.studio ? css.primary : styles.primary}
+          aria-live="polite"
+          disabled={blocked}
+          onClick={() =>
+            isDetail && p.stage === "configure"
+              ? p.setStage("review")
+              : p.save(true)
+          }
+        >
+          {p.busy
+            ? p.busyText ?? "正在准备…"
+            : !hasInput
+              ? p.scene === "clone"
+                ? "请上传复刻参考图"
+                : "请上传产品图"
+              : isDetail && p.stage === "configure"
+                ? p.studio ? "核对模块内容" : `下一步：确认模块内容（${p.modules.length}项）`
+                : p.studio ? `确认生成 ${p.total} 张` : `一键生成 ${p.total} 张`}
+        </button>
+      </div>
+      <div className={p.studio ? css.secondary : styles.secondaryActions}>
+        <button
+          disabled={p.busy || !p.active || (!p.capabilities.length && !p.recovering) || (p.unavailableModel && !p.recovering)}
+          onClick={() => p.save(false)}
+        >
+          保存草稿
+        </button>
+        <button disabled={p.busy} onClick={p.close}>
+          取消方案
+        </button>
+      </div>
+    </footer>
+  );
+  if (p.studio) {
+    const clone = p.scene === "clone";
+    const name = p.brief.name.trim() || productNameFromFile(product?.name) || "商品原图";
+    return <section className={css.editor} data-scene={p.scene} aria-label={`${title}向导`}>
+      <fieldset className={css.source} disabled={p.busy || p.recovering}>
+        {clone ? <>
+          <StudioPhotos p={p} role="style" title="复刻参考图" />
+          <details className={css.more} open={p.referenceSource === "url"}
+            onToggle={event => p.setReferenceSource(event.currentTarget.open ? "url" : "files")}>
+            <summary>导入链接</summary>
+            <ImportSource p={p} />
+          </details>
+          <StudioPhotos p={p} role="product" title="产品原图（选填）" hint="只换配色时，可直接说明颜色。" />
+          <details className={css.more}>
+            <summary>补充商品资料</summary>
+            <Description p={p} />
+          </details>
+        </> : <>
+          <StudioPhotos p={p} role="product" title={name}
+            tag={isDetail ? <span className={css.tag}>{p.advanced ? "高级" : "普通"} A+</span> : undefined} />
+          <Description p={p} />
+          {isDetail && <>
+            <GenerationSettings p={p} />
+            <details className={css.more}><summary>自选模块 · 已选 {p.modules.length} 项</summary><ModuleChoices p={p} /></details>
+            <details className={css.more}><summary>风格参考图（选填）</summary>
+              <StudioPhotos p={p} role="style" title="风格参考图" hint="添加风格参考图" />
+            </details>
+            {p.packageFlow ? <div ref={budget} tabIndex={-1} className={css.analysis}>{p.analysisPanel}</div>
+              : <details className={css.more}><summary>图片分析与资料确认</summary><div className={css.analysis}>{p.analysisPanel}</div></details>}
+            <p className={css.tip}>完成后可导出整张详情长图</p>
+          </>}
+        </>}
+      </fieldset>
+      <div className={css.plan}>
+        <fieldset className={css.content} disabled={p.busy || p.recovering}>
+          {isDetail ? <DetailFlow p={p} /> : clone ? <CloneFlow p={p} /> : <ProductImageFlow p={p} />}
+        </fieldset>
+        {actions}
+      </div>
+    </section>;
+  }
   return (
     <div className={`${styles.v18Root} ${styles.editorOutlet}`}>
     <div className={styles.editorPage}>
@@ -818,7 +921,6 @@ export function CommerceEditor(p: CommerceEditorProps) {
       <div className={styles.config}>
         <div className={styles.configScroll}>
           <fieldset disabled={p.busy || p.recovering}>
-            <Section title="模型"><output className={styles.currentModel} aria-label="当前图片模型">{p.capabilities.flatMap(capability => capability.models).find(model => model.id === p.settings.model)?.label ?? p.settings.model}</output></Section>
             {p.scene === "product-set" ? (
               <ProductSetFlow p={p} />
             ) : isDetail ? (
@@ -830,60 +932,7 @@ export function CommerceEditor(p: CommerceEditorProps) {
             )}
           </fieldset>
         </div>
-        <footer className={styles.actionBar}>
-          {p.error && (
-            <p role="alert" className={styles.error}>
-              {p.error}
-            </p>
-          )}
-          {p.recovering && !p.busy && <small>方案已保存，可以继续同一任务。</small>}
-          <div className={styles.fee}>
-            <span>{p.total} 张图片 · {p.settings.resolution}</span>
-            {p.fee}
-          </div>
-          <div className={styles.footerPrimary}>
-            {isDetail && p.stage === "review" && (
-              <button
-                type="button"
-                disabled={p.busy}
-                onClick={() => p.setStage("configure")}
-              >
-                上一步
-              </button>
-            )}
-            <button
-              className={styles.primary}
-              aria-live="polite"
-              disabled={blocked}
-              onClick={() =>
-                isDetail && p.stage === "configure"
-                  ? p.setStage("review")
-                  : p.save(true)
-              }
-            >
-              {p.busy
-                ? p.busyText ?? "正在准备…"
-                : !hasInput
-                  ? p.scene === "clone"
-                    ? "请上传复刻参考图"
-                    : "请上传产品图"
-                  : isDetail && p.stage === "configure"
-                    ? `下一步：确认模块内容（${p.modules.length}项）`
-                    : `一键生成 ${p.total} 张`}
-            </button>
-          </div>
-          <div className={styles.secondaryActions}>
-            <button
-              disabled={p.busy || !p.active || (!p.capabilities.length && !p.recovering) || (p.unavailableModel && !p.recovering)}
-              onClick={() => p.save(false)}
-            >
-              保存草稿
-            </button>
-            <button disabled={p.busy} onClick={p.close}>
-              取消方案
-            </button>
-          </div>
-        </footer>
+        {actions}
       </div>
       <aside className={styles.preview} aria-label="电商方案预览">
         <div className={styles.previewToolbar}><div>

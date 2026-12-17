@@ -40,6 +40,7 @@ export function ImageGallery({
   }, []);
   const unregister = useCallback((id: string) => {
     setImages((old) => {
+      if (!old.has(id)) return old;
       const next = new Map(old);
       next.delete(id);
       return next;
@@ -98,6 +99,7 @@ export function PreviewImage({
   rootClassName = "",
   className = "",
   onClick,
+  onPreview,
   previewEnabled = true,
   ...props
 }: ImgHTMLAttributes<HTMLImageElement> & {
@@ -106,16 +108,18 @@ export function PreviewImage({
   previewOrder?: number;
   rootClassName?: string;
   previewEnabled?: boolean;
+  onPreview?: () => void;
 }) {
   const group = useContext(GalleryContext);
   const id = useId();
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const inGallery = previewEnabled && !onPreview;
   useEffect(() => {
-    if (src && previewEnabled)
+    if (src && inGallery)
       group?.register(id, { src: fullSource ?? src, alt, order: previewOrder });
     else group?.unregister(id);
-  }, [group, id, src, fullSource, alt, previewEnabled, previewOrder]);
+  }, [group, id, src, fullSource, alt, inGallery, previewOrder]);
   useEffect(() => () => group?.unregister(id), [group, id]);
   const image = (
     <img
@@ -139,7 +143,8 @@ export function PreviewImage({
           onClick?.(event as unknown as MouseEvent<HTMLImageElement>);
           if (src) {
             opener.current?.focus({ preventScroll: true });
-            if (group) group.open(id, fullSource ?? src);
+            if (onPreview) onPreview();
+            else if (group) group.open(id, fullSource ?? src);
             else setOpen(true);
           }
         }}

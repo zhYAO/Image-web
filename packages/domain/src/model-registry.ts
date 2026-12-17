@@ -2,6 +2,7 @@ import { OFFICIAL_SKILLS } from './official-skills';
 import type { ProviderCapability } from './types';
 
 export const MODEL_REGISTRY_VERSION = '2026-12-10.1';
+export const UNSUPPORTED_IMAGE_CONFIG_MESSAGE = '不支持当前生图配置，请刷新页面后重新确认生成设置。';
 
 export const CHAT_PROVIDER_MODELS = [
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', provider: 'gpt-6.1-sol' },
@@ -44,7 +45,7 @@ export function resolveImageModel(input: { model?: string; provider?: string }) 
   const model = input.model ?? capability?.models[0]?.id;
   const modelCapability = capability?.models.find((candidate) => candidate.id === model);
   if (!provider || !model || !modelCapability) {
-    throw new Error('不支持的图片 provider/model 组合。');
+    throw new Error(UNSUPPORTED_IMAGE_CONFIG_MESSAGE);
   }
   return { capability: modelCapability, model, provider };
 }

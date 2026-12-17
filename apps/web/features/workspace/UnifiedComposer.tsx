@@ -5,8 +5,6 @@ import { imageCreditItem, MAX_DIRECT_REFERENCES, REFERENCE_MIME_TYPES } from "@z
 import type {
   AspectRatio,
   ImageResolution,
-  ProviderCapability,
-  ProviderHealth,
   Quota,
   UploadReference,
 } from "@zimage/domain";
@@ -18,15 +16,13 @@ import {
   Settings2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Glass } from "@/features/brand/Glass";
 import { ComposerOrbs } from "./ComposerOrbs";
 
 import { zhCN } from "@/i18n";
 
 import {
-  ChatModelPopover,
-  ModelPopover,
   GenerationParameterPopover,
   type ModelCapability,
 } from "./GenerationConfig";
@@ -34,30 +30,28 @@ import styles from "./workspace.module.css";
 
 interface UnifiedComposerProps {
   inline?: boolean;
-  activePopover?: "image-settings" | "image-model" | "model" | "skill";
+  toolbar?: ReactNode;
+  chatModel?: string;
+  activePopover?: "image-settings" | "skill";
   aspectRatio: AspectRatio;
   busy: boolean;
-  capabilities: ProviderCapability[];
   count?: number;
   disabled?: boolean;
   submitDisabled?: boolean;
   draft: string;
-  health: ProviderHealth[];
   imageCreationEnabled: boolean;
   quota?: Quota;
   references: UploadReference[];
   resolution: ImageResolution;
   selectedModel?: ModelCapability;
-  selectedChatModel: string;
   selectedProvider?: string;
   onAspectRatioChange: (ratio: AspectRatio) => void;
   onCountChange?: (count: number) => void;
   onDraftChange: (value: string) => void;
   onImageCreationChange: (enabled: boolean) => void;
-  onModelSelect: (provider: string, model: string) => void;
-  onChatModelSelect: (model: string) => void;
   onOpenConfig: () => void;
   onPopoverChange: (popover?: UnifiedComposerProps["activePopover"]) => void;
+  onOpenReferences?: () => void;
   onReferenceAdd: (files: FileList) => void;
   onReferenceRemove: (index: number) => void;
   onResolutionChange: (resolution: ImageResolution) => void;
@@ -66,33 +60,34 @@ interface UnifiedComposerProps {
 
 export function UnifiedComposer({
   inline = false,
+  toolbar,
+  chatModel,
   activePopover,
   aspectRatio,
   busy,
-  capabilities,
+  count = 1,
+  onCountChange,
   disabled = false,
   submitDisabled = false,
   draft,
-  health,
   imageCreationEnabled,
   quota,
   references,
   resolution,
   selectedModel,
-  selectedChatModel,
   selectedProvider,
   onAspectRatioChange,
   onDraftChange,
   onImageCreationChange,
-  onModelSelect,
-  onChatModelSelect,
   onOpenConfig,
   onPopoverChange,
   onReferenceAdd,
+  onOpenReferences,
   onReferenceRemove,
   onResolutionChange,
   onSubmit,
 }: UnifiedComposerProps) {
+  const studio = inline || Boolean(toolbar);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
       event.key === "Enter" &&
@@ -110,6 +105,7 @@ export function UnifiedComposer({
     event.target.value = "";
   };
 
+  const fileInput = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
   const composer = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -123,8 +119,9 @@ export function UnifiedComposer({
     return () => { observer.disconnect(); shell.style.removeProperty('--composer-obstruction'); };
   }, [inline]);
   return (
-    <Glass ref={composer} className={styles.composer}>
-      {!inline && <ComposerOrbs focused={focused} />}
+    <Glass ref={composer} className={`${styles.composer} ${studio ? styles.inlineComposer : ""}`}>
+      {toolbar}
+      {!studio && <ComposerOrbs focused={focused} />}
       <div className={styles.composerBody}>
         {imageCreationEnabled && (
           <div
@@ -160,37 +157,23 @@ export function UnifiedComposer({
                 <span className={styles.srOnly}>{reference.name}</span>
               </div>
             ))}
-            {references.length < MAX_DIRECT_REFERENCES && (
-              <label
-                aria-label={zhCN.composer.addReference}
-                className={styles.referenceAddCard}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  event.currentTarget.querySelector("input")?.click();
-                }}
-              >
-                <input
-                  accept={REFERENCE_MIME_TYPES.join(',')}
-                  aria-label="上传参考图"
-                  hidden
-                  multiple
-                  onChange={onReferenceFiles}
-                  type="file"
-                />
+            {references.length < MAX_DIRECT_REFERENCES && <>
+              <input ref={fileInput} accept={REFERENCE_MIME_TYPES.join(',')} aria-label="上传参考图"
+                hidden multiple onChange={onReferenceFiles} type="file" />
+              <button type="button" aria-label={zhCN.composer.addReference}
+                className={styles.referenceAddCard} aria-haspopup={onOpenReferences ? "dialog" : undefined}
+                onClick={onOpenReferences ?? (() => fileInput.current?.click())}>
                 <ImagePlus aria-hidden size={21} />
                 <span>{zhCN.composer.reference}</span>
-              </label>
-            )}
+              </button>
+            </>}
           </div>
         )}
         <TextArea
           aria-describedby="composer-help"
           aria-label="创作输入"
           id="creation-prompt"
-          autoResize={{ maxRows: 5, minRows: 3 }}
+          autoResize={{ maxRows: 5, minRows: inline ? 1 : 3 }}
           className={styles.composerInput}
           disabled={disabled}
           onChange={(event) => onDraftChange(event.target.value)}
@@ -199,7 +182,7 @@ export function UnifiedComposer({
           onBlur={() => setFocused(false)}
           placeholder={
             imageCreationEnabled
-              ? zhCN.composer.imagePlaceholder
+              ? inline ? "描述想要的画面，或上传商品图…" : zhCN.composer.imagePlaceholder
               : zhCN.composer.chatPlaceholder
           }
           value={draft}
@@ -209,19 +192,11 @@ export function UnifiedComposer({
       <div className={styles.composerActions}>
         <div className={styles.composerTools}>
           {imageCreationEnabled && (
-            <>
-              <ModelPopover
-                capabilities={capabilities}
-                health={health}
-                selectedModel={selectedModel}
-                selectedProvider={selectedProvider}
-                onSelect={onModelSelect}
-                onOpenChange={(open) =>
-                  onPopoverChange(open ? "image-model" : undefined)
-                }
-                open={activePopover === "image-model"}
-              />
-              <GenerationParameterPopover
+            <GenerationParameterPopover
+                studio={studio}
+                provider={selectedProvider}
+                count={count}
+                onCountChange={onCountChange}
                 aspectRatio={aspectRatio}
                 model={selectedModel}
                 onAspectRatioChange={onAspectRatioChange}
@@ -232,20 +207,8 @@ export function UnifiedComposer({
                 open={activePopover === "image-settings"}
                 resolution={resolution}
               />
-            </>
           )}
-          {!imageCreationEnabled && (
-            <ChatModelPopover
-              health={health}
-              onOpenChange={(open) =>
-                onPopoverChange(open ? "model" : undefined)
-              }
-              onSelect={onChatModelSelect}
-              open={activePopover === "model"}
-              selectedModel={selectedChatModel}
-            />
-          )}
-          {!inline && <Hint title="开启后，描述你想生成的图片">
+          {!studio && <Hint title="开启后，描述你想生成的图片">
             <ActionButton
               aria-label="创建图片"
               aria-pressed={imageCreationEnabled}
@@ -257,19 +220,22 @@ export function UnifiedComposer({
               创建图片
             </ActionButton>
           </Hint>}
-          <ActionButton
+          {imageCreationEnabled && !studio && <ActionButton
             aria-label={zhCN.composer.openMobileConfig}
             className={styles.mobileConfigButton}
             icon={<Settings2 size={15} />}
             onClick={onOpenConfig}
-          />
+          />}
         </div>
         <div className={styles.submitGroup}>
           {imageCreationEnabled && (
             <CreditFee items={[imageCreditItem({
-              provider: selectedProvider, model: selectedModel?.id, resolution, count: 1,
+              provider: selectedProvider, model: selectedModel?.id, resolution, count,
             })]} />
           )}
+          {!imageCreationEnabled && chatModel && <CreditFee compact items={[{
+            operation: "chat", provider: chatModel, model: chatModel, resolution: "", count: 1,
+          }]} />}
           {imageCreationEnabled && quota && (
             <span className={styles.quotaText}>
               ✦ {Math.max(0, quota.limit - quota.used)} 张
@@ -282,14 +248,14 @@ export function UnifiedComposer({
             icon={<ArrowUp size={18} strokeWidth={2.5} />}
             busy={busy}
             onClick={onSubmit}
-            shape="circle"
+            shape={studio ? undefined : "circle"}
             variant="primary"
-          />
+          >{studio ? imageCreationEnabled ? "生成图片" : "发送" : undefined}</ActionButton>
         </div>
       </div>
       <span className={styles.srOnly} id="composer-help">
         Enter 发送，Shift + Enter 换行。
-        {imageCreationEnabled && `最多上传 ${MAX_DIRECT_REFERENCES} 张参考图，每次生成 1 张图片。`}
+        {imageCreationEnabled && `最多上传 ${MAX_DIRECT_REFERENCES} 张参考图，本次生成 ${count} 张图片。`}
       </span>
     </Glass>
   );

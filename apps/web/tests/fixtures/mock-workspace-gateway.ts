@@ -593,7 +593,7 @@ export class MockWorkspaceGateway implements WorkspaceGateway {
       throw new WorkspaceError({ code: 'BAD_REQUEST', message: error instanceof Error ? error.message : '所选图片模型暂不可用。', retryable: false });
     }
     if (!resolved.capability.aspectRatios.includes(request.aspectRatio) || !resolved.capability.resolutions.includes(request.resolution) || request.count > resolved.capability.maxImages)
-      throw new WorkspaceError({ code: 'BAD_REQUEST', message: '所选模型不支持当前生成参数。', retryable: false });
+      throw new WorkspaceError({ code: 'BAD_REQUEST', message: '请检查图片比例、分辨率和生成张数。', retryable: false });
     if (request.billing) {
       checkMockQuote([imageCreditItem(request)], request.billing);
       if (

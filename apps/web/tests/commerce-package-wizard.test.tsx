@@ -49,10 +49,11 @@ it('uses one package from analysis to output without the legacy text or image bi
  expect(t.saved.mock.calls[0]?.[0].packageOrderId).toBe(oid);
 });
 
-it('exposes both OpenAI image models in commerce model selectors',()=>{
+it('keeps commerce providers internal on both full and per-slot forms',()=>{
  const t=setup();const view=render(<CommerceWizard {...t.props} scene="xhs-poster" seedPlan={undefined}/>);
- fireEvent.click(screen.getByLabelText('电商生成模型'));expect(screen.getByRole('listbox')).toBeInTheDocument();expect(screen.queryAllByRole('option',{name:/GPT Image/})).toHaveLength(2);view.unmount();
+ expect(screen.queryByLabelText(/模型/)).toBeNull();view.unmount();
  render(<CommercePlanFields plan={plan} capabilities={IMAGE_PROVIDER_CAPABILITIES} onChange={vi.fn()}/>);
- fireEvent.click(screen.getByLabelText('第 1 张模型'));expect(screen.getByRole('listbox')).toBeInTheDocument();expect(screen.queryAllByRole('option',{name:/GPT Image/})).toHaveLength(2);
+ expect(screen.queryByLabelText(/模型/)).toBeNull();
+ expect(screen.getByLabelText('第 1 张比例')).toBeEnabled();
  expect(IMAGE_PROVIDER_CAPABILITIES.find(p=>p.provider==='openai')?.models).toHaveLength(2);
 });

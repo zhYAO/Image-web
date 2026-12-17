@@ -2032,5 +2032,5 @@ button.primary:active:not(:disabled) {
 @container workspace (max-width:640px) { .taskCard[data-view="results"] .resultGrid { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:767px) { .taskCard[data-view="results"] .resultGrid { gap:12px; } }
 
-.commerceRoot[data-listing="true"] { overflow-y: auto; scrollbar-gutter: stable; }
+.commerceRoot[data-listing="true"] { overflow-y: auto; }
 .commerceRoot[data-listing="true"] > .draftWorkbench:not([hidden]) { flex: 1 0 auto; }

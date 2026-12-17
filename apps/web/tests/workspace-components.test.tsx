@@ -1,12 +1,9 @@
-import { IMAGE_PROVIDER_CAPABILITIES, type GenerationBatch, type ProviderCapability, type Skill, type TimelineItem } from '@zimage/domain';
+import { type GenerationBatch, type ProviderCapability, type Skill, type TimelineItem } from '@zimage/domain';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  ChatModelPopover,
   GenerationParameterPopover,
-  ImageSettingsPopover,
-  ModelPopover,
   normalizeGenerationSelection,
   SkillPopover,
 } from '@/features/workspace/GenerationConfig';
@@ -42,17 +39,13 @@ describe('workspace presentation components', () => {
         activePopover={undefined}
         aspectRatio="1:1"
         busy={false}
-        capabilities={[]}
         count={1}
         draft="一条消息"
-        health={[]}
         imageCreationEnabled={false}
         onAspectRatioChange={vi.fn()}
-        onChatModelSelect={vi.fn()}
         onCountChange={vi.fn()}
         onDraftChange={onDraftChange}
         onImageCreationChange={vi.fn()}
-        onModelSelect={vi.fn()}
         onOpenConfig={vi.fn()}
         onPopoverChange={vi.fn()}
         onReferenceAdd={vi.fn()}
@@ -61,7 +54,6 @@ describe('workspace presentation components', () => {
         onSubmit={onSubmit}
         references={[]}
         resolution="1K"
-        selectedChatModel="gpt-6.1-sol"
       />,
     );
 
@@ -83,16 +75,12 @@ describe('workspace presentation components', () => {
       activePopover: undefined,
       aspectRatio: '1:1' as const,
       busy: false,
-      capabilities: [] as ProviderCapability[],
       count: 1,
       draft: '',
-      health: [],
       onAspectRatioChange: vi.fn(),
-      onChatModelSelect: vi.fn(),
       onCountChange: vi.fn(),
       onDraftChange: vi.fn(),
       onImageCreationChange,
-      onModelSelect: vi.fn(),
       onOpenConfig: vi.fn(),
       onPopoverChange: vi.fn(),
       onReferenceAdd: vi.fn(),
@@ -101,7 +89,6 @@ describe('workspace presentation components', () => {
       onSubmit: vi.fn(),
       references: [],
       resolution: '1K' as const,
-      selectedChatModel: 'gpt-6.1-sol',
     };
     const { rerender } = render(<UnifiedComposer {...sharedProps} imageCreationEnabled={false} />);
 
@@ -161,27 +148,6 @@ describe('workspace presentation components', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择技能 种草图' }));
     expect(onSelectSkill).toHaveBeenCalledWith('social');
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-  });
-
-  it('selects chat providers independently and shows shared health', () => {
-    const onOpenChange = vi.fn();
-    const onSelect = vi.fn();
-    render(
-      <ChatModelPopover
-        health={[
-          { checkedAt: '2026-08-24T00:00:00.000Z', provider: 'gpt-6.1-sol', status: 'healthy' },
-        ]}
-        onOpenChange={onOpenChange}
-        onSelect={onSelect}
-        open
-        selectedModel="gpt-6.1-sol"
-      />,
-    );
-    expect(screen.getByRole('listbox', { name: '聊天模型' })).toHaveTextContent('服务正常');
-    expect(screen.getByRole('option', { name: /GPT-6\.1 Sol/ })).toHaveTextContent('服务正常');
-    fireEvent.click(screen.getByRole('option', { name: /GPT-6\.1 Sol/ }));
-    expect(onSelect).not.toHaveBeenCalled();
-    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it('keeps the parameter popover closed until clicked and closes it with outside click or Escape', () => {
@@ -249,54 +215,6 @@ describe('workspace presentation components', () => {
     expect(normalizeGenerationSelection(capabilities, {
       aspectRatio: '16:9', count: 2, model: 'unknown-image-model', provider: 'openai', resolution: '1K',
     })).toEqual({ aspectRatio: '16:9', count: 2, model: 'unknown-image-model', provider: 'openai', resolution: '1K' });
-  });
-
-  it('keeps image settings collapsed behind one summary and edits all advanced values in one panel', () => {
-    const onOpenChange = vi.fn();
-    const capabilities: ProviderCapability[] = [{
-      models: [{ aspectRatios: ['1:1', '16:9'], id: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare', maxImages: 4, resolutions: ['1K'] }],
-      provider: 'openai',
-    }];
-    const props = {
-      aspectRatio: '1:1' as const,
-      capabilities,
-      count: 2,
-      health: [{ checkedAt: '2026', provider: 'openai', status: 'healthy' as const }],
-      onAspectRatioChange: vi.fn(),
-      onCountChange: vi.fn(),
-      onModelSelect: vi.fn(),
-      onOpenChange,
-      onResolutionChange: vi.fn(),
-      resolution: '1K' as const,
-      selectedModel: capabilities[0]!.models[0],
-      selectedProvider: 'openai',
-    };
-    const { rerender } = render(<ImageSettingsPopover {...props} open={false} />);
-
-    expect(screen.queryByRole('dialog', { name: '图片生成设置' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '图片设置 openai GPT Image 2.6 Flare 1:1 1K 2张' }));
-    expect(onOpenChange).toHaveBeenCalledWith(true);
-
-    rerender(<ImageSettingsPopover {...props} open />);
-    const panel = screen.getByRole('dialog', { name: '图片生成设置' });
-    expect(panel).toContainElement(screen.getByRole('button', { name: 'openai · GPT Image 2.6 Flare' }));
-    expect(panel).toContainElement(screen.getByRole('button', { name: '比例 16:9' }));
-    expect(panel).toContainElement(screen.getByRole('button', { name: '分辨率 1K' }));
-    expect(screen.queryByRole('button', { name: '分辨率 2K' })).not.toBeInTheDocument();
-    expect(panel).toContainElement(screen.getByRole('button', { name: '生成数量 2' }));
-    rerender(<ImageSettingsPopover {...props} open health={[]} />);
-    expect(panel).toHaveTextContent('状态暂不可用');
-    rerender(<ImageSettingsPopover {...props} open health={[{ checkedAt: '2026', provider: 'openai', status: 'unavailable' }]} />);
-    expect(panel).toHaveTextContent('服务不可用');
-  });
-
-  it('shows missing and unavailable provider health in the image model list', () => {
-    const props = { capabilities: IMAGE_PROVIDER_CAPABILITIES, open: true, onOpenChange: vi.fn(), onSelect: vi.fn() };
-    const { rerender } = render(<ModelPopover {...props} health={[]} />);
-    const flare = () => screen.getByRole('option', { name: /GPT Image 2\.6 Flare/ });
-    expect(flare()).toHaveTextContent('状态暂不可用');
-    rerender(<ModelPopover {...props} health={[{ checkedAt: '2026', provider: 'openai', status: 'unavailable' }]} />);
-    expect(flare()).toHaveTextContent('服务不可用');
   });
 
   it('supports create, select, rename, cancel and delete session actions', () => {

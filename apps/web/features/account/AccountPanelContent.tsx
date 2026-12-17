@@ -149,7 +149,7 @@ export function AccountPanelContent({ account, refreshAccount, homeLink }: {
 
   return (
     <AccountFrame ownerKey={account.id}>
-      <section aria-busy={pending} className="zi-account zi-identity">
+      <section aria-busy={pending} className="zi-studio-account">
         <ContentDialog open={deleteOwner === account.id} title="确认注销账号" onClose={closeDelete} footer={<>
           <ActionButton disabled={pending} onClick={closeDelete}>取消</ActionButton>
           <ActionButton danger busy={pending} onClick={confirmDelete}>确认注销</ActionButton>

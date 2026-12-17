@@ -135,39 +135,13 @@ export function CommercePlanFields({
               disabled={disabled}
               onChange={(exactText) => update(slot.id, { exactText, textMode: exactText ? 'exact' : 'none' })}
             />
-            {!hideGeneration && <><label>
-              生成模型
-              <CommerceSelect
-                disabled={disabled}
-                aria-label={`第 ${number} 张模型`}
-                value={`${slot.provider}::${slot.model}`}
-                onChange={(value) => {
-                  const [provider, model] = value.split("::");
-                  const selected = capabilities.find(item => item.provider === provider)?.models.find(item => item.id === model);
-                  update(slot.id, { provider, model,
-                    resolution: selected && !selected.resolutions.includes(slot.resolution) ? selected.resolutions[0] : slot.resolution,
-                    aspectRatio: selected && !selected.aspectRatios.includes(slot.aspectRatio) ? selected.aspectRatios[0] : slot.aspectRatio });
-                }}
-              >
-                {!model && <option value={`${slot.provider}::${slot.model}`} disabled>{slot.model}（历史模型，请重新选择）</option>}
-                {capabilities.flatMap((provider) =>
-                  provider.models.map((model) => (
-                    <option
-                      key={`${provider.provider}::${model.id}`}
-                      value={`${provider.provider}::${model.id}`}
-                    >
-                      {provider.provider} · {model.label}
-                    </option>
-                  )),
-                )}
-              </CommerceSelect>
+            {!hideGeneration && <>
               <ModelCreditPrice
                 operation="image"
                 provider={slot.provider}
                 model={slot.model}
                 resolution={slot.resolution}
               />
-            </label>
             <div className={styles.twoColumns}>
               <label>
                 比例

@@ -6,7 +6,7 @@ import { ReferenceThumbnail } from './ReferenceThumbnail';
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
 import { imageCreditItem } from "@zimage/domain";
 import { CommerceEditor } from "./CommerceEditor";
-import { commerceGenerationPreset, hasCommerceModel, portraitIfSupported } from "./commerce-presets";
+import { commerceGenerationPreset, currentCommerceSettings, hasCommerceModel, portraitIfSupported } from "./commerce-presets";
 import { CommerceSelect } from "./CommerceSelect";
 import {
   buildCommerceSlots,
@@ -55,7 +55,6 @@ import { notifyCreditsChanged } from "@/gateways/credit-events";
 import { requestCreativeTextOptimization } from '@/gateways/creative-text-gateway';
 import { CopyImages, useCopyImages, savedCopyImages } from "./copy-images";
 import { CreativeTextField } from "./CreativeTextField";
-import { useWorkspaceStore } from "@/store/workspace-store";
 
 import { DEFAULT_PRODUCT_SET_NAME, productSetPlan } from '@zimage/domain';
 import { mapInOrder } from './map-in-order';
@@ -97,6 +96,7 @@ export interface CommerceWizardProps {
   onSaved: (task: CommerceTask, generate?: boolean, delivery?: SetDelivery) => void;
   onClose: () => void;
   onReturnToWorkspace?: () => void;
+  onDraftSaved?: (name: string, saved: boolean) => void;
 }
 
 export function CommerceWizard({
@@ -127,12 +127,12 @@ export function CommerceWizard({
   onSaved,
   onClose,
   onReturnToWorkspace,
+  onDraftSaved,
 }: CommerceWizardProps) {
   const definition = COMMERCE_SCENES.find((item) => item.id === scene)!;
   const isPoster = scene === "xhs-poster";
   const credits = useCredits();
   const simplified = ["product-set", "detail", "clone", "product-main"].includes(scene);
-  const setSelectedChatModel = useWorkspaceStore(state => state.setSelectedChatModel);
   const storageKey = draftKey ?? sessionId;
   const [restored] = useState(() => loadCommerceDraft(storageKey));
   const [uploadGroupId] = useState(() => restored?.uploadGroupId ?? crypto.randomUUID());
@@ -270,7 +270,10 @@ export function CommerceWizard({
     settings: generationSettings, plan, sessionId: remoteSession.current, uploadGroupId, creation: creation.current,packageRecovery:packageRecoveryRef.current });
   useEffect(() => {
     if (!active) return;
-    try { saveCommerceDraft(storageKey, draftSnapshot()); } catch { /* Remote actions fail closed if recovery cannot be saved. */ }
+    const title = brief.name.trim() || brief.description?.split(/[。！？\n]/)[0]?.trim() || productNameFromFile(references[0]?.name);
+    try { saveCommerceDraft(storageKey, draftSnapshot()); }
+    catch { onDraftSaved?.(title, false); return; }
+    onDraftSaved?.(title, true);
   });
   const referenceKey = (reference: UploadReference) =>
     reference.file ? `${reference.name}:${reference.size}:${reference.file.lastModified}` : reference.id ?? reference.name;
@@ -394,6 +397,16 @@ export function CommerceWizard({
     }
   };
   const unavailableModel = capabilities.length > 0 && (!hasCommerceModel(capabilities, generationSettings) || Boolean(plan?.slots.some(slot => !hasCommerceModel(capabilities, slot))));
+  // Only local, editable drafts may adopt a new default. A pending create
+  // or a quoted order must keep its exact settings and request identity.
+  if (unavailableModel && !busy && !recoveringCreate && !packageRecovery && !packageOrder && capabilities[0]?.models.length) {
+    setGenerationSettings(currentCommerceSettings(capabilities, generationSettings));
+    setPlan(current => current && ({
+      ...current,
+      slots: current.slots.map(slot => ({ ...slot, ...currentCommerceSettings(capabilities, slot) })),
+    }));
+    setError("旧方案的生成规格已停用，已更新为当前规格。请核对画面比例和积分。");
+  }
   const preparePlan = async (previewOnly = false): Promise<CommercePlan> => {
       if (!gateway) throw new Error("电商服务暂未连接，请稍后重试。");
       if (creation.current) {
@@ -401,7 +414,7 @@ export function CommerceWizard({
         return creation.current.plan;
       }
       assertAnalysisReviewCurrent(brief.analysisReview,referenceSignature,brief.facts);
-      if (unavailableModel) throw new Error("所选图片模型暂不可用，请重新选择图片模型。");
+      if (unavailableModel) throw new Error("当前方案的生成配置已不可用，请重新创建方案。");
       if (!(packageFlow&&packageRecoveryRef.current?.resumeFingerprint) && !contentOnly && scene !== 'clone' && !references.some(reference => roleOf(reference) === 'product'))
         throw new Error("请上传至少一张清晰的真实商品图。");
       const description = quickSet ? (brief.description ?? productNameFromFile(references[0]?.name)).trim() : brief.description?.trim() || [brief.name, brief.facts, brief.sellingPoints].filter(Boolean).join('\n');
@@ -708,19 +721,45 @@ export function CommerceWizard({
   if (['product-set', 'detail', 'clone', 'product-main'].includes(scene)) return <CopyImages.Provider value={copyImages}><CommerceEditor
     gateway={gateway}
     packageFlow={packageFlow}
+    studio={listingMode && scene !== "product-set"}
     analysisPanel={packageFlow?<CommercePackagePanel fingerprint={packageFingerprint} recovery={packageRecovery} order={packageOrder} reviewMatches={!packageOrder?.review||(brief.facts===packageOrder.review.facts&&brief.name===packageOrder.review.name)} initialName={brief.name} prepare={preparePackageInput} onRecovery={writePackageRecovery} onOrder={receivePackageOrder} context={{platform:brief.platform,region:brief.region,language:brief.language}} onResume={resumePackage} onConfirmed={(facts,style,name)=>patch({name,facts,visualStrategy:style,analysisReview:{referenceSignature,facts,styleSummary:style}})}/>:scene==='detail'?<CommerceAnalysisPanel onManual={()=>patch({analysisReview:undefined})} signature={referenceSignature} onAnalyze={analyzeImages} onConfirm={(facts,style,signature)=>{if(signature===referenceSignature)patch({facts,visualStrategy:style,analysisReview:{referenceSignature:signature,facts,styleSummary:style}});}}/>:undefined}
     referenceSource={referenceSource} setReferenceSource={setReferenceSource} sceneTab={sceneTab} setSceneTab={setSceneTab}
     referenceInstruction={ref => referenceInstructions[referenceKey(ref)] ?? ''} setReferenceInstruction={(ref, value) => { invalidatePreview(); setReferenceInstructions(current => ({ ...current, [referenceKey(ref)]: value })); }}
     scene={scene} brief={brief} patch={patch} references={references} roleOf={roleOf}
-    addFiles={(files, role) => {
+    addFiles={(files, role, replaceIndex) => {
       const incoming = Array.from(files);
       const max = role === 'style' && scene === 'clone' ? MAX_STYLE_REFERENCES : MAX_PRODUCT_REFERENCES;
       if (incoming.some(file => !isReferenceSize(file.size))) { setError('请选择每张不超过 10 MB 的 PNG、JPG 或 WebP 图片。'); return; }
-      if (references.filter(ref => roleOf(ref) === role).length + incoming.length > max) { setError(`此类图片最多 ${max} 张。`); return; }
-      invalidatePreview(); setError(undefined);
-      setRoles(current => ({ ...current, ...Object.fromEntries(incoming.map(file => [`${file.name}:${file.size}:${file.lastModified}`, role])) }));
-      onReferenceAdd(files);
-    }} remove={onReferenceRemove} settings={generationSettings} capabilities={capabilities}
+      if (references.filter(ref => roleOf(ref) === role).length + incoming.length - (replaceIndex === undefined ? 0 : 1) > max) { setError(`此类图片最多 ${max} 张。`); return; }
+      const keys = incoming.map(file => `${file.name}:${file.size}:${file.lastModified}`);
+      if (new Set(keys).size !== keys.length || references.some((ref, index) => index !== replaceIndex && keys.includes(referenceKey(ref)))) {
+        setError('这张图片已添加，请选择不同的素材。');
+        return;
+      }
+      invalidatePreview();
+      setError(undefined);
+      setRoles(current => ({ ...current, ...Object.fromEntries(keys.map(key => [key, role])) }));
+      if (replaceIndex === undefined) onReferenceAdd(files);
+      else {
+        const previous = references[replaceIndex];
+        const next = keys[0];
+        if (previous && next && role === 'style') {
+          const instruction = referenceInstructions[referenceKey(previous)] ?? '';
+          setReferenceInstructions(current => ({ ...current, [next]: instruction }));
+        }
+        onReferenceAdd(files, replaceIndex);
+      }
+    }} remove={index => {
+      invalidatePreview();
+      const previous = references[index];
+      if (previous) {
+        const key = referenceKey(previous);
+        setRoles(current => { const next = { ...current }; delete next[key]; return next; });
+        setReferenceInstructions(current => { const next = { ...current }; delete next[key]; return next; });
+      }
+      onReferenceRemove(index);
+      setError(undefined);
+    }} settings={generationSettings} capabilities={capabilities}
     changeSettings={value => {
       invalidatePreview();
       const next = { ...generationSettings, ...value };
@@ -741,7 +780,7 @@ export function CommerceWizard({
     prepare={prepare} save={save} close={onClose} importUrl={importReferenceUrl} generateStrategy={generateStrategy} generateListing={generateListingCopy}
     textFee={packageFlow?<span>已包含在整套预算中</span>:<CreditFee items={[{ operation: 'optimize', provider: 'gpt-6.1-sol', model: 'gpt-6.1-sol', resolution: '', count: 1 }]} />}
     fee={packageFlow?<span>{packageOrder?'最高冻结 '+formatCredits(packageOrder.quote.totalMinor)+' 积分':'请先确认整套预算'}</span>:<CreditFee items={feeSlots.map(slot => imageCreditItem({ ...slot, count: 1 }))} />}
-    productContext={productContext} chatModel={'gpt-6.1-sol'} setChatModel={setSelectedChatModel}
+    productContext={productContext} chatModel={'gpt-6.1-sol'}
     busy={busy} busyText={submissionStage} recovering={recoveringCreate} active={active} error={error} total={plannedCount}
     unavailableModel={unavailableModel}
   /></CopyImages.Provider>;
@@ -849,10 +888,6 @@ export function CommerceWizard({
                   </CommerceSelect></label>}
                   <details className={styles.advancedOptions} open={isPoster || undefined}>
                     <summary>高级设置 · 平台、风格、数量与分图</summary>
-                  <label>文字优化模型<CommerceSelect aria-label="文字优化模型" disabled={busy || recoveringCreate}
-                    value={'gpt-6.1-sol'} onChange={setSelectedChatModel}>
-                    <option value="gpt-6.1-sol">GPT-6.1 Sol</option>
-                  </CommerceSelect></label>
                   <CreativeTextField productContext={productContext} field={contentOnly ? "title" : "name"} label={contentOnly ? "海报标题" : "商品名称"} maxLength={160} value={brief.name} onChange={(name) => patch({ name })} />
                   <div className={styles.twoColumns}>
                     <label>
@@ -1010,13 +1045,6 @@ export function CommerceWizard({
                     建议角色：{definition.roles.join("、")}
                     ；也可展开逐图设置调整。
                   </p>
-                    <label>生成模型<CommerceSelect disabled={busy || recoveringCreate} aria-label="电商生成模型" value={`${generationSettings.provider}::${generationSettings.model}`} onChange={value => {
-                      const [provider, model] = value.split('::');
-                      const capability = capabilities.find(item => item.provider === provider)?.models.find(item => item.id === model);
-                      if (provider && model && capability) { invalidatePreview(); const nextSettings = { provider, model,
-                        aspectRatio: capability.aspectRatios.includes(generationSettings.aspectRatio) ? generationSettings.aspectRatio : capability.aspectRatios[0]!,
-                        resolution: capability.resolutions.includes(generationSettings.resolution) ? generationSettings.resolution : capability.resolutions[0]! }; setGenerationSettings(nextSettings); setPlan(current => current && ({ ...current, slots: current.slots.map(slot => ({ ...slot, ...nextSettings })) })); }
-                    }}>{capabilities.flatMap(provider => provider.models.map(model => <option key={`${provider.provider}::${model.id}`} value={`${provider.provider}::${model.id}`}>{model.label}</option>))}</CommerceSelect></label>
                     {isPoster ? <p className={styles.note}>画面比例 · 3:4 竖版</p> : scene === 'detail' ? <p className={styles.note}>A+ 会按输出规格选择接近成品的原生比例：桌面 16:9，移动 4:3；导出时可调整横向裁切。</p> : <label>画面比例<CommerceSelect aria-label="电商画面比例" value={generationSettings.aspectRatio} onChange={value => { invalidatePreview(); setTouchedPresets(current => ({ ...current, aspectRatio: true })); setGenerationSettings(current => ({ ...current, aspectRatio: value as CommerceSlot['aspectRatio'] })); }}>
                       {capabilities.find(item => item.provider === generationSettings.provider)?.models.find(item => item.id === generationSettings.model)?.aspectRatios.map(value => <option key={value}>{value}</option>)}
                     </CommerceSelect></label>}

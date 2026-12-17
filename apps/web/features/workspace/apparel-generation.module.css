@@ -1,0 +1,62 @@
+.view {
+  width: min(1096px, calc(100% - 64px)); margin: 0 auto; padding: 30px 0 47px;
+  display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto;
+  color: var(--z-text); line-height: 1.5;
+}
+.view header, .more, .indices { display: flex; align-items: center; gap: 12px; }
+.view header { flex: none; min-height: 64px; margin-bottom: 22px; }
+.view header div { flex: 1; min-width: 0; }
+.view h1, .view h2 { margin: 0; font-weight: 600; }
+.view h1 { font-size: 24px; line-height: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view h2 { font-size: 16px; }
+.view p { margin: 7px 0 0; color: var(--z-muted); font-size: 14px; }
+.view button, .view a {
+  display: inline-flex; align-items: center; justify-content: center; color: inherit;
+  min-height: 44px; border-radius: 12px; padding: 0 24px; text-decoration: none;
+  background: var(--z-panel); border: 1px solid var(--z-border); gap: 8px; cursor: pointer;
+  font-size: 14px; line-height: 1.5; font-weight: 550;
+}
+.view :is(button,a):hover { border-color: var(--z-primary); }
+.view :is(button,a):focus-visible { outline: 2px solid var(--z-primary); outline-offset: 2px; }
+.view .primary { background: var(--z-primary); color: white; border: 0; min-width: 156px; }
+.content {
+  flex: 1; min-height: 520px; display: grid; gap: 20px;
+  grid-template-columns: minmax(290px, 352fr) minmax(0, 724fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.view aside {
+  display: flex; flex-direction: column; background: var(--z-panel); border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--z-border); padding: 24px; overflow-y: auto;
+}
+.view aside > a { margin-top: auto; flex: none; background: var(--z-primary-soft); color: #593d9b; border-color: transparent; }
+.view .more { justify-content: center; margin-top: 10px; }
+.more a, .more button { padding: 0 6px; border-color: transparent; white-space: nowrap; }
+.view hr { width: 100%; margin: 20px 0; border: 0; border-top: 1px solid var(--z-border); }
+.view .description {
+  margin: 12px 0 20px; overflow: auto; min-height: 54px; color: var(--z-muted);
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85;
+}
+.original { min-height: 110px; flex: 0 1 244px; margin-top: 12px; }
+.indices { justify-content: center; gap: 6px; padding-top: 8px; }
+.indices button { padding: 0 10px; min-height: 32px; border-radius: 8px; }
+.indices button[aria-pressed=true] { color: #593d9b; background: var(--z-primary-soft); }
+.result { position: relative; background: #eeedf2; border-radius: 18px; overflow: hidden; min-height: 0; }
+.result > span {
+  background: white; display: grid; place-items: center; width: 44px; height: 44px;
+  position: absolute; top: 20px; right: 20px; pointer-events: none; border-radius: 12px;
+}
+.view :is(.result, .original) :global(.zi-control-image), .view :is(.result, .original) img {
+  display: block; height: 100%; width: 100%; border: 0; min-height: 0; padding: 0;
+  object-fit: contain; background: transparent; cursor: zoom-in;
+}
+@media (max-width: 960px) {
+  .view { width: calc(100% - 32px); padding: 20px 0; }
+  .view header { flex-wrap: wrap; }
+  .view header > div { flex: 1 0 100%; max-width: 100%; }
+  .view header button, .view header .primary { flex: 1; padding: 0 8px; min-width: 0; }
+  .view h1 { font-size: 20px; }
+  .content { display: flex; flex-direction: column; }
+  .result { order: -1; height: min(95vw, 65dvh); flex: none; }
+  .view aside { flex: none; padding: 18px; }
+  .view .description { max-height: 200px; }
+}

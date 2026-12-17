@@ -3,13 +3,15 @@
 import { ImageGallery } from '@/features/controls/PreviewImage';
 import { CommerceSelect } from "@/features/commerce/CommerceSelect";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
 
-import { ArrowUpRight, FolderOpen, Grid2X2, Heart, Plus, Search } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Download, FolderOpen, Grid2X2, Search } from "lucide-react";
 import type { Session, TimelineItem, WorkspaceGateway } from "@zimage/domain";
 import { VisibleAsset } from "@/features/workspace/WorkspaceTimeline";
 import { sessionHref } from "@/features/workspace/workspace-route";
+import { downloadImages } from "@/features/workspace/download-images";
+import r from "@/features/workspace/records.module.css";
 import styles from "./assets.module.css";
 
 /** Session-backed view: no synthetic library, saved URL or second session store. */
@@ -75,45 +77,42 @@ export function SessionAssets({
       .toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
+  const [expanded, setExpanded] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const downloadScope = useRef<object | null>(null);
+  useEffect(() => {
+    downloadScope.current = {};
+    return () => { downloadScope.current = null; };
+  }, [scope, gateway]);
+
+  async function download({ asset, batch }: typeof assets[number]) {
+    const context = downloadScope.current;
+    if (!context || busy) return;
+    const current = () => downloadScope.current === context;
+    setBusy(true);
+    setNotice("");
+    try {
+      const url = await resolveAssetUrl?.(asset.id, true) ?? asset.url;
+      if (!current()) return;
+      const { downloaded } = await downloadImages({ ...batch, assets: [{ ...asset, url }] }, current);
+      if (current()) setNotice(downloaded ? "已发起下载" : "下载失败，请从原会话重试。");
+    } catch {
+      if (current()) setNotice("图片暂时无法下载，请从原会话重试。");
+    } finally { setBusy(false); }
+  }
+
   return (
-    <section className={styles.library} aria-label="资产库">
-      <div className={styles.content}>
-      <header className={styles.hero}>
-        <div><span className={styles.eyebrow}>YOUR CREATIVE COLLECTION</span>
-        <h1>
-          让灵感，<span>有处可寻。</span>
-        </h1>
-        <p>回看会话中的生成图片，让下一次创作从这里开始。</p></div>
-        <button className={`${styles.button} ${styles.buttonSecondary}`} disabled title="资产库暂不支持独立导入；请在创作会话中上传参考图。"><Plus />导入素材</button>
-      </header>
-      <div className={styles.sectionEyebrow}><span>会话作品</span><span>YOUR COLLECTIONS</span></div>
-      <div className={styles.collectionGrid}>
-        {sessions.filter(item => item.status === 'active').slice(0, 3).map(item => (
-          <button type="button" className={styles.collection} key={item.id}
-            aria-pressed={sessionId === item.id} onClick={() => setSelected(item.id)}>
-            <span className={styles.collectionArt} aria-hidden><FolderOpen /></span>
-            <span className={styles.collectionCopy}>
-              <span className={styles.collectionTitle}>{item.title}<ArrowUpRight /></span>
-              <span>会话中成功生成的图片</span>
-              <span className={styles.collectionCount}>{sessionId === item.id && current?.items ? `${assets.length} 张作品` : '查看会话作品'}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-      <section className={styles.librarySection} aria-label="会话素材">
-      <div className={styles.libraryTop}>
-        <div className={styles.scopeTabs} role="group" aria-label="素材范围">
-          <button type="button" aria-pressed="true"><Grid2X2 />会话作品{!loading && !error && (!sessionId || current?.items) && <span>{assets.length}</span>}</button>
-          <button type="button" disabled title="暂不支持收藏保存"><Heart />已收藏</button>
-        </div>
-        <span className={styles.libraryLabel}>灵感，从这里延续</span>
-      </div>
+    <section className={`${r.page} ${styles.sessions}`} aria-label="会话素材">
+      <h2><button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        <Grid2X2 size={19} />会话作品<ChevronDown size={17} /></button></h2>
+      <div hidden={!expanded}>
       <div className={styles.toolbar}>
         <label>
           选择会话
           <CommerceSelect aria-label="选择会话"
             value={sessionId ?? ""}
-            onChange={(value) => setSelected(value)}
+            onChange={(value) => { setNotice(""); setSelected(value); }}
             disabled={!sessionId}
           >
             <option value="" disabled>
@@ -143,7 +142,7 @@ export function SessionAssets({
           </Link>
         )}
       </div>
-      <p className={styles.help}>按会话读取已有生成记录；电商任务的完整结果与下载请进入原会话查看。</p>
+      {notice && <p role="status">{notice}</p>}
       {error ? (
         <div className={styles.empty} role="alert">
           <p>暂时无法读取会话列表。{error}</p>
@@ -176,7 +175,7 @@ export function SessionAssets({
             <div className={styles.grid}>
               {visible.map(({ asset, batch }) => (
                 <article className={styles.card} key={asset.id}>
-                  <div className={styles.image}>
+                  <div className={r.photo}>
                     {asset.expired ? (
                       <p>图片已过期</p>
                     ) : (
@@ -188,6 +187,8 @@ export function SessionAssets({
                         resolveAssetUrl={resolveAssetUrl}
                       />
                     )}
+                    {!asset.expired && <button type="button" className={styles.download} disabled={busy}
+                      aria-label={`下载${batch.prompt}`} onClick={() => void download({ asset, batch })}><Download size={17} /></button>}
                   </div>
                   <div className={styles.caption}>
                     <p title={batch.prompt}>{batch.prompt}</p>
@@ -208,8 +209,7 @@ export function SessionAssets({
           )}
         </>
       )}
-      <p className={styles.bottomNote}>每一个好想法，都值得被好好收藏。<span>ZImage</span></p>
-      </section></div>
+      </div>
     </section>
   );
 }

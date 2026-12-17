@@ -90,7 +90,9 @@ export function CommerceWorkspace({
   timelineLoading = false,
   renderTimeline,
   onReferencesAdopt,
+  onUseReference,
   onPrepareApparelModelPrompt,
+  onDraftSaved,
   onModeChange,
   onTaskChanged,
   ...wizardProps
@@ -109,6 +111,8 @@ export function CommerceWorkspace({
   routeDriven?: boolean;
   onViewChange?: (sessionId: string, taskId: string, view?: CommerceView) => void;
   onExitDraft?: () => void;
+  onDraftSaved?: (name: string, saved: boolean, shooting?: string) => void;
+  onUseReference?: (file: File) => void;
   onPrepareApparelModelPrompt?: (prompt: string, references: UploadReference[]) => boolean;
   onModeChange?: (sessionId: string | undefined, active: boolean, scene?: CommerceScene) => void;
   onTaskChanged?: (sessionId: string) => void | Promise<unknown>;
@@ -510,11 +514,20 @@ export function CommerceWorkspace({
     </div>
   );
   if (activeScene === 'apparel-catalog' && sessionId) return <section className={styles.commerceRoot}>
-    <header className={styles.workbenchHeader}><Link href="/create"><ArrowLeft size={15}/>创作方式</Link><span>服装商品图片</span><button className={styles.refreshTask} type="button" onClick={() => void apparel.refresh()}>手动刷新任务</button>
+    {(!routeDriven || !isLocalCommerceDraft(sessionId)) && <header className={styles.workbenchHeader}><Link href="/create"><ArrowLeft size={15}/>创作方式</Link><span>服装商品图片</span><button className={styles.refreshTask} type="button" onClick={() => void apparel.refresh()}>手动刷新任务</button>
       {apparel.tasks.length > 0 && <label className={styles.taskHistory}>当前会话<CommerceSelect aria-label="当前会话任务" value={showDraft?'draft':selectedApparel?.id??''} onChange={value=>chooseTask(value)}>{currentDraft&&<option value="draft">新方案 · 尚未保存</option>}{[...apparel.tasks].reverse().map(task=><option key={task.id} value={task.id}>{task.plan.brief.name} · v{task.revision}</option>)}{[...tasks].reverse().map(task=><option key={task.id} value={task.id}>{task.brief.name} · v{task.revision}</option>)}</CommerceSelect></label>}
-    </header>
+    </header>}
     {apparel.error&&<p role="alert">{apparel.error}<button onClick={()=>void apparel.refresh()}>重试任务载入</button></p>}
-    {apparel.loading ? <p role="status">正在载入服装任务…</p> : <Suspense fallback={<p role="status">正在载入服装任务…</p>}><ApparelWorkspace key={`${ownerKey}:${sessionId}:${showDraft?'new':selectedApparel?.id??'new'}`} ownerKey={ownerKey} sessionId={sessionId} task={showDraft?undefined:selectedApparel} gateway={gateway?.apparel} references={wizardProps.references} onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove} onPrepareModelPrompt={onPrepareApparelModelPrompt}/></Suspense>}
+    {apparel.loading ? <p role="status">正在载入服装任务…</p> : (
+      <Suspense fallback={<p role="status">正在载入服装任务…</p>}>
+        <ApparelWorkspace key={`${ownerKey}:${sessionId}:${showDraft ? 'new' : selectedApparel?.id ?? 'new'}`}
+          ownerKey={ownerKey} sessionId={sessionId} task={showDraft ? undefined : selectedApparel}
+          gateway={gateway?.apparel} references={wizardProps.references}
+          referencesPreparing={wizardProps.referencesPreparing}
+          onReferenceAdd={wizardProps.onReferenceAdd} onReferenceRemove={wizardProps.onReferenceRemove}
+          onDraftSaved={onDraftSaved} onPrepareModelPrompt={onPrepareApparelModelPrompt} />
+      </Suspense>
+    )}
   </section>;
   return (
     <section className={hasCommerce ? styles.commerceRoot : undefined} data-listing={!!simplifiedResults || (routeDriven && showDraft && activeScene === "product-set")}>
@@ -540,7 +553,9 @@ export function CommerceWorkspace({
       {simplifiedResults && gateway && selectedTask && !coordinatedLoading &&
         <Suspense fallback={<p role="status">正在载入套图…</p>}>
           <ProductSetResults key={selectedTask.id + ':' + selectedTask.revision + ':' + selectedTask.runs.at(-1)?.id}
-            owner={ownerKey} task={selectedTask} gateway={gateway} references={wizardProps.references} reuseAction={reuseAction}
+            owner={ownerKey} task={selectedTask} gateway={gateway} references={wizardProps.references} onReuse={onUseReference}
+            onContinueProduct={!wizardProps.referencesPreparing && !selectedTask.archived && selectedTask.brief.productReferenceIds.length
+              ? continueProduct : undefined}
             onPlan={() => setPanel('plan')} onManage={() => setManageId(selectedTask.id)} refresh={refresh} />
         </Suspense>}
       {hasCommerce && !simplifiedResults && (!showDraft || tasks.length > 0) && !requestedBatchId && !coordinatedLoading && (
@@ -732,6 +747,7 @@ export function CommerceWorkspace({
               {...wizardProps}
               {...draft}
               listingMode={routeDriven}
+              onDraftSaved={onDraftSaved}
               onReturnToWorkspace={isLocalCommerceDraft(draft.sessionId) ? onExitDraft : undefined}
               draftKey={`${ownerKey}:${draft.sessionId}`}
               ensureSession={ensureSession}

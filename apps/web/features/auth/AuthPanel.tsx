@@ -1,5 +1,6 @@
 'use client';
 
+import { ContinueLogin, useLoginDestination } from './ContinueLogin';
 import { AuthShell } from '@/features/brand/AuthShell';
 
 import { useCallback, useRef, useState, type FormEvent } from 'react';
@@ -14,6 +15,7 @@ type Mode = 'login' | 'register' | 'recovery';
 
 export function AuthPanel({ legalVersion = null }: { legalVersion?: string | null } = {}) {
   const router = useRouter();
+  const destination = useLoginDestination();
   const [mode, setMode] = useState<Mode>('login');
   const [channel, setChannel] = useState<'email' | 'phone'>('email');
   const [feedback, setFeedback] = useState<AuthFeedbackMessage>();
@@ -59,6 +61,14 @@ export function AuthPanel({ legalVersion = null }: { legalVersion?: string | nul
     } finally { resetCaptcha(); submitting.current = false; setPending(false); }
   }
   function changeMode(value: Mode) { setMode(value); setFeedback(undefined); setNextStep(null); resetCaptcha(); }
+
+  if (destination && mode === 'login' && channel === 'email') {
+    return <ContinueLogin destination={destination} pending={pending} captchaPending={captchaPending} onSubmit={submit}
+      onRecovery={() => changeMode('recovery')} onRegister={() => changeMode('register')}>
+      {captcha}
+      {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.text}</p>}
+    </ContinueLogin>;
+  }
 
   return <AuthShell>
     <section className="zi-auth-content"><p className="zi-eyebrow">ZIMAGE · 中国大陆公开 BETA</p>

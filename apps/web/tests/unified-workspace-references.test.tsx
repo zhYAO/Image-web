@@ -1,10 +1,44 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { Activity } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { HttpWorkspaceGateway } from '@/gateways/http-workspace-gateway';
 import { UnifiedWorkspace } from '@/features/workspace/UnifiedWorkspace';
-import { setupWorkspaceTest, CapturingGateway, SlowPostSubmitRefreshGateway, createTestGateway, revokeObjectURL } from './workspace-test-fixtures';
+import { setupWorkspaceTest, CapturingGateway, SlowPostSubmitRefreshGateway, createTestGateway, createObjectURL, revokeObjectURL } from './workspace-test-fixtures';
 
 describe('UnifiedWorkspace', () => {
   setupWorkspaceTest();
+
+  it('allows adding photos after a cached apparel route is shown again without reviving discarded requests', async () => {
+    const mock = createTestGateway();
+    const gateway = new HttpWorkspaceGateway({ fetcher: async () => new Response(null, { status: 404 }) });
+    vi.spyOn(HttpWorkspaceGateway.prototype, 'listSessions').mockResolvedValue([]);
+    vi.spyOn(HttpWorkspaceGateway.prototype, 'getQuota').mockResolvedValue(await mock.getQuota());
+    vi.spyOn(HttpWorkspaceGateway.prototype, 'getProviderCapabilities').mockResolvedValue(await mock.getProviderCapabilities());
+    vi.spyOn(HttpWorkspaceGateway.prototype, 'getProviderHealth').mockResolvedValue(await mock.getProviderHealth());
+    const scopes = vi.spyOn(gateway, 'createOwnerScope');
+    const page = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <UnifiedWorkspace route={{ kind: 'commerce', scene: 'apparel-catalog' }} gateway={gateway} ownerKey="owner" />
+      </Activity>
+    );
+    const view = render(page('visible'));
+    const add = async (name: string) => {
+      const file = new File(['jpeg'], name, { type: 'image/jpeg' });
+      fireEvent.change(await screen.findByLabelText('主图'), { target: { files: [file] } });
+    };
+    await add('front.jpg');
+    expect(await screen.findByRole('button', { name: '移除 front.jpg' })).toBeVisible();
+    const original = scopes.mock.results.at(-1)!.value;
+    expect(original.isCurrent()).toBe(true);
+    view.rerender(page('hidden'));
+    await act(async () => { await Promise.resolve(); });
+    expect(original.isCurrent()).toBe(false);
+    view.rerender(page('visible'));
+    await add('back.jpg');
+    expect(await screen.findByRole('button', { name: '移除 back.jpg' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '移除 front.jpg' })).toBeVisible();
+    expect(original.isCurrent()).toBe(false);
+  });
 
   it('shows an inline reference thumbnail that stays synchronized with the config panel', async () => {
     const { unmount } = render(
@@ -138,6 +172,24 @@ describe('UnifiedWorkspace', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:queued.png');
     await waitFor(() => expect(screen.getByRole('button', { name: '发送创作请求' })).not.toHaveAttribute('aria-busy', 'true'));
     gateway.releasePostSubmitRefresh();
+  });
+
+  it('recreates revoked previews when an unsent composer is remounted', async () => {
+    const gateway = createTestGateway();
+    const view = render(<UnifiedWorkspace gateway={gateway} />);
+    await screen.findByText('你好，想创作什么？');
+    fireEvent.click(screen.getByRole('button', { name: '创建图片' }));
+    fireEvent.change(screen.getByLabelText('上传参考图'), {
+      target: { files: [new File(['photo'], 'kept.jpg', { type: 'image/jpeg' })] },
+    });
+    view.unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:kept.jpg');
+    createObjectURL.mockReturnValueOnce('blob:restored');
+    const next = render(<UnifiedWorkspace gateway={gateway} />);
+    await waitFor(() => expect(screen.getByRole('img', { name: '参考图 kept.jpg' })).toHaveAttribute('src', 'blob:restored'));
+    next.unmount();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:restored');
+    expect(revokeObjectURL).toHaveBeenCalledTimes(2);
   });
 
   it('releases remaining local preview URLs when the workspace unmounts', async () => {

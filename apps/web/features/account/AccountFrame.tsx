@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
-import { Archive, ArrowUpRight, Home, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, ShoppingBag, UserRound } from 'lucide-react';
+import { Archive, Home, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, ShoppingBag, UserRound } from 'lucide-react';
 import { BrandMark } from '@/features/brand/BrandMark';
 import { ActionButton, SideDrawer } from '@/features/controls/NativeControls';
 import { CreditBalance } from '@/features/credits/CreditsProvider';
@@ -39,9 +39,9 @@ export function AccountFrame({ children, ownerKey }: { children: ReactNode; owne
     {!collapsed && <p className="account-sidebar-help">在工作台查看和继续最近的创作会话。</p>}
     <SidebarTooltip enabled={collapsed} title="品牌首页"><Link href="/" aria-label="品牌首页" className="account-home-link"><Home size={17} />{!collapsed && <span>品牌首页</span>}</Link></SidebarTooltip>
   </div>;
-  return <WorkspaceFrame collapsed={sidebarCollapsed} sidebar={sidebar(sidebarCollapsed)} header={<header className={styles.header}>
-    <div className={styles.headerStart}><ActionButton variant="text" className={styles.mobileControl} aria-label="打开导航" icon={<Menu size={18} />} onClick={() => setMobile(true)} /><span className={styles.headerTitle}>账号</span></div>
-    <div className={styles.headerNav}><CreditBalance /><Link href="/workspace">返回工作台 <ArrowUpRight size={14} /></Link></div>
+  return <WorkspaceFrame studio collapsed={sidebarCollapsed} sidebar={sidebar(sidebarCollapsed)} header={<header className={styles.header}>
+    <div className={styles.headerStart}><ActionButton variant="text" className={styles.mobileControl} aria-label="打开导航" icon={<Menu size={18} />} onClick={() => setMobile(true)} /><span className={styles.headerTitle}>账户与积分</span></div>
+    <div className={styles.headerNav}><CreditBalance /></div>
   </header>}>
     {sharedSidebar?.feedback && <p role="alert" aria-label="会话操作反馈" className="account-session-feedback">{sharedSidebar.feedback.message}</p>}
     {children}

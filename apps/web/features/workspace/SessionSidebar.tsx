@@ -92,7 +92,7 @@ export function SessionSidebar({
       <div className={styles.brandRow}>
         {!collapsed && (
           <Link href="/home" className={styles.sidebarHeading}>
-            {inStudio ? <span className={studio.mark}>Z</span> : <BrandMark/>}<span>ZImage<span className={styles.brandCaption}>灵感，让创作发生</span></span>
+            <BrandMark/><span>ZImage<span className={styles.brandCaption}>灵感，让创作发生</span></span>
           </Link>
         )}
         {onCollapse && (

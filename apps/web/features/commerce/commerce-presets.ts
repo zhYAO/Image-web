@@ -17,3 +17,14 @@ export function portraitIfSupported(capabilities: ProviderCapability[], settings
   const model = provider?.models.find(item => item.id === settings.model);
   return model?.aspectRatios.includes('3:4') ? { ...settings, aspectRatio: '3:4' as const } : settings;
 }
+
+/** Preserve supported dimensions when a saved, unsubmitted draft outlives its provider. */
+export function currentCommerceSettings(capabilities: ProviderCapability[], settings: CommerceGenerationSettings): CommerceGenerationSettings {
+  const supported = hasCommerceModel(capabilities, settings);
+  const normalized = normalizeGenerationSelection(capabilities, {
+    count: 1, aspectRatio: settings.aspectRatio, resolution: settings.resolution,
+    ...(supported ? { provider: settings.provider, model: settings.model } : {}),
+  });
+  const { provider, model, aspectRatio, resolution } = normalized;
+  return provider && model ? { provider, model, aspectRatio, resolution } : settings;
+}
