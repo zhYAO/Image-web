@@ -22,7 +22,7 @@ HANDOFF = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(HANDOFF)
 FIXTURE_COMMIT = '1' * 40
 FIXTURE_TREE = '2' * 40
-REVIEWED_ADAPTER_SHA256 = '86e414f49553a806eebf9149265a9fc592511c95db4c0dd71ef7c6c9b16701f8'
+REVIEWED_ADAPTER_SHA256 = 'be3e7990d2b620452f7e145d6e3ff779320f32f1c9c9cce0fd3bcedc0545beac'
 
 
 def credential_name(name):

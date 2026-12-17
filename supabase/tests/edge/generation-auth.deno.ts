@@ -1,6 +1,7 @@
 import worker from '../../functions/generation-worker/index.ts';
 
-const key = 'sb_secret_synthetic_default_not_real';
+// run.sh supplies the same synthetic value to the SDK and this offline client.
+const key = Deno.env.get('ZIMAGE_TEST_WORKER_KEY')!;
 const secret = 'synthetic_worker_only';
 const project = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co';
 const url = project + '/functions/v1/generation-worker';

@@ -52,7 +52,7 @@ REVIEWED_TEST_MARKER = {'path': 'ops/aliyun/frontend/test_frontend_release.py',
     'sha256': 'acd3997bde7799ca72bcc7cbf1b906d0c26e9b36362b872c36bd169078305858'}
 REVIEWED_SDK_AUTH_TEST = {
     'path': 'supabase/tests/edge/relay-auth.deno.ts',
-    'sha256': '834257526ea8adb3efd4a105b653d29d597a6ac0e8ca5936d629e9619908152c',
+    'sha256': 'ef515f1ab85490c6de8f263f652f486f8450fba100fc4d667828a07767a122c8',
     'markerSha256': {
         '2a2dc9e209f41f1aeef5d7374b2c697f85a59e58fa6c3c5653b52a6281cdfca0',
         '2fcfe9765533313cb1ce79e9ff32724dd265389abe2571676561859c7ba02c3e',

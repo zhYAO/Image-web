@@ -11,6 +11,7 @@ role=default
 key="sb_secret_synthetic_${role}_not_real"
 env -i PATH="$PATH" HOME="$home" DENO_DIR="$cache" DENO_NO_UPDATE_CHECK=1 \
   SUPABASE_URL=https://native-test.supabase.invalid \
+  ZIMAGE_TEST_WORKER_KEY="$key" \
   SUPABASE_SECRET_KEYS="{\"default\":\"$key\"}" \
   SUPABASE_PUBLISHABLE_KEYS='{"default":"sb_publishable_synthetic_not_real"}' \
   ZIMAGE_PROVIDER_DIAGNOSTICS_ENABLED=true \
