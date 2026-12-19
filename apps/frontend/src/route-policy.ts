@@ -4,6 +4,18 @@ export type PageId = 'home' | 'workspace' | 'catalogue' | 'assets' | 'account' |
 export type PageRoute = { kind: 'page'; page: PageId; private: boolean; href: string };
 export type FrontendRoute = PageRoute | { kind: 'redirect'; href: string } | { kind: 'not-found' } | { kind: 'outside' };
 
+const publicDocuments: Partial<Record<PageId, { title: string; robots: string }>> = {
+  home: { title: 'ZImage · 一句话开始创作', robots: 'index,follow' },
+  catalogue: { title: '电商生图 · ZImage', robots: 'index,follow' },
+  terms: { title: '服务条款（未批准草案）· ZImage', robots: 'noindex,nofollow' },
+  privacy: { title: '隐私政策（未批准草案）· ZImage', robots: 'noindex,nofollow' },
+};
+
+/** A legacy scene query can turn the same pathname into a redirect. */
+export function publicDocument(route: FrontendRoute) {
+  return route.kind === 'page' && !route.private ? publicDocuments[route.page] : undefined;
+}
+
 /** Browser routing cannot set HTTP status. The ingress must enforce the same exclusions. */
 export function resolveRoute(input: string): FrontendRoute {
   if (!input.startsWith('/') || input.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(input)) return { kind: 'not-found' };

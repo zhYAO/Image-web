@@ -4,7 +4,7 @@ import { LegalPage } from './pages/legal';
 import Link from './platform/link';
 import { useNavigation } from './platform/navigation';
 import { useRuntime } from './platform/runtime-provider';
-import { resolveRoute, type PageId, type PageRoute } from './route-policy';
+import { publicDocument, resolveRoute, type PageId, type PageRoute } from './route-policy';
 
 type RuntimePage = Exclude<PageId, 'home' | 'terms' | 'privacy'>;
 export type PageModules = Partial<Record<RuntimePage, ComponentType<{ route: PageRoute }>>>;
@@ -17,13 +17,13 @@ export function Routes({ pages = {}, legalCreditBalance }: { pages?: PageModules
   const navigation = useNavigation();
   const runtime = useRuntime();
   const route = resolveRoute(navigation.href);
-  const publicHome = route.kind === 'page' && route.page === 'home';
+  const metadata = publicDocument(route);
   useEffect(() => {
-    document.title = publicHome ? 'ZImage · 一句话开始创作' : 'ZImage · 创作空间';
+    document.title = metadata?.title ?? 'ZImage · 创作空间';
     let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
     if (!robots) { robots = document.createElement('meta'); robots.name = 'robots'; document.head.append(robots); }
-    robots.content = publicHome ? 'index,follow' : 'noindex,nofollow';
-  }, [publicHome]);
+    robots.content = metadata?.robots ?? 'noindex,nofollow';
+  }, [metadata]);
   const redirect = route.kind === 'redirect' ? route.href : undefined;
   useEffect(() => { if (redirect) navigation.replace(redirect, { scroll: false }); }, [redirect, navigation]);
   if (route.kind === 'redirect') return <p role="status">正在打开…</p>;

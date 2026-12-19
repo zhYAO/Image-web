@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { useNavigation } from './platform/navigation';
 import { useRuntime } from './platform/runtime-provider';
 import { prefetchWorkspace } from './platform/load-workspace';
-import { resolveRoute } from './route-policy';
+import { publicDocument, resolveRoute } from './route-policy';
 import { Routes } from './routes';
 import { RuntimeBoundary } from './platform/runtime-boundary';
 
@@ -16,5 +16,8 @@ export function Application() {
   const needsRuntime = route.kind === 'page' && route.page !== 'home';
   const [entered, setEntered] = useState(false);
   if (needsRuntime && runtime.status === 'ready' && !entered) setEntered(true);
-  return entered ? <RuntimeBoundary><Suspense fallback={<p role="status">正在打开创作空间…</p>}><Runtime /></Suspense></RuntimeBoundary> : <Routes />;
+  if (!entered) return <Routes />;
+  // Keep public links usable while the authenticated workspace bundle arrives.
+  const fallback = publicDocument(route) ? <Routes /> : <p role="status">正在打开创作空间…</p>;
+  return <RuntimeBoundary><Suspense fallback={fallback}><Runtime /></Suspense></RuntimeBoundary>;
 }
