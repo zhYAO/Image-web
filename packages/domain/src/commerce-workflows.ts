@@ -42,4 +42,4 @@ export const APLUS_SPECS = {
 } as const;
 /** The providers expose fixed ratios; keep their native frame close to the exported A+ crop. */
 export const aPlusAspectRatio = (spec: keyof typeof APLUS_SPECS) => spec === 'mobile' ? '4:3' as const : '16:9' as const;
-export const maxCommerceSlots = (scene: string, advanced = false) => scene === 'detail' ? (advanced ? 32 : 16) : scene === 'product-main' ? 4 : scene === 'product-set' || scene === 'clone' ? 20 : 8;
+export const maxCommerceSlots = (scene: string, advanced = false) => scene === 'apparel-catalog' ? 4 : scene === 'detail' ? (advanced ? 32 : 16) : scene === 'product-main' ? 4 : scene === 'product-set' || scene === 'clone' ? 20 : 8;

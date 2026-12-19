@@ -27,15 +27,17 @@ const scenes = ['product-main', 'product-set', 'detail', 'clone', 'social', 'sty
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe('frozen route policy and existing local behavior (not installed ingress)', () => {
-  it('retains all nine legal scenes, including compatibility scenes outside the five primary cards', () => {
+  it('handles every whitelisted path, retiring four entries and merging product-main', () => {
     expect(policy.status).toBe('frozen-migration-policy-not-installed-ingress');
     expect(policy.validSceneIds).toEqual(scenes);
     expect(policy.routes.find(route => route.pattern === '/create/:scene')?.sceneIds).toEqual(scenes);
     expect(COMMERCE_SCENES.map(scene => scene.id).sort()).toEqual([...scenes].sort());
     for (const scene of policy.validSceneIds) {
       expect(commerceSceneSchema.safeParse(scene).success).toBe(true);
-      expect(workspaceRoute(`/create/${scene}`)).toMatchObject({ kind: 'commerce', scene });
-      expect(workspaceRoute('/workspace', `scene=${scene}`)).toMatchObject({ kind: 'commerce', scene });
+      const expected=['xhs-poster','social','model','style-reference'].includes(scene) ? {kind:'catalogue'} :
+        scene==='product-main' ? {kind:'commerce',scene:'product-set',mode:'custom'}:{kind:'commerce',scene};
+      expect(workspaceRoute(`/create/${scene}`)).toMatchObject(expected);
+      expect(workspaceRoute('/workspace', `scene=${scene}`)).toMatchObject(expected);
     }
   });
 
@@ -80,6 +82,9 @@ describe('frozen route policy and existing local behavior (not installed ingress
     expect(workspaceRoute('/', 'scene=product-set')).toMatchObject({ kind: 'commerce', scene: 'product-set' });
     expect(workspaceRoute('/create')).toEqual({ kind: 'catalogue' });
     expect(workspaceRoute('/assets')).toEqual({ kind: 'assets' });
+    const assetTask = crypto.randomUUID();
+    expect(workspaceRoute('/assets/', '?task=' + assetTask)).toEqual({ kind: 'assets', taskId: assetTask });
+    expect(workspaceRoute('/assets', '?task=bad/link')).toEqual({ kind: 'assets' });
     expect(policy.routes.find(route => route.pattern === '/')?.alias).toBe('/home');
     expect(policy.routes.find(route => route.pattern === '/login')?.aliasOf).toBe('/auth');
   });

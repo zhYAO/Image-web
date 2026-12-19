@@ -25,9 +25,11 @@ export function useLoginDestination() {
   if (route.kind === 'commerce') {
     const scene = scenes.find(item => item.id === route.scene);
     if (!scene) return;
-    const title = scene.id === 'apparel-catalog' ? '服装商品图' : scene.id === 'product-main' ? 'AI 商品图'
-      : scene.id === 'detail' ? 'A+ 详情页' : scene.name;
+    const title = scene.name;
     return { title, image: scene.image };
+  }
+  if ((route.kind==='session'||route.kind==='home')&&new URLSearchParams(search).has('returnTo')) {
+    return {title:route.kind==='session'?route.taskId?'生成结果':'创作会话':route.view==='tasks'?'任务记录':'创作工作台',image:scenes[0]!.image};
   }
   if (route.kind === 'assets' || /^\/account\/?$/.test(url.pathname)) {
     return {

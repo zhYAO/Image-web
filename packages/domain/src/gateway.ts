@@ -1,4 +1,6 @@
 import type {
+  LibraryPage,
+  LibraryQuery,
   CreditQuote,
   CreditItem,
   CreditCatalog,
@@ -39,6 +41,7 @@ export interface WorkspaceGateway {
     action?: "cancel" | "replace",
   ): Promise<SkillTask>;
 
+  getLibrary?(query: LibraryQuery): Promise<LibraryPage>;
   listSessions(): Promise<Session[]>;
   createSession(title?: string, requestId?: string): Promise<Session>;
   renameSession(sessionId: string, title: string): Promise<Session>;

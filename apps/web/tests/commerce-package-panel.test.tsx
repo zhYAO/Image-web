@@ -1,4 +1,5 @@
-import {expect,it}from'vitest';
+import {expect,it,vi}from'vitest';
+import {defaultPackageClient} from '@/gateways/commerce-package-gateway';
 import {render,screen,fireEvent,waitFor}from'@testing-library/react';
 import {useState}from'react';
 import {CommercePackagePanel}from'@/features/commerce/CommercePackagePanel';
@@ -38,4 +39,61 @@ it('also preserves a known order identity when its read fails before mount recov
  const t=harness(saved,'original',true);render(<t.App/>);
  await waitFor(()=>expect(screen.queryByText('整套服务暂未开放。已有订单仍可恢复或取消。')).toBeNull());
  expect(screen.getByRole('button',{name:'查看整套最高费用'})).toBeDisabled();expect(t.posts).toHaveLength(0);
+});
+
+it.each(['processing','unknown'])('blocks every new action except a read for an unresolved %s analysis',async status=>{
+ const tracking={...order(),stages:order().stages.map(s=>s.kind==='analysis'?{...s,status}:s)};
+ const recovery={orderId:oid,acceptAttempted:true,fingerprint:'original',references:[ref],quoteId:qid,quoteRequestId:crypto.randomUUID(),acceptRequestId:crypto.randomUUID()};
+ const posts:unknown[]=[];
+ let reads=0;
+ const client={available:async()=>true,read:async()=>{reads++;return tracking;},post:async(input:unknown)=>{posts.push(input);return tracking;}};
+ render(<CommercePackagePanel client={client} order={tracking} recovery={recovery} fingerprint="original" prepare={async()=>undefined}
+   onRecovery={()=>{}} onOrder={()=>{}} onResume={()=>{}} onConfirmed={()=>{}}/>);
+ await waitFor(()=>expect(reads).toBeGreaterThan(0));
+ expect(screen.queryByRole('button',{name:/取消未出图|分析图片|确认预算并分析/})).toBeNull();
+ expect(screen.getByText(/原订单正在核对/)).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:'恢复订单状态'}));
+ await waitFor(()=>expect(reads).toBeGreaterThan(1));
+ expect(posts).toHaveLength(0);
+});
+
+it.each(['price_changed','quota_exceeded','insufficient_credits','service_not_ready','billing_pending','network'])('T15 only reopens a quote after a definitive %s response',async code=>{
+ const persisted:Record<string,unknown>[]=[];
+ const fetcher=vi.fn().mockResolvedValue({ok:false,json:async()=>({code,message:'未获取订单',retryable:false,correlationId:crypto.randomUUID()})});
+ vi.stubGlobal('fetch',fetcher);
+ const client={available:async()=>true,read:async()=>{throw Error('no receipt yet')},post:defaultPackageClient.post};
+ const requests:Record<string,unknown>[]=[];
+ const quoteAndAccept={...client,post:async(input:Parameters<typeof client.post>[0])=>{
+  requests.push(input);
+  if(input.action==='quote')return quote;
+  return client.post(input);
+ }};
+ function Requote(){
+  const [cached,save]=useState<Record<string,unknown>>();
+  return <CommercePackagePanel client={quoteAndAccept} recovery={cached} fingerprint="original"
+    prepare={async()=>({sessionId:crypto.randomUUID(),imageModel:quote.imageModel,references:[ref],selection:quote.selection})}
+    onRecovery={v=>{persisted.push(v);save(v);}} onOrder={()=>{}} onConfirmed={()=>{}} onResume={()=>{}}/>;
+ }
+ try{
+   render(<Requote/>);
+   const offer=await screen.findByRole('button',{name:'查看整套最高费用'});
+   await waitFor(()=>expect(offer).toBeEnabled());
+   fireEvent.click(offer);
+   const confirm=await screen.findByRole('button',{name:'确认预算并分析'});
+   fireEvent.click(confirm);await screen.findByRole('alert');
+   expect(fetcher).toHaveBeenCalledOnce();
+   const previous=requests[1]!;
+   if(code==='network'||code==='billing_pending'){
+     expect(offer).toBeDisabled();
+     expect(persisted.at(-1)).toMatchObject({acceptAttempted:true,acceptRequestId:previous.requestId,quoteId:qid});
+     expect(screen.getByRole('button',{name:'恢复订单状态'})).toBeEnabled();
+   }else{
+     expect(offer).toBeEnabled();
+     expect(screen.queryByRole('button',{name:'确认预算并分析'})).toBeNull();
+     expect(persisted.at(-1)?.acceptAttempted).toBeFalsy();
+     fireEvent.click(offer);await screen.findByRole('button',{name:'确认预算并分析'});
+     expect(persisted.at(-1)?.acceptRequestId).not.toEqual(previous.requestId);
+     expect(requests[0]!.requestId).not.toEqual(requests[2]!.requestId);
+   }
+ } finally {vi.unstubAllGlobals();}
 });

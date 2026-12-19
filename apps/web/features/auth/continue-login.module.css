@@ -3,7 +3,7 @@
   font-size: 14px; line-height: 1.5; color: #272430; background: white; text-align: left;
 }
 .screen > aside { position: relative; overflow: hidden; color: white; background: #e2ddd7; }
-.screen aside img { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+.screen aside img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
 .screen aside > div {
   position: absolute; inset: auto 0 0; padding: 146px 56px 50px;
   background: linear-gradient(transparent, #1e1a2cb8);

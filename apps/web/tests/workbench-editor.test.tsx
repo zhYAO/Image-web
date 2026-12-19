@@ -1,0 +1,511 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  IMAGE_PROVIDER_CAPABILITIES,
+  TRIAL_CREDIT_CATALOG,
+  WorkspaceError,
+  quoteCredits,
+  type CommerceTask,
+  type CreditItem,
+  type CommercePlan,
+  type CommerceGateway,
+} from '@zimage/domain';
+import { createTestGateway } from './workspace-test-fixtures';
+import * as credit from '@/features/credits/CreditsProvider';
+import * as files from '@/gateways/reference-upload-file';
+import * as sizing from '@/features/commerce/workbench/sizing';
+import { defaultPackageClient } from '@/gateways/commerce-package-gateway';
+import { Editor } from '@/features/commerce/workbench/Editor';
+import { NewDraft } from '@/features/commerce/workbench/NewDraft';
+import { initialDraft, refPhoto, type Form } from '@/features/commerce/workbench/draft';
+import { saveFile } from '@/features/commerce/workbench/sizing';
+import { savedDrafts, readRecovery, writeRecovery, persistForm } from '@/features/commerce/workbench/storage';
+import { readPending, submissionStorageKey } from '@/features/commerce/commerce-submission';
+
+const id = () => crypto.randomUUID();
+const settings = {
+  provider: 'openai',
+  model: 'gpt-image-2.6-flare',
+  resolution: '1K' as const,
+  aspectRatio: '1:1' as const,
+};
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const click = (name: string | RegExp) => fireEvent.click(button(name));
+const set = (name: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const file = (name: string) => new File(['photo'], name, { type: 'image/png' });
+function props(tool: Form['tool'] = 'product-set', availableMinor = 5000) {
+  const initial = initialDraft(tool, settings);
+  const gateway: CommerceGateway = createTestGateway().commerce;
+  const owner = id();
+  const quote = vi.fn((items: CreditItem[]) => {
+    const { totalMinor, version } = quoteCredits(TRIAL_CREDIT_CATALOG, items);
+    return { totalMinor, version };
+  });
+  const refresh = vi.fn();
+  vi.spyOn(credit, 'useCredits').mockReturnValue({
+    present: true,
+    wallet: { availableMinor, frozenMinor: 0, spentMinor: 0 },
+    catalog: TRIAL_CREDIT_CATALOG,
+    confirm: quote,
+    refresh,
+    remember: vi.fn(),
+    recalled: vi.fn(),
+  });
+  gateway.referenceUrl = vi.fn(async () => ({ url: 'https://test.invalid/preview', expired: false }));
+  const ensureSession = vi.fn(async () => id()),
+    navigate = vi.fn();
+  const create = vi.spyOn(gateway, 'create'),
+    submit = vi.spyOn(gateway, 'submit'),
+    get = vi.spyOn(gateway, 'get');
+  const upload = vi.spyOn(gateway, 'upload').mockImplementation(async () => id());
+  function ready() {
+    initial.sessionId = id();
+    initial.photos = [refPhoto(id(), tool === 'clone' ? 'style' : 'product')];
+  }
+  const task = (plan: CommercePlan): CommerceTask => ({
+    ...plan,
+    id: id(),
+    sessionId: initial.sessionId!,
+    revision: 1,
+    archived: false,
+    createdAt: '',
+    updatedAt: '',
+    runs: [],
+    selections: [],
+    slotHashes: {},
+  });
+  return {
+    data: { initial, owner, gateway, ensureSession, navigate, onNew: vi.fn() },
+    initial,
+    ready,
+    create,
+    get,
+    submit,
+    upload,
+    quote,
+    refresh,
+    task,
+  };
+}
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  vi.spyOn(defaultPackageClient, 'available').mockResolvedValue(true);
+  vi.spyOn(files, 'normalizeReferenceUploadFile').mockImplementation(async (f) => f);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe('V2.1 editor', () => {
+  it('T09 shares ratios, descriptions and main photo, and restores separate per-mode text', async () => {
+    const { data, initial } = props();
+    render(<Editor {...data} routeMode="listing" />);
+    const choose = (mode: string) =>
+      fireEvent.click(
+        within(screen.getByRole('group', { name: '出图方案' })).getByRole('button', { name: mode }),
+      );
+    click('补充描述');
+    expect(screen.getByLabelText('商品描述')).toHaveFocus();
+    set('商品描述', '银色耳机');
+    click('3:4');
+    fireEvent.change(screen.getByLabelText('上传商品原图'), {
+      target: { files: [file('one.png'), file('two.png')] },
+    });
+    await waitFor(() => expect(screen.getByText('已上传 2 / 6 张')).toBeVisible());
+    click('选择第 2 张商品原图 two.png');
+    click('设为主图');
+    click(/^编辑第1张/);
+    set('本张要求', '正上方柔光');
+    click('保存要求');
+    choose('精简 3 张');
+    expect(data.navigate).toHaveBeenCalledWith('/create/product-set?mode=compact', true);
+    expect(screen.queryByText('正上方柔光')).toBeNull();
+    choose('自定义');
+    click('背景参考图');
+    fireEvent.change(screen.getByLabelText('上传背景参考图'), {
+      target: { files: [file('background.png')] },
+    });
+    await waitFor(() => expect(screen.getByText('已上传 1 / 1 张')).toBeVisible());
+    click('4 张');
+    expect(button('确认生成 4 张')).toBeEnabled();
+    choose('上架 5 张');
+    expect(screen.getByText('正上方柔光')).toBeVisible();
+    expect(screen.getByLabelText('商品描述')).toHaveValue('银色耳机');
+    expect(screen.queryByLabelText('上传背景参考图')).toBeNull();
+    fireEvent(window, new Event('pagehide'));
+    const form = savedDrafts(data.owner)[0]!.draft;
+    expect(form.settings.aspectRatio).toBe('3:4');
+    expect(form.id).toBe(initial.id);
+    expect(form.photos.map((p) => p.name)).toEqual(['two.png', 'one.png', 'background.png']);
+    expect(data.ensureSession).toHaveBeenCalledOnce();
+  });
+  it('T08 revises a custom scene without leaking the previous shot limits or hiding the free examples', async () => {
+    const { data, ready, initial } = props();
+    ready();
+    initial.set.mode = 'custom';
+    render(<Editor {...data} />);
+    click('柔光棚拍');
+    click('4 张');
+    expect(screen.getAllByText('示例')).toHaveLength(4);
+    click(/^编辑第4张/);
+    set('本张要求', '保留左侧的商品标签');
+    click('保存要求');
+    click('1 张');
+    expect(screen.queryByText('保留左侧的商品标签')).toBeNull();
+    click('4 张');
+    expect(screen.getByText('保留左侧的商品标签')).toBeVisible();
+    click(/^编辑第4张/);
+    click('恢复默认');
+    click('保存要求');
+    expect(screen.queryByText('保留左侧的商品标签')).toBeNull();
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '场景来源' })).getByRole('button', { name: '自定义' }),
+    );
+    set('自定义场景要求', '雪松木桌面，浅灰背景');
+    fireEvent(window, new Event('pagehide'));
+    const form = savedDrafts(data.owner)[0]!.draft;
+    expect(form.set).toMatchObject({
+      mode: 'custom',
+      source: 'custom',
+      count: 4,
+      prompt: '雪松木桌面，浅灰背景',
+    });
+    expect(form.description).toBe('');
+    expect(button('确认生成 4 张')).toBeEnabled();
+  });
+  it('T16 T18 handles a rejected link, an imported reference and a replacement without carrying the old override', async () => {
+    const { data, upload, submit } = props('clone');
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ message: '导入失败。' }, { status: 400 }))
+      .mockResolvedValueOnce(
+        new Response('pixels', {
+          status: 200,
+          headers: { 'content-type': 'image/webp', 'x-import-source': 'page' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetcher);
+    render(<Editor {...data} />);
+    click('高度复刻');
+    fireEvent.change(screen.getByPlaceholderText('统一替换的主体、颜色或要保留的细节'), {
+      target: { value: '使用暖色' },
+    });
+    fireEvent.click(screen.getByText(/导入商品链接 ·/));
+    const source = 'https://test.invalid/products/1';
+    set('公开 HTTPS 链接', source);
+    click('导入一张');
+    await screen.findByText(/导入失败。 已保留链接/);
+    expect(screen.getByLabelText('公开 HTTPS 链接')).toHaveValue(source);
+    click('导入一张');
+    await screen.findByText('已从网页提取 1 张参考图。');
+    await screen.findByRole('button', { name: '单独修改' });
+    click('单独修改');
+    expect(screen.getByLabelText('第1张单独要求')).toHaveValue('使用暖色');
+    set('第1张单独要求', '阴天');
+    click('更换网页提取图');
+    fireEvent.change(screen.getByLabelText('上传复刻参考图'), { target: { files: [file('new.png')] } });
+    await screen.findByRole('button', { name: '更换new.png' });
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    expect(screen.queryByLabelText('第1张单独要求')).toBeNull();
+    expect(button('确认生成 1 张')).toBeEnabled();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T16 keeps a selected upload through preview, right and left moves, and advances the main photo after deletion', async () => {
+    const { data } = props();
+    render(<Editor {...data} />);
+    const picker = screen.getByLabelText('上传商品原图');
+    fireEvent.dragOver(picker.parentElement!);
+    fireEvent.drop(picker.parentElement!, {
+      dataTransfer: { files: [file('a.png'), file('b.png'), file('c.png')] },
+    });
+    await screen.findByText('已上传 3 / 6 张');
+    click('选择第 3 张商品原图 c.png');
+    click('左移c.png');
+    expect(button('选择第 2 张商品原图 c.png')).toHaveAttribute('aria-pressed', 'true');
+    click('预览');
+    const dialog = await screen.findByRole('dialog', { name: 'c.png' });
+    expect(await within(dialog).findByRole('img', { name: 'c.png' })).toHaveAttribute(
+      'src',
+      'https://test.invalid/preview',
+    );
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }));
+    click('右移c.png');
+    click('选择第 1 张商品原图 a.png');
+    click('删除a.png');
+    fireEvent(window, new Event('pagehide'));
+    expect(savedDrafts(data.owner)[0]!.draft.photos.map((item) => item.name)).toEqual(['b.png', 'c.png']);
+  });
+  it('T06 T20 applies custom columns, removes unused measurements and previews one free module in the chosen order', async () => {
+    const { data, ready, submit, create } = props('apparel-catalog');
+    ready();
+    const image = new Blob(['p'], { type: 'image/png' });
+    vi.spyOn(sizing, 'originalBlob').mockResolvedValue(image);
+    const renderSize = vi.spyOn(sizing, 'renderSize').mockResolvedValue(image);
+    const save = vi.spyOn(sizing, 'saveFile').mockImplementation(() => {});
+    const release = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = () => 'blob:size';
+        static revokeObjectURL = release;
+      },
+    );
+    render(<Editor {...data} />);
+    for (const [placeholder, value] of [
+      ['填写商品名', '短袖'],
+      ['填写颜色', '浅米色'],
+      ['填写商品款号', 'S21'],
+      ['填写清洗和保养要求', '悬挂晾干'],
+    ] as const)
+      fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+    click('自定义列');
+    click('添加列');
+    set('第7列名称', '肩线');
+    set('第7列单位', 'cm');
+    click('完成编辑');
+    click('添加尺码行');
+    set('第1行肩线', '38');
+    set('第1行尺码', 'M');
+    click('添加尺码行');
+    set('第2行尺码', 'L');
+    click('删除第2行');
+    click('自定义列');
+    click('删除列肩线');
+    click('完成编辑');
+    expect(screen.queryByLabelText('第1行肩线')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: '尺码与面料信息' }));
+    click('上移尺码与面料信息');
+    expect(screen.getAllByRole('checkbox')[3]).toHaveAccessibleName('尺码与面料信息');
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!);
+    set('本张要求', '保留刺绣');
+    click('保存要求');
+    fireEvent.click(screen.getAllByRole('button', { name: '预览' }).at(-1)!);
+    const modal = await screen.findByRole('dialog', { name: '尺码信息图预览' });
+    await within(modal).findByRole('img', { name: '尺码与面料信息' });
+    expect(renderSize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productName: '短袖',
+        care: '悬挂晾干',
+        sku: 'S21',
+        color: '浅米色',
+        sizeRows: [{ [data.initial.apparel.sizeColumns[0]!.key]: 'M' }],
+      }),
+      image,
+    );
+    fireEvent.click(within(modal).getByRole('button', { name: '免费导出尺码信息图' }));
+    expect(save).toHaveBeenCalledWith(image, '尺码与面料信息.png');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }));
+    expect(release).toHaveBeenCalledWith('blob:size');
+    expect(submit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    fireEvent(window, new Event('pagehide'));
+    expect(savedDrafts(data.owner)[0]!.draft.apparel.edits.hero).toBe('保留刺绣');
+  });
+  it('T15 changes a rejected quote without creating a second task or reusing the rejected request', async () => {
+    const { data, ready, create, get, submit, quote, refresh, task } = props();
+    ready();
+    const saved = task((await import('@/features/commerce/workbench/plans')).buildPlan(data.initial));
+    create.mockResolvedValue(saved);
+    get.mockResolvedValue(saved);
+    submit
+      .mockRejectedValueOnce(
+        new WorkspaceError({
+          code: 'CONFLICT',
+          apiCode: 'price_changed',
+          message: '已改价',
+          retryable: false,
+        }),
+      )
+      .mockImplementationOnce(async (_, body) => ({
+        ...saved,
+        runs: [{ id: id(), revision: 1, createdAt: '', requestId: body.requestId, items: [] }],
+      }));
+    const view = render(<Editor {...data} />);
+    click('确认生成 5 张');
+    await screen.findByText(/原报价 5.00/);
+    expect(refresh).toHaveBeenCalled();
+    expect(readPending(submissionStorageKey(saved.id))).toBeUndefined();
+    const credits = credit.useCredits();
+    const catalog = {
+      ...TRIAL_CREDIT_CATALOG,
+      version: 'new',
+      prices: TRIAL_CREDIT_CATALOG.prices.map((p) => ({ ...p, unitMinor: 120 })),
+    };
+    vi.mocked(credit.useCredits).mockReturnValue({ ...credits, catalog });
+    quote.mockImplementation((items) => ({
+      version: 'new',
+      totalMinor: quoteCredits(catalog, items).totalMinor,
+    }));
+    view.rerender(<Editor {...data} />);
+    expect(screen.getByText(/最新报价 6.00/)).toBeVisible();
+    click('确认生成 5 张');
+    await waitFor(() => expect(data.navigate).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1]![1]).toMatchObject({ billing: { version: 'new', totalMinor: 600 } });
+    expect(submit.mock.calls[0]![1].requestId).not.toBe(submit.mock.calls[1]![1].requestId);
+    expect(savedDrafts(data.owner)).toHaveLength(0);
+  });
+  it('T01 T02 writes an immutable receipt before dispatch and only opens the unresolved result after response loss', async () => {
+    const { data, ready, create, submit, task } = props();
+    ready();
+    create.mockImplementation(async (input) => task(input.plan));
+    submit.mockImplementation(async (taskId, input) => {
+      expect(readPending(submissionStorageKey(taskId))?.requestId).toBe(input.requestId);
+      throw Error('response missing');
+    });
+    render(<Editor {...data} />);
+    click('确认生成 5 张');
+    await waitFor(() => expect(data.navigate).toHaveBeenCalled());
+    const [taskId, body] = submit.mock.calls[0]!;
+    expect(data.navigate.mock.calls[0]![0]).toContain('task=' + taskId);
+    expect(readPending(submissionStorageKey(taskId))?.requestId).toBe(body.requestId);
+    expect(readRecovery(data.owner, data.initial.id).saved?.taskId).toBe(taskId);
+    expect(submit).toHaveBeenCalledOnce();
+  });
+  it('T16 isolates a missing create response from a later paid confirmation', async () => {
+    const { data, ready, create, submit, task } = props();
+    ready();
+    create
+      .mockRejectedValueOnce(new Error('保存响应丢失'))
+      .mockImplementationOnce(async (input) => task(input.plan));
+    const view = render(<Editor {...data} />);
+    click('确认生成 5 张');
+    await screen.findByRole('button', { name: '恢复已保存的方案' });
+    view.unmount();
+    render(
+      <NewDraft
+        {...data}
+        tool="product-set"
+        capabilities={IMAGE_PROVIDER_CAPABILITIES}
+        draftId={data.initial.id}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '恢复已保存的方案' }));
+    await screen.findByRole('button', { name: '确认生成 5 张' });
+    expect(create.mock.calls[0]![0]).toEqual(create.mock.calls[1]![0]);
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T16 blocks new payments if a recovery record cannot be read, and preserves user text', async () => {
+    const { data, ready, initial } = props();
+    ready();
+    initial.description = '浅色水杯';
+    persistForm(data.owner, initial);
+    writeRecovery(data.owner, initial.id, {
+      saved: { taskId: id(), sessionId: initial.sessionId!, revision: 1 },
+    });
+    const record = Object.keys(sessionStorage).find((k) => k.includes('commerce-recovery'))!;
+    sessionStorage.setItem(record, 'broken');
+    render(<Editor {...data} />);
+    await screen.findByText(/浏览器无法可靠保存/);
+    expect(button('确认生成 5 张')).toBeDisabled();
+    expect(screen.getByLabelText('商品描述')).toHaveValue('浅色水杯');
+  });
+  it('T16 keeps two uploads in flight, ignores removed responses, retries only the failed item', async () => {
+    const { data, upload } = props();
+    const complete: Array<(id: string) => void> = [];
+    upload
+      .mockImplementationOnce(() => new Promise((resolve) => complete.push(resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => complete.push(resolve)))
+      .mockRejectedValueOnce(Error('上传中断'));
+    render(<Editor {...data} />);
+    fireEvent.change(screen.getByLabelText('上传商品原图'), {
+      target: { files: ['a', 'b', 'c'].map((n) => file(n + '.png')) },
+    });
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    click('删除a.png');
+    const discarded = id(),
+      kept = id();
+    await act(async () => {
+      complete[0]!(discarded);
+      complete[1]!(kept);
+    });
+    click('选择第 2 张商品原图 c.png');
+    await screen.findByText('上传中断');
+    click(/重试/);
+    await waitFor(() => expect(screen.getByText('已上传 2 / 6 张')).toBeVisible());
+    expect(upload).toHaveBeenCalledTimes(4);
+    expect(new Set(upload.mock.calls.map((a) => a[2])).size).toBe(1);
+    fireEvent(window, new Event('pagehide'));
+    const photos = savedDrafts(data.owner)[0]!.draft.photos;
+    expect(photos[0]!.id).toBe(kept);
+    expect(photos.some((p) => p.id === discarded)).toBe(false);
+  });
+  it('T18 binds overrides to the reference through reorder and caps the number of photos', async () => {
+    const { data, initial, upload } = props('clone');
+    initial.photos = Array.from({ length: 20 }, (_, i) => refPhoto(id(), 'style', i));
+    initial.sessionId = id();
+    render(<Editor {...data} />);
+    expect(button('确认生成 20 张')).toBeEnabled();
+    fireEvent.click(screen.getAllByRole('button', { name: '单独修改' })[0]!);
+    set('第1张单独要求', '一束侧光');
+    click('右移参考图 1');
+    expect(screen.getByLabelText('第2张单独要求')).toHaveValue('一束侧光');
+    click('恢复统一要求');
+    expect(screen.queryByLabelText('第2张单独要求')).toBeNull();
+    fireEvent.change(screen.getByLabelText('上传复刻参考图'), { target: { files: [file('overflow.png')] } });
+    expect(upload).not.toHaveBeenCalled();
+    expect(screen.getByText(/已达到数量上限/)).toBeVisible();
+  });
+  it('T19 makes per-image and order quotes exclusive, preserves copy edits through preset changes', async () => {
+    const { data, initial, ready } = props('detail');
+    ready();
+    initial.description = '米白色衬衣';
+    render(<Editor {...data} />);
+    click('高级 A+');
+    expect(button('确认生成 8 张')).toBeEnabled();
+    fireEvent.click(screen.getAllByRole('button', { name: '指定' })[0]!);
+    const label = initial.detail.modules[0]!.name + '指定文案';
+    set(label, '柔软内衬');
+    click('完整 6 项');
+    expect(screen.getByLabelText(label)).toHaveValue('柔软内衬');
+    expect(button('确认生成 12 张')).toBeEnabled();
+    click('添加其他模块');
+    const dialog = screen.getByRole('dialog');
+    const choice = within(dialog)
+      .getAllByRole('button')
+      .find((b) => !b.hasAttribute('disabled') && b.textContent?.trim())!;
+    fireEvent.click(choice);
+    expect(button('确认生成 14 张')).toBeEnabled();
+    fireEvent.click(await screen.findByRole('checkbox', { name: /使用整套报价/ }));
+    await screen.findByRole('button', { name: '查看整套最高费用' });
+    expect(screen.queryByRole('button', { name: '确认生成 14 张' })).toBeNull();
+  });
+  it('T06 T07 T20 does not bill a size sheet or lose its rows when rendering fails and retries', async () => {
+    const { data, ready, create, submit, quote } = props('apparel-catalog', 0);
+    ready();
+    const photo = new Blob(['x'], { type: 'image/webp' });
+    vi.spyOn(sizing, 'originalBlob').mockResolvedValue(photo);
+    const renderSize = vi
+      .spyOn(sizing, 'renderSize')
+      .mockRejectedValueOnce(Error('排版未完成'))
+      .mockResolvedValue(photo);
+    vi.spyOn(sizing, 'saveFile').mockImplementation(() => {});
+    render(<Editor {...data} />);
+    const modules = screen.getAllByRole('checkbox');
+    expect(modules).toHaveLength(5);
+    for (const box of modules.slice(0, 4)) fireEvent.click(box);
+    expect(button(/确认生成 0/)).toBeDisabled();
+    expect(modules[4]).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('填写成分或面料说明'), { target: { value: '100% 棉' } });
+    fireEvent.click(modules[4]!);
+    click('添加尺码行');
+    set('第1行尺码', 'M');
+    click('自定义列');
+    click('添加列');
+    click('免费导出尺码信息图');
+    await screen.findByText(/排版未完成/);
+    expect(screen.getByLabelText('第1行尺码')).toHaveValue('M');
+    click('免费导出尺码信息图');
+    await waitFor(() => expect(saveFile).toHaveBeenCalledOnce());
+    expect(renderSize).toHaveBeenCalledTimes(2);
+    for (const operation of [create, submit, quote]) expect(operation).not.toHaveBeenCalled();
+  });
+});

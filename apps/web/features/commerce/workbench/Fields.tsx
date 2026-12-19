@@ -1,0 +1,520 @@
+'use client';
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ImagePlus,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
+import type { CommerceGateway } from '@zimage/domain';
+import { CreativeTextField } from '../CreativeTextField';
+import { Modal } from './Shell';
+import { countRole, uploadLimit, type Uploads } from './uploads';
+import type { Change, Form, Photo } from './draft';
+import s from './workbench.module.css';
+
+export type EditorFields = {
+  form: Form;
+  change: Change;
+  uploads: Uploads;
+  unit?: string;
+  total?: string;
+  onMode?: (mode: Form['set']['mode']) => void;
+};
+
+export function Choices<T extends string>({
+  name,
+  value,
+  options,
+  onSelect,
+  small = false,
+}: {
+  name: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onSelect: (val: T) => void;
+  small?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={name} data-small={small} className={s.choices}>
+      {options.map(([id, label]) => (
+        <button type="button" key={id} aria-pressed={value === id} onClick={() => onSelect(id)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+export function Arrows({
+  name,
+  at,
+  length,
+  move,
+}: {
+  name: string;
+  at: number;
+  length: number;
+  move: (to: number) => void;
+}) {
+  return (
+    <div className={s.arrows}>
+      <button
+        className={s.icon}
+        type="button"
+        disabled={at === 0}
+        aria-label={'上移' + name}
+        onClick={() => move(at - 1)}
+      >
+        <ArrowUp size={15} />
+      </button>
+      <button
+        className={s.icon}
+        type="button"
+        disabled={at === length - 1}
+        aria-label={'下移' + name}
+        onClick={() => move(at + 1)}
+      >
+        <ArrowDown size={15} />
+      </button>
+    </div>
+  );
+}
+export function Ratios({ form, change }: { form: Form; change: Change }) {
+  return (
+    <div className={s.group}>
+      <div className={s.between}>
+        <b>画面比例</b>
+        {form.tool === 'apparel-catalog' && <small>所有 AI 模块共用，便于等宽拼接</small>}
+      </div>
+      <Choices
+        name="画面比例"
+        value={form.settings.aspectRatio}
+        options={
+          [
+            ['1:1', '1:1'],
+            ['3:4', '3:4'],
+            ['4:3', '4:3'],
+            ['9:16', '9:16'],
+            ['16:9', '16:9'],
+          ] as const
+        }
+        onSelect={(aspectRatio) => change((d) => ({ ...d, settings: { ...d.settings, aspectRatio } }))}
+      />
+    </div>
+  );
+}
+export function Description({ form, change }: { form: Form; change: Change }) {
+  const isSet = form.tool === 'product-set';
+  const required = form.tool === 'detail';
+  const title = form.tool === 'apparel-catalog' ? '陈列与拍摄要求' : '商品描述';
+  return (
+    <div className={s.group}>
+      <CreativeTextField
+        field="description"
+        id="product-description"
+        label={title + (required ? '（必填）' : '（选填）')}
+        aria-label={title}
+        multiline
+        rows={isSet ? 4 : 2}
+        placeholder={required ? '填写商品特点、用途和已确认的卖点。' : '可补充颜色、材质或希望保留的细节。'}
+        workbench
+        maxLength={1000}
+        value={form.description}
+        onChange={(description) => change((d) => ({ ...d, description }))}
+      />
+      {isSet && (
+        <div className={s.between}>
+          <small>{form.description ? '可补充颜色、材质或希望保留的细节。' : '可直接使用原图生成。'}</small>
+          <small>{form.description.length} / 1000</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Reference({
+  gateway,
+  id,
+  name,
+  onExpired,
+  passive = false,
+  className,
+}: {
+  gateway: CommerceGateway;
+  id: string;
+  name: string;
+  onExpired?: () => void;
+  passive?: boolean;
+  className?: string;
+}) {
+  const [state, set] = useState<{ url?: string; error?: string }>({});
+  const [count, refresh] = useState(0);
+  const expired = useRef(onExpired);
+  useEffect(() => {
+    expired.current = onExpired;
+  });
+  useEffect(() => {
+    let alive = true;
+    void gateway
+      .referenceUrl?.(id, count > 0)
+      .then((result) => {
+        if (!alive) return;
+        if (result.expired) {
+          set({ error: '已过期' });
+          expired.current?.();
+        } else set({ url: result.url });
+      })
+      .catch(() => {
+        if (alive) set({ error: '预览失败' });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [gateway, id, count]);
+  if (!state.url)
+    return (
+      <span className={className ?? s.thumb}>
+        {!passive && state.error === '预览失败' ? (
+          <button type="button" className={s.link} onClick={() => refresh(count + 1)}>
+            重试预览
+          </button>
+        ) : (
+          state.error || '加载中'
+        )}
+      </span>
+    );
+  // Private signed URLs are refreshed at the source. Never cache them in an image optimizer.
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      className={className ?? s.thumb}
+      src={state.url}
+      alt={name}
+      onError={() => {
+        if (!count) {
+          set({});
+          refresh(1);
+        } else set({ error: '预览失败' });
+      }}
+    />
+  );
+}
+
+export function Pictures({
+  form,
+  uploads,
+  role,
+  title,
+  hint,
+  compact = false,
+}: {
+  form: Form;
+  uploads: Uploads;
+  role: Photo['role'];
+  title: string;
+  hint?: string;
+  compact?: boolean;
+}) {
+  const picker = useRef<HTMLInputElement>(null);
+  const replace = useRef<string | undefined>(undefined);
+  const [preview, showPreview] = useState<Photo>();
+  const [selected, select] = useState(0);
+  const list = form.photos.filter((p) => p.role === role);
+  const index = Math.max(0, Math.min(selected, list.length - 1));
+  const current = list[index];
+  const multiple = list.length > 1;
+  const queued = list.filter((p) => !p.id && !p.error).length;
+  const otherError = list.findIndex((p, i) => i !== index && !!p.error);
+  function move(to: number) {
+    uploads.move(role, index, to);
+    select(to);
+  }
+  const limit = uploadLimit(form, role);
+  const main = role === 'product' && form.tool === 'product-set';
+  const logo = role === 'logo';
+  function open(key?: string) {
+    replace.current = key;
+    if (!picker.current) return;
+    picker.current.multiple = !key && limit > 1;
+    picker.current.click();
+  }
+  const canAdd = countRole(form, role) < limit;
+  const previewOf = (p: Photo, i: number) => (
+    <span className={s.photo}>
+      {p.id && !p.error ? (
+        <Reference
+          key={p.id}
+          id={p.id}
+          name={p.name}
+          passive={multiple}
+          gateway={uploads.gateway}
+          onExpired={() => uploads.setPhoto(p.key, { error: '原图已过期，请重新上传。' })}
+        />
+      ) : (
+        <span className={s.thumb} data-error={!!p.error}>
+          {p.error ? '需重传' : '上传中'}
+        </span>
+      )}
+      {main && i === 0 && <span>主图</span>}
+    </span>
+  );
+  return (
+    <div
+      className={s.group}
+      data-upload={role}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!e.currentTarget.closest('fieldset:disabled'))
+          uploads.choose(role, Array.from(e.dataTransfer.files));
+      }}
+    >
+      <div className={s.between}>
+        <b>{title}</b>
+        {logo && !list.length ? (
+          <button type="button" className={s.secondary} disabled={!canAdd} onClick={() => open()}>
+            <Plus size={14} />
+            添加 Logo
+          </button>
+        ) : (
+          <small>
+            {hint ?? '已上传 ' + list.filter((p) => p.id && !p.error).length + ' / ' + limit + ' 张'}
+          </small>
+        )}
+      </div>
+      <input
+        hidden
+        type="file"
+        ref={picker}
+        aria-label={'上传' + title}
+        accept={logo ? 'image/png' : 'image/jpeg,image/png,image/webp'}
+        multiple={limit > 1}
+        onChange={(e) => {
+          uploads.choose(role, Array.from(e.target.files ?? []), replace.current);
+          replace.current = undefined;
+          e.target.value = '';
+        }}
+      />
+      {!list.length && !logo && (
+        <button
+          type="button"
+          className={s.drop}
+          data-compact={compact}
+          onClick={() => open()}
+          disabled={!canAdd}
+        >
+          <ImagePlus size={23} />
+          <span>
+            上传{title}
+            <small>点击或拖入 JPG、PNG、WebP，每张不超过 10 MB</small>
+          </span>
+        </button>
+      )}
+      {current && (
+        <div className={s.uploads}>
+          {multiple && (
+            <div className={s.thumbnails} role="group" aria-label={title + '顺序'}>
+              {list.map((photo, i) => (
+                <button
+                  type="button"
+                  key={photo.key}
+                  className={s.pickPhoto}
+                  aria-pressed={index === i}
+                  title={photo.name}
+                  aria-label={'选择第 ' + (i + 1) + ' 张' + title + ' ' + photo.name}
+                  onClick={() => select(i)}
+                >
+                  {previewOf(photo, i)}
+                </button>
+              ))}
+              {canAdd && (
+                <button
+                  type="button"
+                  className={s.addPhoto}
+                  onClick={() => open()}
+                  aria-label={'添加' + title}
+                >
+                  <Plus size={16} />
+                  添加
+                </button>
+              )}
+            </div>
+          )}
+          <div className={s.uploadRow}>
+            {!multiple && previewOf(current, 0)}
+            <div className={s.grow}>
+              <strong aria-live="polite" title={current.name}>
+                {multiple && '第 ' + (index + 1) + ' 张 · '}
+                {current.name}
+              </strong>
+              {current.error && (
+                <p className={s.error} role="alert">
+                  {current.error}
+                </p>
+              )}
+              <div className={s.imageActions}>
+                {current.error && uploads.canRetry(current.key) && (
+                  <button type="button" className={s.link} onClick={() => uploads.retry(current)}>
+                    重试这张
+                  </button>
+                )}
+                {main && index > 0 && (
+                  <button type="button" className={s.link} onClick={() => move(0)}>
+                    设为主图
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={s.link}
+                  aria-label={'更换' + current.name}
+                  onClick={() => open(current.key)}
+                >
+                  <RefreshCw size={13} />
+                  更换
+                </button>
+                {current.id && !current.error && (
+                  <button type="button" className={s.link} onClick={() => showPreview(current)}>
+                    预览
+                  </button>
+                )}
+                {!multiple && canAdd && (
+                  <button type="button" className={s.link} onClick={() => open()} aria-label={'添加' + title}>
+                    <Plus size={14} />
+                    添加
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={s.icon}
+                  aria-label={'删除' + current.name}
+                  onClick={() => {
+                    uploads.remove(current.key);
+                    select(Math.max(0, Math.min(index, list.length - 2)));
+                  }}
+                >
+                  <Trash2 size={15} />
+                </button>
+                {multiple && (
+                  <span className={s.arrows}>
+                    <button
+                      type="button"
+                      className={s.icon}
+                      disabled={!index}
+                      aria-label={'左移' + current.name}
+                      onClick={() => move(index - 1)}
+                    >
+                      <ArrowLeft size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className={s.icon}
+                      disabled={index === list.length - 1}
+                      aria-label={'右移' + current.name}
+                      onClick={() => move(index + 1)}
+                    >
+                      <ArrowRight size={15} />
+                    </button>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          {queued > 0 && (
+            <small role="status">
+              正在上传 {Math.min(2, queued)} 张{queued > 2 ? '，另有 ' + (queued - 2) + ' 张排队' : ''}
+              。可删除以取消。
+            </small>
+          )}
+          {otherError >= 0 && (
+            <button type="button" className={s.link} onClick={() => select(otherError)}>
+              第 {otherError + 1} 张上传失败，查看原因
+            </button>
+          )}
+        </div>
+      )}
+      {logo && (
+        <small>
+          仅作品牌视觉参考，占 1 个上传名额。{!canAdd && !list.length && '请先移除一张服装照片。'}
+        </small>
+      )}
+      {preview?.id && (
+        <Modal title={preview.name} onClose={() => showPreview(undefined)}>
+          <Reference gateway={uploads.gateway} name={preview.name} id={preview.id} className={s.preview} />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+export function Card({
+  title,
+  children,
+  actions,
+  foot,
+}: {
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+  foot?: ReactNode;
+}) {
+  return (
+    <section className={s.panel}>
+      <div className={s.panelTitle}>
+        <h2>{title}</h2>
+        {actions}
+      </div>
+      {children}
+      {foot && <div className={s.panelFoot}>{foot}</div>}
+    </section>
+  );
+}
+export function EditInstruction({
+  title,
+  value,
+  onChange,
+  close,
+  sample,
+}: {
+  title: string;
+  value: string;
+  onChange: (val: string) => void;
+  close: () => void;
+  sample?: ReactNode;
+}) {
+  const [edit, set] = useState(value);
+  return (
+    <Modal title={title + ' · 本张要求'} onClose={close}>
+      {sample}
+      <textarea
+        aria-label="本张要求"
+        rows={4}
+        maxLength={2000}
+        placeholder="补充拍摄角度、光线或构图要求，仅对这张图生效。"
+        value={edit}
+        onChange={(e) => set(e.target.value)}
+      />
+      <div className={s.between}>
+        <button type="button" className={s.link} onClick={() => set('')}>
+          恢复默认
+        </button>
+        <button
+          type="button"
+          className={s.primary}
+          onClick={() => {
+            onChange(edit);
+            close();
+          }}
+        >
+          <Check size={17} />
+          保存要求
+        </button>
+      </div>
+    </Modal>
+  );
+}

@@ -1,7 +1,7 @@
 import { TextArea, Hint, ActionButton } from '@/features/controls/NativeControls';
 import { PreviewImage } from '@/features/controls/PreviewImage';
-import { CreditFee } from "@/features/credits/CreditsProvider";
-import { imageCreditItem, MAX_DIRECT_REFERENCES, REFERENCE_MIME_TYPES } from "@zimage/domain";
+import { CreditFee,useCredits } from "@/features/credits/CreditsProvider";
+import { formatCredits,imageCreditItem, MAX_DIRECT_REFERENCES, REFERENCE_MIME_TYPES } from "@zimage/domain";
 import type {
   AspectRatio,
   ImageResolution,
@@ -26,10 +26,14 @@ import {
   GenerationParameterPopover,
   type ModelCapability,
 } from "./GenerationConfig";
+import {Choices} from '@/features/commerce/workbench/Fields';
+import {quote,shortage} from '@/features/commerce/workbench/billing';
+import s from '@/features/commerce/workbench/workbench.module.css';
 import styles from "./workspace.module.css";
 
 interface UnifiedComposerProps {
   inline?: boolean;
+  workbench?:boolean;
   toolbar?: ReactNode;
   chatModel?: string;
   activePopover?: "image-settings" | "skill";
@@ -61,6 +65,7 @@ interface UnifiedComposerProps {
 
 export function UnifiedComposer({
   inline = false,
+  workbench=false,
   toolbar,
   chatModel,
   activePopover,
@@ -89,6 +94,7 @@ export function UnifiedComposer({
   onResolutionChange,
   onSubmit,
 }: UnifiedComposerProps) {
+  const credits=useCredits();
   const studio = inline || Boolean(toolbar);
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -120,6 +126,169 @@ export function UnifiedComposer({
     measure();
     return () => { observer.disconnect(); shell.style.removeProperty('--composer-obstruction'); };
   }, [inline]);
+  if (workbench) {
+    const image = imageCreationEnabled;
+    const model = chatModel ?? 'gpt-6.1-sol';
+    const price = quote(credits.catalog, [
+      image
+        ? imageCreditItem({ provider: selectedProvider, model: selectedModel?.id, resolution, count })
+        : { operation: 'chat', provider: model, model, resolution: '', count: 1 },
+    ]);
+    const insufficient = credits.wallet && price && credits.wallet.availableMinor < price.totalMinor;
+    const blocked =
+      disabled ||
+      busy ||
+      submitDisabled ||
+      !draft.trim() ||
+      !!insufficient ||
+      (credits.present && credits.catalog?.enabled === true && !price);
+    return (
+      <section
+        aria-label="创作输入区"
+        className={s.composer}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (image && !disabled) onReferenceAdd(event.dataTransfer.files);
+        }}
+      >
+        <div className={s.between}>
+          <Choices
+            name="创作方式"
+            value={image ? 'image' : 'chat'}
+            options={[
+              ['image', '自由生图'],
+              ['chat', '对话'],
+            ]}
+            onSelect={(mode) => {
+              if (!busy && !disabled) onImageCreationChange(mode === 'image');
+            }}
+          />
+          {image && (
+            <small className={s.inline}>
+              <ImagePlus size={15} />
+              支持拖放或粘贴图片
+            </small>
+          )}
+        </div>
+        {image && !!references.length && (
+          <div className={s.row}>
+            {references.map((ref, i) => (
+              <div className={s.homeRef} key={ref.name + i}>
+                {ref.previewUrl ? (
+                  <PreviewImage
+                    alt={'参考图 ' + ref.name}
+                    className={s.thumb}
+                    rootClassName={s.thumb}
+                    src={ref.previewUrl}
+                  />
+                ) : (
+                  <ImageIcon size={22} />
+                )}
+                <button
+                  type="button"
+                  aria-label={'移除 ' + ref.name}
+                  className={s.icon}
+                  onClick={() => onReferenceRemove(i)}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <textarea
+          id="creation-prompt"
+          aria-label="创作输入"
+          rows={3}
+          value={draft}
+          disabled={disabled}
+          maxLength={6000}
+          placeholder={
+            image ? '描述你想要的画面，或添加一张参考图…' : '说说你的想法，聊聊产品、文案或创作方向…'
+          }
+          onPaste={(e) => {
+            if (image && e.clipboardData.files.length && !disabled) {
+              e.preventDefault();
+              onReferenceAdd(e.clipboardData.files);
+            }
+          }}
+          onChange={(e) => onDraftChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (!blocked) onKeyDown(e);
+          }}
+        />
+        <div className={s.composeBar}>
+          {image && (
+            <>
+              <input
+                aria-label="上传参考图"
+                hidden
+                type="file"
+                ref={fileInput}
+                accept={REFERENCE_MIME_TYPES.join(',')}
+                multiple
+                onChange={onReferenceFiles}
+              />
+              <button
+                type="button"
+                className={s.secondary}
+                disabled={disabled || references.length >= referenceLimit}
+                onClick={() => fileInput.current?.click()}
+              >
+                <ImagePlus size={16} />
+                添加参考图
+              </button>
+              <select
+                aria-label="画面比例"
+                disabled={disabled}
+                value={aspectRatio}
+                onChange={(e) => onAspectRatioChange(e.target.value as AspectRatio)}
+              >
+                {(selectedModel?.aspectRatios ?? [aspectRatio]).map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+              <select
+                aria-label="生成张数"
+                disabled={disabled}
+                value={count}
+                onChange={(e) => onCountChange?.(Number(e.target.value))}
+              >
+                {Array.from({ length: Math.min(4, selectedModel?.maxImages ?? 1) }, (_, i) => (
+                  <option key={i} value={i + 1}>
+                    {i + 1} 张
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
+          <div className={s.composeSend}>
+            <span aria-live="polite" className={s.muted}>
+              {price
+                ? (image ? count + ' 张 · 共 ' : '最高冻结 ') + formatCredits(price.totalMinor) + ' 积分'
+                : credits.present
+                  ? '正在获取报价…'
+                  : ''}
+            </span>
+            <button type="button" className={s.primary} onClick={onSubmit} disabled={blocked}>
+              <ArrowUp size={17} />
+              {busy ? '提交中…' : image ? '生成' : '发送'}
+            </button>
+          </div>
+        </div>
+        {!image && <small>对话按实际用量结算，未使用的冻结积分将退回。</small>}
+        {insufficient && price && credits.wallet && (
+          <div className={s.error} role="alert">
+            {shortage(price.totalMinor, credits.wallet.availableMinor)}{' '}
+            <a className={s.link} href="/account">
+              积分明细
+            </a>
+          </div>
+        )}
+      </section>
+    );
+  }
   return (
     <Glass ref={composer} className={`${styles.composer} ${studio ? styles.inlineComposer : ""}`}>
       {toolbar}

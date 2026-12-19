@@ -15,10 +15,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="zh-CN" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{document.documentElement.dataset.zTheme=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch(e){}})()` }} />
-      </head>
+    <html lang="zh-CN" data-z-theme="light">
       <body>
         <Suspense fallback={children}><ApplicationShell>{children}</ApplicationShell></Suspense>
       </body>

@@ -3,7 +3,7 @@
 import { UnifiedWorkspace } from './UnifiedWorkspace';
 import { usePathname, useSearchParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo } from 'react';
-import { commerceHref, workspaceRoute } from './workspace-route';
+import { workspaceRedirect, workspaceRoute } from './workspace-route';
 import { useAuthStatus } from '@/features/auth/AuthStatusProvider';
 import { WorkspaceLoading } from './WorkspaceLoading';
 
@@ -18,8 +18,9 @@ export function WorkspaceApplication() {
     else router.push(url, { scroll: false });
   }, [router]);
   useEffect(() => {
-    if ((pathname === '/' || pathname === '/workspace') && route.kind === 'commerce') navigate(commerceHref(route.scene, route.platform, route.template), true);
-  }, [pathname, route, navigate]);
+    const redirect=workspaceRedirect(pathname,search,window.location.hash);
+    if(redirect) navigate(redirect,true);
+  }, [pathname, search, navigate]);
   if (!ownerId) return <WorkspaceLoading />;
   return <UnifiedWorkspace key={ownerId} route={route} onNavigate={navigate} ownerKey={ownerId} />;
 }

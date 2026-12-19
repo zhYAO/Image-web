@@ -38,12 +38,12 @@ describe('account feedback', () => {
     expect(changed.detail).toBe(false);
     expect(navigation.push).not.toHaveBeenCalled();
   });
-  it('returns an explicitly expired account action to the homepage', async () => {
+  it('retains the account destination when a session expires', async () => {
     const dispatched = vi.spyOn(window, 'dispatchEvent');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ code: 'unauthorized' }, { status: 401 })));
     render(<AccountPanel account={account} />);
     fireEvent.submit(screen.getByLabelText('显示名称').closest('form')!);
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/home'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login?returnTo=%2Faccount'));
     expect(dispatched.mock.calls.some(([event]) => event.type === 'zimage:auth-changed' && (event as CustomEvent).detail === false)).toBe(true);
   });
   it('does not treat a profile service failure as logout or redirect a valid account', async () => {

@@ -1,0 +1,405 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import {
+  APPAREL_MODULES,
+  APPAREL_SHOTS,
+  filledSizeRows,
+  hasSizing,
+  type ApparelModuleId,
+} from '@zimage/domain';
+import { Download, Info, Plus, X } from 'lucide-react';
+import Image from '../PublicExampleImage';
+import { Arrows, Card, Description, EditInstruction, Pictures, Ratios, type EditorFields } from './Fields';
+import { idsFor, moved, type Form } from './draft';
+import { selectedApparel } from './plans';
+import { messageOf, uploadLimit } from './uploads';
+import { originalBlob, renderSize, saveFile } from './sizing';
+import { Modal, Notice } from './Shell';
+import { numberOf } from './tools';
+import s from './workbench.module.css';
+
+type Apparel = Form['apparel'];
+type Update = (patch: Partial<Apparel>) => void;
+
+function Table({ values, update }: { values: Apparel; update: Update }) {
+  const { sizeColumns: columns, sizeRows: rows } = values;
+  const [edit, setEdit] = useState(false);
+  const patch = (key: string, upd: Partial<Apparel['sizeColumns'][number]>) =>
+    update({ sizeColumns: columns.map((c) => (c.key === key ? { ...c, ...upd } : c)) });
+  function remove(key: string) {
+    update({
+      sizeColumns: columns.filter((c) => c.key !== key),
+      sizeRows: rows.map((row) => {
+        const next = { ...row };
+        delete next[key];
+        return next;
+      }),
+    });
+  }
+  return (
+    <div className={s.group}>
+      <div className={s.between}>
+        <small>只显示已填写的行、列和单位</small>
+        <button type="button" className={s.link} onClick={() => setEdit(!edit)}>
+          {edit ? '完成编辑' : '自定义列'}
+        </button>
+      </div>
+      {edit && (
+        <div className={s.group}>
+          {columns.map(({ label, key, unit }, i) => (
+            <div key={key} className={s.between}>
+              <input
+                className={s.grow}
+                aria-label={'第' + (i + 1) + '列名称'}
+                maxLength={32}
+                value={label}
+                placeholder="列名"
+                onChange={(e) => patch(key, { label: e.target.value })}
+              />
+              <input
+                className={s.grow}
+                aria-label={'第' + (i + 1) + '列单位'}
+                maxLength={12}
+                value={unit ?? ''}
+                placeholder="单位（可选）"
+                onChange={(e) => patch(key, { unit: e.target.value })}
+              />
+              <button
+                type="button"
+                className={s.icon}
+                disabled={columns.length <= 1}
+                aria-label={'删除列' + label}
+                onClick={() => remove(key)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          ))}
+          <button
+            className={s.secondary}
+            type="button"
+            disabled={columns.length >= 12}
+            onClick={() =>
+              update({
+                sizeColumns: [...columns, { key: 's' + crypto.randomUUID(), label: '新列', unit: '' }],
+              })
+            }
+          >
+            <Plus size={15} />
+            添加列
+          </button>
+        </div>
+      )}
+      <div className={s.tableScroll}>
+        <table className={s.sizeTable}>
+          <thead>
+            <tr>
+              {columns.map((c) => (
+                <th key={c.key}>
+                  {c.label}
+                  {c.unit && <small>{c.unit}</small>}
+                </th>
+              ))}
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i}>
+                {columns.map(({ key, label }) => (
+                  <td key={key}>
+                    <input
+                      aria-label={'第' + (i + 1) + '行' + label}
+                      maxLength={64}
+                      value={row[key] ?? ''}
+                      onChange={(e) =>
+                        update({
+                          sizeRows: rows.map((r, j) => (i === j ? { ...r, [key]: e.target.value } : r)),
+                        })
+                      }
+                    />
+                  </td>
+                ))}
+                <td>
+                  <button
+                    className={s.link}
+                    type="button"
+                    aria-label={'删除第' + (i + 1) + '行'}
+                    onClick={() => update({ sizeRows: rows.filter((_, j) => i !== j) })}
+                  >
+                    删除行
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button
+        type="button"
+        className={s.secondary}
+        disabled={rows.length >= 40}
+        onClick={() => update({ sizeRows: [...rows, {}] })}
+      >
+        <Plus size={16} />
+        添加尺码行
+      </button>
+    </div>
+  );
+}
+
+export function SizePreview({
+  photo,
+  form,
+  uploads,
+  close,
+}: { photo?: string; close: () => void } & Pick<EditorFields, 'form' | 'uploads'>) {
+  const [image, setImage] = useState<{ blob: Blob; url: string }>();
+  const [error, setError] = useState('');
+  const [attempt, retry] = useState(0);
+  const gateway = uploads.gateway;
+  useEffect(() => {
+    let live = true,
+      url = '';
+    async function preview() {
+      if (!photo) throw Error('请先上传服装照片。');
+      const blob = await renderSize(form.apparel, await originalBlob(gateway, photo));
+      if (live) {
+        url = URL.createObjectURL(blob);
+        setImage({ blob, url });
+      }
+    }
+    void preview().catch((e) => {
+      if (live) setError(messageOf(e, '排版失败，请重试。'));
+    });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [form.apparel, photo, gateway, attempt]);
+  return (
+    <Modal title="尺码信息图预览" onClose={close}>
+      {image ? (
+        <div className={s.sizePreview}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img alt="尺码与面料信息" src={image.url} />
+        </div>
+      ) : error ? (
+        <Notice
+          level="danger"
+          text={error}
+          retry={() => {
+            setError('');
+            retry(attempt + 1);
+          }}
+        />
+      ) : (
+        <p>正在排版…</p>
+      )}
+      <div className={s.between}>
+        <small>按填写内容排版 · 0 积分</small>
+        <button
+          className={s.primary}
+          type="button"
+          disabled={!image}
+          onClick={() => {
+            if (image) saveFile(image.blob, '尺码与面料信息.png');
+          }}
+        >
+          <Download size={16} />
+          免费导出尺码信息图
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+const photos = { hero: 'main-1', angles: 'main-2', fabric: 'detail-04', outfit: 'main-3', size: 'detail-07' };
+export function ApparelEditor({ form, change, uploads, unit }: EditorFields) {
+  const { apparel } = form;
+  const [edit, open] = useState<ApparelModuleId>();
+  const table = useRef<HTMLDetailsElement>(null);
+  const update: Update = (patch) => change((d) => ({ ...d, apparel: { ...d.apparel, ...patch } }));
+  const selected = selectedApparel(form);
+  const sizing = hasSizing(apparel);
+  const room = uploadLimit(form, 'product') - form.photos.filter((p) => p.role === 'product').length;
+  function focusTable() {
+    if (table.current) {
+      table.current.open = true;
+      table.current.scrollIntoView({ block: 'center' });
+      table.current.querySelector('summary')?.focus();
+    }
+  }
+  function toggle(id: ApparelModuleId) {
+    if (!selected.includes(id) && id === 'size' && !sizing) {
+      focusTable();
+      return;
+    }
+    update({ selected: selected.includes(id) ? selected.filter((v) => v !== id) : [...selected, id] });
+  }
+  return (
+    <>
+      <Card title="服装资料">
+        <Pictures
+          title="服装照片"
+          role="product"
+          form={form}
+          uploads={uploads}
+          hint={'必填 · 还可上传 ' + room + ' 张'}
+          compact
+        />
+        <small>JPG / PNG / WebP · 单张 ≤ 10 MB · 照片与 Logo 合计最多 10 张</small>
+        <Pictures title="透明 PNG Logo（选填）" role="logo" form={form} uploads={uploads} />
+        <div className={s.double}>
+          <label className={s.group}>
+            <b>商品名称</b>
+            <input
+              maxLength={160}
+              placeholder="填写商品名"
+              value={apparel.productName}
+              onChange={(e) => update({ productName: e.target.value })}
+            />
+          </label>
+          <label className={s.group}>
+            <b>颜色（选填）</b>
+            <input
+              maxLength={80}
+              placeholder="填写颜色"
+              value={apparel.color}
+              onChange={(e) => update({ color: e.target.value })}
+            />
+          </label>
+        </div>
+        <Description form={form} change={change} />
+        <details className={s.disclosure} ref={table}>
+          <summary>
+            尺码表（选填）<span>已填 {filledSizeRows(apparel).length} 行</span>
+          </summary>
+          <Table values={apparel} update={update} />
+        </details>
+        <details className={s.disclosure}>
+          <summary>
+            款号、面料与洗护<span>选填</span>
+          </summary>
+          <div className={s.group}>
+            <label className={s.inlineChoice}>
+              款号
+              <input
+                maxLength={80}
+                placeholder="填写商品款号"
+                value={apparel.sku ?? ''}
+                onChange={(e) => update({ sku: e.target.value })}
+              />
+            </label>
+            <label className={s.inlineChoice}>
+              面料
+              <textarea
+                rows={2}
+                maxLength={500}
+                placeholder="填写成分或面料说明"
+                value={apparel.fabric ?? ''}
+                onChange={(e) => update({ fabric: e.target.value })}
+              />
+            </label>
+            <label className={s.inlineChoice}>
+              洗护
+              <textarea
+                rows={2}
+                maxLength={500}
+                placeholder="填写清洗和保养要求"
+                value={apparel.care ?? ''}
+                onChange={(e) => update({ care: e.target.value })}
+              />
+            </label>
+            <small>只展示已填内容。填写尺码或面料后，可勾选免费信息图。</small>
+          </div>
+        </details>
+        <Ratios form={form} change={change} />
+      </Card>
+      <Card
+        title="详情模块方案"
+        actions={<span className={s.tag}>已选 {selected.length} 个模块</span>}
+        foot={
+          <>
+            <Info size={15} />
+            尺码信息图免费，不占用 AI 生成名额。按模块顺序打包 ZIP 或合并长图。
+          </>
+        }
+      >
+        <p className={s.muted}>独立勾选模块，使用上下箭头调序。选中项按当前顺序自动编号。</p>
+        <div className={s.lines}>
+          {apparel.order.map((id, i) => {
+            const shot = APPAREL_SHOTS[id];
+            const on = selected.includes(id);
+            const render = id === 'size';
+            return (
+              <div key={id} className={s.line} data-active={on}>
+                <div className={s.lineHead}>
+                  <input
+                    type="checkbox"
+                    aria-label={shot.name}
+                    checked={on}
+                    onChange={() => toggle(id)}
+                    disabled={render && !sizing && !on}
+                  />
+                  <span className={s.ordinal}>{on ? numberOf(selected.indexOf(id)) : '—'}</span>
+                  <Image
+                    width={100}
+                    height={116}
+                    src={'/commerce/apparel-v2/' + photos[id] + '.webp'}
+                    alt=""
+                  />
+                  <div className={s.grow}>
+                    <div className={s.row}>
+                      <strong>{shot.name}</strong>
+                      {render ? (
+                        <span className={s.tag} data-level="success">
+                          免费
+                        </span>
+                      ) : (
+                        unit && <small>{unit} 积分/张</small>
+                      )}
+                    </div>
+                    <span className={s.hint}>{apparel.edits[id] || shot.caption}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className={s.secondary}
+                    onClick={() => (render && !sizing ? focusTable() : open(id))}
+                  >
+                    {render ? (!sizing ? '填写尺码或面料' : '预览') : '编辑'}
+                  </button>
+                  <Arrows
+                    name={shot.name}
+                    at={i}
+                    length={APPAREL_MODULES.length}
+                    move={(to) => update({ order: moved(apparel.order, i, to) })}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {edit === 'size' ? (
+          <SizePreview
+            form={form}
+            uploads={uploads}
+            photo={idsFor(form, 'product')[0]}
+            close={() => open(undefined)}
+          />
+        ) : (
+          edit && (
+            <EditInstruction
+              title={APPAREL_SHOTS[edit].name}
+              sample={<p>{APPAREL_SHOTS[edit].caption}</p>}
+              value={apparel.edits[edit] ?? ''}
+              onChange={(value) => update({ edits: { ...apparel.edits, [edit]: value } })}
+              close={() => open(undefined)}
+            />
+          )
+        )}
+      </Card>
+    </>
+  );
+}

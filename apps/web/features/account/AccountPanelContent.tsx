@@ -1,3 +1,4 @@
+import { loginHref } from '@/features/auth/return-to';
 import { AccountPresentation } from "@/features/account/AccountPresentation";
 import { AccountFrame } from "./AccountFrame";
 import { ActionButton, ContentDialog } from "@/features/controls/NativeControls";
@@ -19,7 +20,7 @@ export function AccountPanelContent({ account, refreshAccount, homeLink }: {
   const guest = identityStatus === 'guest';
   const mismatchedOwner = identityStatus === 'authorized' && ownerId !== account.id;
   useEffect(() => {
-    if (guest) router.replace('/home');
+    if (guest) router.replace(loginHref('/account'+window.location.search+window.location.hash));
     else if (mismatchedOwner) refreshAccount();
   }, [guest, mismatchedOwner, ownerId, account.id, router, refreshAccount]);
   const [message, setMessage] = useState("");
@@ -42,7 +43,7 @@ export function AccountPanelContent({ account, refreshAccount, homeLink }: {
       return false;
     }
     notifyAuthChange(false);
-    router.replace('/home');
+    router.replace(loginHref('/account'+window.location.search+window.location.hash));
     return true;
   }
 

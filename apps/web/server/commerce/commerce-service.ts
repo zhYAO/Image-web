@@ -1,6 +1,8 @@
-import { creditsEnabled, creditCall } from "@/server/credits/credit-service";
+import { authorizeCommercePlan, readLegacyAvailability, readTask, retiredTask, storagePlan } from "./commerce-inputs";
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { creditsEnabled, creditCall, pendingCreditError } from "@/server/credits/credit-service";
 import {
-  COMMERCE_TEMPLATES,
+  APPAREL_SHOTS, COMMERCE_TEMPLATES,
   MODEL_REGISTRY_VERSION,
   UNSUPPORTED_IMAGE_CONFIG_MESSAGE,
   commerceCreateSchema,
@@ -8,7 +10,6 @@ import {
   commerceSubmitSchema,
   commerceSelectSchema,
   commerceExportSchema,
-  commerceTaskSchema,
   commerceCancelSchema,
   commerceArchiveSchema,
   commercePlanSchema,
@@ -135,9 +136,7 @@ function failure(message: string) {
 const compilerVersion = 'commerce-7';
 
 async function compile(plan: CommercePlan) {
-  const template = COMMERCE_TEMPLATES.find(
-    (t) => t.id === plan.templateId && t.published,
-  );
+  const template = COMMERCE_TEMPLATES.find((t) => t.id === plan.templateId && t.published);
   if (!template)
     throw new ApiRouteError({
       code: "bad_request",
@@ -158,17 +157,28 @@ async function compile(plan: CommercePlan) {
         !capability.resolutions.includes(slot.resolution) ||
         slot.referenceIds.length > (capability.maxReferences ?? 10)
       )
-        throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false,
-          message: `请检查比例、分辨率和参考图数量。每张图最多可用 ${capability.maxReferences ?? 10} 张参考图。` });
+        throw new ApiRouteError({
+          code: "bad_request",
+          status: 400,
+          retryable: false,
+          message: `请检查比例、分辨率和参考图数量。每张图最多可用 ${capability.maxReferences ?? 10} 张参考图。`,
+        });
       let prompt: string;
       try {
-        prompt = compileCommerceSlot(plan.brief, slot, plan.templateId, plan.slots);
+        const material = plan.editor ? { ...plan.brief, name: plan.apparel?.productName ?? "" } : plan.brief;
+        prompt = compileCommerceSlot(material, slot, plan.templateId, plan.slots);
+        const apparelModule = plan.apparel?.modules.find((m) => m.kind === "ai" && m.slotId === slot.id);
+        if (apparelModule && apparelModule.id !== "size") {
+          prompt += "\n" + APPAREL_SHOTS[apparelModule.id].prompt;
+          if (plan.apparel?.logoReferenceId)
+            prompt += "\n最后一张为透明品牌标识，只按原图保留，不当作衣服或场景。";
+          if (Array.from(prompt).length > 8000) throw new Error("请精简服装画面要求。");
+        }
       } catch (error) {
         throw new ApiRouteError({
           code: "bad_request",
           status: 400,
-          message:
-            error instanceof Error ? error.message : "请精简图片要求后再保存。",
+          message: error instanceof Error ? error.message : "请精简图片要求后再保存。",
           retryable: false,
         });
       }
@@ -177,7 +187,9 @@ async function compile(plan: CommercePlan) {
         resolution: slot.resolution,
         count: 1,
         referenceIds: slot.referenceIds,
-        ...(slot.targetWidth && slot.targetHeight ? { targetWidth: slot.targetWidth, targetHeight: slot.targetHeight } : {}),
+        ...(slot.targetWidth && slot.targetHeight
+          ? { targetWidth: slot.targetWidth, targetHeight: slot.targetHeight }
+          : {}),
         registryVersion: MODEL_REGISTRY_VERSION,
       };
       return {
@@ -227,10 +239,15 @@ export function createCommerceService(client: CommerceRpc) {
                       ? commerceArchiveSchema.parse(raw)
                       : operation === "cancel"
                         ? commerceCancelSchema.parse(raw)
-                        : {};
+                        : z.object({ requestId: z.uuid().optional() }).parse(raw ?? {});
       if ("sessionId" in input) z.uuid().parse(input.sessionId);
-      if (operation === 'submit' && process.env.ZIMAGE_COMMERCE_SUBMIT_ENABLED === 'false')
-        throw new ApiRouteError({ code: 'provider_error', status: 503, message: '新的电商生图提交已暂停，已有任务仍可查看和下载。', retryable: true });
+      if (operation === "submit" && process.env.ZIMAGE_COMMERCE_SUBMIT_ENABLED === "false")
+        throw new ApiRouteError({
+          code: "service_not_ready",
+          status: 503,
+          message: "新的电商生图提交已暂停，已有任务仍可查看和下载。",
+          retryable: true,
+        });
       const args = {
         p_user_id: userId,
         p_operation: operation,
@@ -244,25 +261,25 @@ export function createCommerceService(client: CommerceRpc) {
         }),
         p_correlation_id: correlationId,
       };
-      if (operation === "submit" && creditsEnabled())
-        return commerceTaskSchema.parse(
-          await creditCall(client, userId, "commerce", {
+      if (operation === "submit" && creditsEnabled()) {
+        // A missing or malformed receipt is not evidence that the transaction rolled back.
+        // Only the explicit pre-dispatch stop above may report service_not_ready as a refusal.
+        try {
+          const receipt = await creditCall(client, userId, "commerce", {
             ...input,
             taskId,
             requestHash: args.p_request_hash,
             correlationId,
-          }),
-        );
-      if (
-        "plan" in input &&
-        commercePlanSchema.parse(input.plan).scene === "xhs-poster"
-      ) {
+          });
+          return readTask(receipt);
+        } catch (error) {
+          if (error instanceof ApiRouteError && error.code !== "service_not_ready") throw error;
+          throw pendingCreditError();
+        }
+      }
+      if ("plan" in input && commercePlanSchema.parse(input.plan).scene === "xhs-poster") {
         const capability = await client.rpc("get_commerce_capabilities", {});
-        if (
-          capability.error ||
-          !(capability.data as { contentPosters?: boolean } | null)
-            ?.contentPosters
-        )
+        if (capability.error || !(capability.data as { contentPosters?: boolean } | null)?.contentPosters)
           throw failure("commerce_not_ready");
       }
       if ("plan" in input) {
@@ -272,24 +289,38 @@ export function createCommerceService(client: CommerceRpc) {
           ...args,
           p_compiled: null,
         });
-        if (prior.error)
-          throw failure(prior.error.message ?? prior.error.code ?? "");
-        if (prior.data !== null) return commerceTaskSchema.parse(prior.data);
+        if (prior.error) throw failure(prior.error.message ?? prior.error.code ?? "");
+        if (prior.data !== null) return readTask(prior.data);
+        const plan = commercePlanSchema.parse(input.plan);
+        if (plan.editor || plan.apparel) {
+          await authorizeCommercePlan(
+            client as SupabaseClient,
+            userId,
+            plan,
+            "sessionId" in input ? z.uuid().parse(input.sessionId) : undefined,
+            taskId,
+          );
+        }
       }
-      const compiled =
-        "plan" in input
-          ? await compile(commercePlanSchema.parse(input.plan))
-          : [];
+      const compiled = "plan" in input ? await compile(commercePlanSchema.parse(input.plan)) : [];
       const { data, error } = await client.rpc("commerce_dispatch", {
         ...args,
+        p_input:
+          "plan" in input ? { ...input, plan: storagePlan(commercePlanSchema.parse(input.plan)) } : input,
         p_compiled: compiled,
       });
       if (error) throw failure(error.message ?? error.code ?? "");
+      if (operation === "get")
+        return readLegacyAvailability(client as SupabaseClient, userId, readTask(data));
       return operation === "list"
-        ? z.array(commerceTaskSchema).parse(data)
+        ? z
+            .array(z.unknown())
+            .parse(data)
+            .filter((item) => !retiredTask(item))
+            .map(readTask)
         : operation === "export"
           ? commerceExportResultSchema.parse(data)
-          : commerceTaskSchema.parse(data);
+          : readTask(data);
     },
   };
 }

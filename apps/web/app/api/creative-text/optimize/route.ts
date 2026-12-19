@@ -31,6 +31,11 @@ export async function POST(request: Request) {
     const userId = await requireVerifiedUserId(
       await createSupabaseServerClient(),
     );
+    if (process.env.ZIMAGE_COMMERCE_SUBMIT_ENABLED === "false")
+      throw new ApiRouteError({
+        code: "service_not_ready", status: 503, retryable: false,
+        message: "电商创作已暂停，原文已保留，恢复后再试。",
+      });
     const input = creativeTextOptimizeRequestSchema.parse(
       await readJson(request),
     );

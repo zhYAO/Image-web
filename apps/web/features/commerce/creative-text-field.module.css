@@ -100,3 +100,9 @@
 .spin { animation: turn .85s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+.fieldHeader{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+.fieldHeader label{font-weight:550}
+.fieldHeader button{display:flex;align-items:center;gap:6px;color:var(--active);font-size:13px}
+.fieldHeader button span{color:var(--muted);font-size:12px}
+.fieldHeader button small{display:inline;font-size:inherit;color:inherit}

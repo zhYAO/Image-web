@@ -20,7 +20,7 @@ describe('browser route classification', () => {
   });
   it('preserves legacy commerce intent using existing domain mapping', () => {
     expect(resolveRoute('/?scene=xhs-poster&platform=all&template=sample')).toEqual({
-      kind: 'redirect', href: '/create/xhs-poster?platform=xiaohongshu&template=sample',
+      kind: 'redirect', href: '/create',
     });
   });
   it.each(['/api', '/api/meta', '/frontend-assets/v1/missing.js', '/missing.css', '/favicon.ico'])('does not swallow %s in SPA routing', (url) => {
@@ -29,7 +29,16 @@ describe('browser route classification', () => {
   it.each(['/create/batch', '/create/unknown', '/create/product-main/nested', '/?scene=batch', '/sessions/a%2fb', '/unknown', '//evil.test/path', 'https://evil.test/', '/home//'])('rejects %s', (url) => {
     expect(resolveRoute(url)).toEqual({ kind: 'not-found' });
   });
-  it.each(['/create/product-main', '/create/apparel-catalog/', '/create/xhs-poster?platform=xiaohongshu'])('accepts only existing scene %s', (url) => {
+  it.each(['xhs-poster','social','model','style-reference'])('redirects retired %s to the catalogue',scene=>{
+    for(const path of [`/create/${scene}/`,`/workspace?scene=${scene}`,`/?scene=${scene}`]){
+      expect(resolveRoute(path)).toEqual({kind:'redirect',href:'/create'});
+    }
+  });
+  it('normalizes custom and compact, preserving fragments',()=>{
+    expect(resolveRoute('/create/product-main/#images')).toEqual({kind:'redirect',href:'/create/product-set?mode=custom#images'});
+    expect(resolveRoute('/?scene=product-set&mode=compact')).toEqual({kind:'redirect',href:'/create/product-set?mode=compact'});
+  });
+  it.each(['/create/product-set?mode=custom', '/create/apparel-catalog/', '/create/clone','/create/detail'])('accepts only existing scene %s', (url) => {
     expect(resolveRoute(url)).toMatchObject({ kind: 'page', page: 'workspace', private: true });
   });
   it('keeps auth aliases and unapproved legal pages explicit', () => {

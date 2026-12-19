@@ -36,9 +36,9 @@ describe("first message on home", () => {
         onNavigate={vi.fn()}
       />,
     );
-    await screen.findByText("今天想创作什么？");
+    await screen.findByText("今天，想创作什么？");
     await waitFor(() =>
-      expect(screen.queryByText("正在加载模型配置…")).not.toBeInTheDocument(),
+      expect(screen.getByLabelText("创作输入")).toBeEnabled(),
     );
     fireEvent.change(screen.getByRole("textbox", { name: "创作输入" }), {
       target: { value: "帮我构思春日配色" },
@@ -47,7 +47,7 @@ describe("first message on home", () => {
       key: "Enter",
     });
     expect(screen.getByText("帮我构思春日配色")).toBeInTheDocument();
-    expect(screen.queryByText("今天想创作什么？")).not.toBeInTheDocument();
+    expect(screen.queryByText("今天，想创作什么？")).not.toBeInTheDocument();
     expect(screen.getByLabelText("AI 正在思考")).toBeInTheDocument();
     await act(async () => release());
     await waitFor(() =>
@@ -87,9 +87,9 @@ describe("first message on home", () => {
           onNavigate={navigate}
         />,
       );
-      await screen.findByRole("button", { name: "已有会话" });
+      await screen.findByText("今天，想创作什么？");
       await waitFor(() =>
-        expect(screen.queryByText("正在加载模型配置…")).not.toBeInTheDocument(),
+        expect(screen.getByLabelText("创作输入")).toBeEnabled(),
       );
       fireEvent.change(screen.getByRole("textbox", { name: "创作输入" }), {
         target: { value: "首页第一条消息" },

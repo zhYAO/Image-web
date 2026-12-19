@@ -4,12 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { UnifiedWorkspace } from '@/features/workspace/UnifiedWorkspace';
 import { createTestGateway, setupWorkspaceTest } from './workspace-test-fixtures';
 
-// Keep the real workspace, task polling, and session status coordination. The
-// image card only displays server state; this fixture never submits generation.
-vi.mock('@/features/commerce/CommerceTaskCard', () => ({
-  CommerceTaskCard: ({ task }: { task: CommerceTask }) => <div data-testid="settlement-task">{task.runs[0]?.items[0]?.status}</div>,
-}));
-
+// Exercise the routed workbench and its actual status card. Only change the original
+// server snapshot. A status refresh must never submit generation.
 describe('commerce settlement refresh', () => {
   setupWorkspaceTest();
   afterEach(() => vi.useRealTimers());
@@ -44,13 +40,13 @@ describe('commerce settlement refresh', () => {
     const quota = vi.spyOn(gateway, 'getQuota');
     const submit = vi.spyOn(gateway.commerce, 'submit');
     const changed = vi.fn(); window.addEventListener('zimage:credits-changed', changed);
-    const view = render(<UnifiedWorkspace gateway={gateway} route={{ kind: 'session', sessionId: session.id, taskId: task.id, view: 'results' }} />);
+    const view = render(<UnifiedWorkspace gateway={gateway} onNavigate={vi.fn()} route={{ kind: 'session', sessionId: session.id, taskId: task.id, view: 'results' }} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(screen.getByTestId('settlement-task').textContent).toBe('processing');
-    expect(screen.getAllByLabelText('结算刷新商品 正在处理').length).toBeGreaterThan(0);
+    expect(screen.getByLabelText('生成进度')).toBeVisible();
     return { list, get, timeline, sessions, quota, submit, changed,
       update(status: 'succeeded' | 'failed', error?: string) {
         task = { ...task, runs: [{ ...task.runs[0]!, items: [{ ...task.runs[0]!.items[0]!, status, error }] }] };
+        if (status === 'succeeded') task.selections = [{ ...task.runs[0]!.items[0]!, version: 1 }];
         if (!error?.includes('unknown')) batch = { ...batch, status, assets: [{ id: generationId, status }] };
       },
       dispose() { view.unmount(); window.removeEventListener('zimage:credits-changed', changed); },
@@ -63,14 +59,14 @@ describe('commerce settlement refresh', () => {
       const before = { timeline: f.timeline.mock.calls.length, sessions: f.sessions.mock.calls.length, quota: f.quota.mock.calls.length };
       f.update(status);
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      expect(screen.getByTestId('settlement-task').textContent).toBe(status);
-      expect(f.get).toHaveBeenCalledTimes(1);
-      expect(f.list).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(status === 'succeeded' ? '全部完成' : '未完成')).toBeVisible();
+      expect(f.get).toHaveBeenCalledTimes(2);
+      expect(f.list).not.toHaveBeenCalled();
       expect(f.changed).toHaveBeenCalledTimes(1);
       expect(f.timeline.mock.calls.length).toBeGreaterThan(before.timeline);
       expect(f.sessions.mock.calls.length).toBeGreaterThan(before.sessions);
       expect(f.quota.mock.calls.length).toBeGreaterThan(before.quota);
-      expect(screen.queryAllByLabelText('结算刷新商品 正在处理')).toHaveLength(0);
+      expect(screen.queryByLabelText('生成进度')).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(f.changed).toHaveBeenCalledTimes(1);
       expect(f.submit).not.toHaveBeenCalled();
@@ -83,12 +79,13 @@ describe('commerce settlement refresh', () => {
       f.update('failed', 'provider_result_unknown');
       await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
       expect(f.changed).not.toHaveBeenCalled();
-      expect(screen.getAllByLabelText('结算刷新商品 正在处理').length).toBeGreaterThan(0);
+      expect(screen.getByText(/结果仍在核对/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /补生/ })).toBeNull();
       f.update('succeeded');
-      fireEvent.click(screen.getByRole('button', { name: '手动刷新任务' }));
+      fireEvent.click(screen.getByRole('button', { name: '刷新进度' }));
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(f.changed).toHaveBeenCalledTimes(1);
-      expect(screen.queryAllByLabelText('结算刷新商品 正在处理')).toHaveLength(0);
+      expect(screen.queryByLabelText('生成进度')).toBeNull();
       expect(f.submit).not.toHaveBeenCalled();
     } finally { f.dispose(); }
   });

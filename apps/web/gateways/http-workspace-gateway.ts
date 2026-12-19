@@ -23,6 +23,8 @@ import {
   generationBatchResponseSchema,
   imageSubmissionResponseSchema,
   listSessionsResponseSchema,
+  libraryPageSchema,
+  type LibraryQuery,
   providerStatusResponseSchema,
   quotaSchema,
   referenceUploadResponseSchema,
@@ -54,6 +56,7 @@ export function resetAuthRequiredNotification() {
 interface HttpWorkspaceGatewayOptions {
   fetcher?: Fetcher;
   assertActive?: () => void;
+  owner?: string;
 }
 
 const errorCodes: Record<string, ErrorCode> = {
@@ -82,6 +85,8 @@ function workspaceError(input: unknown, status: number) {
   if (parsed.success) {
     return new WorkspaceError({
       code: errorCodes[parsed.data.code] ?? 'UNKNOWN',
+      apiCode: parsed.data.code,
+      correlationId: parsed.data.correlationId,
       message: parsed.data.message,
       retryable: parsed.data.retryable,
     });
@@ -114,9 +119,11 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
   private assetEpoch = 0;
   private readonly ownerScopes = new Set<AbortController>();
   private readonly assertActive: () => void;
+  private readonly owner?: string;
 
   constructor(options: HttpWorkspaceGatewayOptions = {}) {
     this.fetcher = options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
+    this.owner = options.owner;
     this.assertActive = options.assertActive ?? (() => undefined);
     this.commerce = new HttpCommerceGateway((path, schema, init) =>
       this.json(path, schema, init), this.fetcher, this.assertActive,
@@ -126,7 +133,7 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
   /** Fixed owner/mount context. Never retarget an old operation to new cookies.
    * Cancellation does not infer a billing outcome or create a replacement request.
    */
-  createOwnerScope(isCurrent: () => boolean) {
+  createOwnerScope(isCurrent: () => boolean, owner = this.owner) {
     const controller = new AbortController();
     const assertActive = () => {
       this.assertActive();
@@ -134,6 +141,7 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
     };
     const gateway = new HttpWorkspaceGateway({
       assertActive,
+      owner,
       fetcher: async (input, init) => {
         assertActive();
         this.ownerScopes.add(controller);
@@ -148,6 +156,12 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
       this.ownerScopes.delete(controller);
       gateway.clearAssetCaches();
     } };
+  }
+
+  async getLibrary({ kind, after }: LibraryQuery) {
+    const query = new URLSearchParams({ kind });
+    if (after) query.set("after", after);
+    return this.json("/api/creation-library?" + query, libraryPageSchema);
   }
 
   async listSessions() {
@@ -222,7 +236,7 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
         skillId: request.skillId,
         tools: request.imageToolEnabled ? ["generate_image"] : undefined,
       });
-    const pending=retainCreditRequest("/api/chat",rawBody);
+    const pending = retainCreditRequest("/api/chat", rawBody, undefined, this.owner);
     const response = await this.fetcher("/api/chat", {body:pending?.body??rawBody,headers:{"content-type":"application/json"},method:"POST",signal});
     if (!response.ok || !response.body) {const body=await this.readBody(response);this.assertActive();rejectCreditRequest(pending,body);if(pending)notifyCreditsChanged();throw workspaceError(body,response.status);}
 
@@ -404,7 +418,12 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
     this.assertActive();
     signal?.throwIfAborted();
     const input = creativeTextOptimizeRequestSchema.parse({ ...value, context: value.context?.slice(0, 2000) });
-    const pending = retainCreditRequest('/api/creative-text/optimize', JSON.stringify(input));
+    const pending = retainCreditRequest(
+      "/api/creative-text/optimize",
+      JSON.stringify(input),
+      undefined,
+      this.owner,
+    );
     const response = await this.fetcher('/api/creative-text/optimize', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: pending?.body ?? JSON.stringify(input), signal,
     });
@@ -521,7 +540,13 @@ export class HttpWorkspaceGateway implements WorkspaceGateway {
     const headers = new Headers(init.headers);
     headers.set("accept", "application/json");
     if (typeof init.body === 'string') headers.set('content-type', 'application/json');
-    const pending=typeof init.body==="string" ? retainCreditRequest(path,init.body,headers.get("idempotency-key")??undefined) : undefined;
+    // Commerce owns the immutable request and recovers with a GET. A second
+    // generic receipt could silently replay a rejected price or a different ID.
+    const taskSubmit = /^\/api\/creative-tasks\/[^/]+\/submit$/.test(path);
+    const pending =
+      !taskSubmit && typeof init.body === "string"
+        ? retainCreditRequest(path, init.body, headers.get("idempotency-key") ?? undefined, this.owner)
+        : undefined;
     if(pending && headers.has("idempotency-key"))headers.set("idempotency-key",pending.requestId);
     const response = await this.fetcher(path, {
       ...init,

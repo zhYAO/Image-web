@@ -5,7 +5,7 @@ import { assertActiveBusinessSession } from '../session-access';
 import { commerceAnalysisRequestSchema, isReferenceMime, isReferenceSize, MAX_UPLOAD_BYTES } from '@zimage/domain';
 type ReferenceRequest = Pick<ReturnType<typeof commerceAnalysisRequestSchema.parse>, "sessionId" | "references">;
 
-export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,request:ReferenceRequest) {
+export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,request:ReferenceRequest, maxBytes=30*1024*1024) {
  await assertActiveBusinessSession(admin,userId,request.sessionId);
  const {data,error}=await admin.from('reference_uploads').select('id,user_id,session_id,status,write_state,upload_expires_at,storage_bucket,storage_path,size_bytes,mime_type').eq('user_id',userId).eq('session_id',request.sessionId).in('id',request.references.map(r=>r.id));
  if(error || data?.length!==request.references.length) throw Error('reference_forbidden');
@@ -14,7 +14,7 @@ export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,
   const row=data.find(r=>r.id===ref.id);
   if(!row || row.status!=='active' || row.write_state!=='ready' || Date.parse(row.upload_expires_at)<=Date.now() || row.storage_bucket!=='uploads' || !row.storage_path.startsWith(`${userId}/${request.sessionId}/references/`) || !isReferenceSize(row.size_bytes) || !isReferenceMime(row.mime_type)) throw Error('reference_expired_or_forbidden');
   sourceBytes += row.size_bytes;
-  if (sourceBytes > 30*1024*1024) throw Error('analysis_input_too_large');
+  if (sourceBytes > maxBytes) throw Error('analysis_input_too_large');
   return {ref,row};
  });
 }

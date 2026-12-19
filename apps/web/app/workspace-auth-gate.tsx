@@ -1,5 +1,6 @@
 'use client';
 
+import { loginHref } from '@/features/auth/return-to';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,20 +22,20 @@ export function WorkspaceAuthGate({ children }: { children: ReactNode }) {
   const { status, refresh } = useAuthStatus();
   const [redirecting, setRedirecting] = useState(false);
   const redirectingRef = useRef(false);
-  const redirectToHome = useCallback(() => {
+  const redirectToLogin = useCallback(() => {
     const pathname = window.location.pathname;
     if (pathname === '/' || pathname === '/home' || pathname === '/login' || pathname.startsWith('/auth')) return;
     if (redirectingRef.current) return;
     redirectingRef.current = true;
     setRedirecting(true);
-    router.replace('/home');
+    router.replace(loginHref(pathname + window.location.search + window.location.hash));
   }, [router]);
   useEffect(() => {
-    if (status === 'guest') redirectToHome();
+    if (status === 'guest') redirectToLogin();
     if (status === 'authorized') resetAuthRequiredNotification();
-  }, [status, redirectToHome]);
+  }, [status, redirectToLogin]);
   if (status === 'checking') return <WorkspaceLoading />;
-  if (redirecting || status === 'guest') return <GateMessage>尚未登录，正在返回首页…</GateMessage>;
+  if (redirecting || status === 'guest') return <GateMessage>尚未登录，正在打开登录页…</GateMessage>;
   if (status === 'error') return <GateMessage><p>暂时无法检查登录状态，请重试。</p><button onClick={refresh} type="button">重新检查</button></GateMessage>;
   return <>{children}</>;
 }

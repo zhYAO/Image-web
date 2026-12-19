@@ -10,6 +10,7 @@ import {
   type CommerceBrief,
 } from "@zimage/domain";
 import { describe, expect, it, vi } from "vitest";
+
 import { cloneElement } from 'react';
 import { CommerceWorkspace } from "@/features/commerce/CommerceWorkspace";
 import {
@@ -19,7 +20,7 @@ import {
 
 describe("persistent commerce workbench", () => {
   setupWorkspaceTest();
-  it('carries only product originals into a poster in the same session without a charge, reupload or extra session', async () => {
+  it('keeps the retired poster handoff out of the task menu', async () => {
     const gateway = createTestGateway();
     const { commerce } = gateway;
     const session = await gateway.createSession('合用原图');
@@ -39,19 +40,11 @@ describe("persistent commerce workbench", () => {
     const page = <CommerceWorkspace ref={null} gateway={commerce} sessionId={session.id} items={[]} references={[]}
       capabilities={IMAGE_PROVIDER_CAPABILITIES} settings={settings} onReferenceAdd={vi.fn()} onReferenceRemove={vi.fn()}
       onReferenceUploaded={vi.fn()} onReferencesAdopt={adopt} ensureSession={ensure} renderTimeline={() => null} />;
-    const view = render(page);
-    fireEvent.click(await screen.findByRole('combobox', { name: '用原图继续' }));
-    fireEvent.click(await screen.findByRole('option', { name: '小红书海报' }));
-    expect(adopt).toHaveBeenCalledWith([expect.objectContaining({ id: product })], session.id, [product, style]);
-    view.rerender(cloneElement(page, { references: [{ id: product, name: '商品原图 1', mimeType: '', size: 0, status: 'ready' }] }));
-    expect(await screen.findByRole('textbox', { name: '商品描述' })).toHaveValue('素面白杯');
-    expect(screen.getByRole('combobox', { name: '海报内容类型' })).toHaveTextContent('商品种草');
-    expect(screen.getByText(/3:4 竖版/)).toBeVisible();
+    render(page);
+    await screen.findAllByText(/白杯/);
+    expect(screen.queryByRole('combobox',{name:'用原图继续'})).toBeNull();
+    expect(adopt).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    expect(create.mock.calls[0]![0]).toMatchObject({ sessionId: session.id, plan: { scene: 'xhs-poster',
-      brief: { platform: 'xiaohongshu', productReferenceIds: [product], styleReferenceIds: [] } } });
     expect(ensure).not.toHaveBeenCalled();
     expect(upload).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();

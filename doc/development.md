@@ -2,9 +2,9 @@
 
 ## 产品与界面
 
-- `/` 与 `/home` 是品牌首页，工作区在 `/workspace`。保持旧会话深链和任务定位。专用批量入口已退役，普通多图与商品套图继续使用原有流程。见[路由用例](../apps/web/tests/route-policy.test.ts)和[退役用例](../apps/web/tests/batch-retirement.test.tsx)。
-- V2 商品套图上传原图后直接展示分图方案，商品描述和逐张编辑均可跳过。可选 3 张或 5 张，确认后自动下载 ZIP，也可只生成。高级创作入口保留。
-- 服装商品图带入工作台后使用 `/api/image` 直接生图，`params.scene` 为 `apparel-catalog`。主图、展示图和 Logo 合计最多 10 张，普通直接生图仍为 4 张。上线前先应用[参考图上限迁移](../supabase/migrations/20261217023000_apparel_reference_limit.sql)，否则数据库会拒绝超过 4 张的服装请求。
+- `/` 与 `/home` 是品牌首页。`/workspace` 保留自由生图、对话和四个固定电商工具，`/create` 复用相同顺序。V2.1 统一使用浅色。专用批量入口已退役。参见[路由用例](../apps/web/tests/route-policy.test.ts)、[退役用例](../apps/web/tests/batch-retirement.test.tsx)和[四工具验收清单](v21-acceptance.md)。
+- 商品套图提供上架 5 张、精简 3 张和自定义 1–4 张。商品描述与单张修改可跳过。复刻按参考图逐张生成。普通 A+ 支持长图，高级 A+ 的桌面与移动规格分别导出。所有下载均由用户手动触发。
+- 服装商品图通过通用电商任务提交，服装照片与可选透明 PNG Logo 共用 10 个名额。只按选中的 AI 模块计费，尺码与面料图由浏览器免费排版。仅导出信息图时不创建付费任务。原生合同见[参考图上限迁移](../supabase/migrations/20261217023000_apparel_reference_limit.sql)和[V2.1 迁移](../supabase/migrations/20261219155000_commerce_v21.sql)。
 - 选技能、讨论、保存草稿都不表示同意生成。确认时清楚展示选中的方案版本、张数、模型与费用。结果保留部分完成和待核对状态。
 - 商品图片和方案是视觉主体。导航和短浮层可使用玻璃材质，复杂照片上对比不足时用实色。输入区、费用确认、登录和图片检查保持实色。除[主题对比度](../apps/web/tests/theme-material.test.ts)外，人工核对实际背景上的可读性、键盘焦点和减少动态效果。
 

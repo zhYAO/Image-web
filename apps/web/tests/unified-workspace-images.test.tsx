@@ -1,4 +1,7 @@
-import type { GenerationBatch, TimelineItem } from '@zimage/domain';
+import { commerceTaskSchema, type CommerceTask, type GenerationBatch, type TimelineItem } from '@zimage/domain';
+import * as reference from '@/gateways/reference-upload-file';
+import { initialDraft, refPhoto } from '@/features/commerce/workbench/draft';
+import { buildPlan } from '@/features/commerce/workbench/plans';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { UnifiedWorkspace } from '@/features/workspace/UnifiedWorkspace';
@@ -7,105 +10,75 @@ import { setupWorkspaceTest, CapturingGateway, OpenAiDegradedGateway, Unavailabl
 describe('UnifiedWorkspace', () => {
   setupWorkspaceTest();
 
-  it('keeps the apparel handoff editable if creating a session fails before submission', async () => {
+  it('keeps apparel editable after session creation fails and retries only the affected photo', async () => {
     const gateway = createTestGateway(CapturingGateway);
+    vi.spyOn(reference, 'normalizeReferenceUploadFile').mockImplementation(async file => file);
     const create = vi.spyOn(gateway, 'createSession').mockRejectedValueOnce(new Error('创建会话失败'));
     const submitImage = vi.spyOn(gateway, 'submitImage');
-    const props = { gateway, ownerKey: 'apparel-handoff', onNavigate: vi.fn() };
-    const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
+    const submit = vi.spyOn(gateway.commerce, 'submit');
+    const upload = vi.spyOn(gateway.commerce, 'upload').mockResolvedValue(crypto.randomUUID());
+    const props = { gateway, ownerKey: 'apparel-upload', onNavigate: vi.fn() };
+    render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
     fireEvent.change(await screen.findByLabelText('商品名称'), { target: { value: '针织衫' } });
-    const handoff = screen.getByRole('button', { name: '带入生图工作台' });
-    await waitFor(() => expect(handoff).toBeEnabled());
-    fireEvent.click(handoff);
-    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home' }} />);
-    const original = (await screen.findByLabelText('创作输入') as HTMLTextAreaElement).value;
-    expect(original).toContain('针织衫');
-    const send = screen.getByRole('button', { name: '发送创作请求' });
-    await waitFor(() => expect(send).toBeEnabled());
-    fireEvent.click(send);
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByLabelText('创作输入')).toHaveValue(original));
-    expect(screen.getByRole('link', { name: '返回服装方案' })).toHaveAttribute('href', '/create/apparel-catalog');
+    fireEvent.change(screen.getByLabelText('上传服装照片'), { target: { files: [new File(['photo'], 'knit.png', { type: 'image/png' })] } });
+    expect(await screen.findByText('创建会话失败')).toBeVisible();
+    expect(screen.getByLabelText('商品名称')).toHaveValue('针织衫');
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '重试这张' }));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[0]).toEqual(create.mock.calls[1]);
+    expect(screen.queryByText('创建会话失败')).toBeNull();
     expect(submitImage).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(props.onNavigate).not.toHaveBeenCalled();
   });
 
-  it('pairs a completed apparel request with its source and restores the exact inputs for edits without resubmitting', async () => {
+  it('restores apparel inputs and the correct server revision without a new image or task', async () => {
     const gateway = createTestGateway(CapturingGateway);
-    const props = { gateway, ownerKey: 'result-test', onNavigate: vi.fn() };
-    let batch: GenerationBatch | undefined;
-    const submit = vi.spyOn(gateway, 'submitImage').mockImplementation(async request => {
-      batch = {
-        id: 'apparel-result', createdAt: new Date().toISOString(), source: 'direct', sessionId: request.sessionId!,
-        config: { aspectRatio: request.aspectRatio, resolution: request.resolution, count: 1 },
-        prompt: request.prompt, model: request.model!, provider: request.provider!, status: 'succeeded',
-        assets: [{ id: 'apparel-asset', url: '/demo.png', status: 'succeeded' }],
-      };
-      return batch;
+    const { id: sessionId } = await gateway.createSession('测试服装');
+    const form = initialDraft('apparel-catalog', { provider: 'openai', model: 'gpt-image-2.6-flare', resolution: '1K', aspectRatio: '3:4' });
+    form.photos = [refPhoto(crypto.randomUUID(), 'product')];
+    Object.assign(form.apparel, {
+      productName: '亚麻外套', color: '烟灰色', sku: 'SK019', fabric: '100% 亚麻',
+      sizeRows: [{ c0: 'L', c1: '71' }], selected: ['fabric', 'size'], edits: { fabric: '突出细密织纹' },
     });
-    vi.spyOn(gateway, 'getTimeline').mockImplementation(async sessionId => batch && batch.sessionId === sessionId
-      ? [{ id: 'turn', type: 'generation', createdAt: batch.createdAt, sequence: 1, sessionId, batch }] : []);
-    const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
-    fireEvent.change(await screen.findByLabelText('商品名称'), { target: { value: '米色衬衫外套' } });
-    fireEvent.change(screen.getByLabelText('陈列与拍摄'), { target: { value: '保留领口，米白背景。' } });
-    const photos = Array.from({ length: 10 }, (_, i) => new File(['shirt'], `shirt-${i + 1}.jpg`, { type: 'image/jpeg' }));
-    const upload = screen.getByLabelText('主图');
-    await waitFor(() => expect(upload).toBeEnabled());
-    fireEvent.change(upload, { target: { files: photos } });
-    expect(screen.getByText('10 张参考图')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '带入生图工作台' }));
-    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home' }} />);
-    const input = await screen.findByLabelText('创作输入');
-    const original = (input as HTMLTextAreaElement).value;
-    expect(original).toContain('米色衬衫外套');
-    expect(original).toContain('参考图 10：商品主视觉');
-    expect(screen.getAllByRole('button', { name: /移除 shirt-/ })).toHaveLength(10);
-    expect(screen.queryByLabelText('上传参考图')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
-    await waitFor(() => expect(batch).toBeDefined());
-    expect(submit.mock.calls[0]![0].scene).toBe('apparel-catalog');
-    expect(submit.mock.calls[0]![0].references?.map(ref => ref.file)).toEqual(photos);
-    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'session', sessionId: batch!.sessionId }} />);
-    const result = await screen.findByRole('region', { name: '服装图片生成结果' });
-    expect(result).toHaveTextContent('保留领口，米白背景。');
-    expect(screen.getByRole('img', { name: '服装成图' })).toHaveAttribute('src', '/demo.png');
-    expect(screen.getByRole('link', { name: '返回服装方案' })).toHaveAttribute('href', '/create/apparel-catalog');
-    expect(await screen.findByRole('img', { name: '商品原图' })).toHaveAttribute('src', expect.stringMatching(/^blob:/));
-    fireEvent.click(screen.getByRole('button', { name: '查看原图 10' }));
-    expect(screen.getByRole('button', { name: '查看原图 10' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: '修改描述' }));
-    expect(await screen.findByLabelText('创作输入')).toHaveValue(original);
-    expect(screen.getAllByRole('button', { name: /移除 shirt-/ })).toHaveLength(10);
-    expect(screen.getByRole('img', { name: '参考图 shirt-10.jpg' })).toBeVisible();
-    const edited = screen.getByLabelText('创作输入');
-    fireEvent.change(edited, { target: { value: original + '\n我的补充要求' } });
-    fireEvent.click(screen.getByRole('button', { name: '移除 shirt-2.jpg' }));
-    expect(edited).toHaveValue(original.replace('\n参考图 10：商品主视觉', '') + '\n我的补充要求');
-    fireEvent.click(screen.getByRole('button', { name: '添加参考图' }));
-    expect(await screen.findByText('最多 10 张参考图，还可添加 1 张')).toBeVisible();
-    fireEvent.change(screen.getByLabelText('选择本地图片'), { target: { files: [photos[1]!] } });
-    expect(edited).toHaveValue(original.replace('参考图 10：商品主视觉', '参考图 10：补充参考') + '\n我的补充要求');
-    fireEvent.click(screen.getByRole('button', { name: '清空' }));
-    expect(edited).toHaveValue('');
-    expect(screen.getByText(/最多上传 4 张参考图/)).toBeInTheDocument();
-    expect(submit).toHaveBeenCalledTimes(1);
+    const task = commerceTaskSchema.parse({
+      ...buildPlan(form), sessionId, id: crypto.randomUUID(), revision: 4, status: 'draft',
+      selections: [], runs: [], slotHashes: {}, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }) as CommerceTask;
+    const get = vi.spyOn(gateway.commerce, 'get').mockResolvedValue(task);
+    const create = vi.spyOn(gateway.commerce, 'create');
+    const submit = vi.spyOn(gateway.commerce, 'submit');
+    const submitImage = vi.spyOn(gateway, 'submitImage');
+    render(<UnifiedWorkspace gateway={gateway} ownerKey="apparel-adjust" onNavigate={vi.fn()}
+      route={{ kind: 'session', sessionId, taskId: task.id, view: 'plan' }} />);
+    expect(await screen.findByLabelText('商品名称')).toHaveValue('亚麻外套');
+    expect(get).toHaveBeenCalledWith(task.id, undefined);
+    expect(screen.getByLabelText('颜色（选填）')).toHaveValue('烟灰色');
+    fireEvent.click(screen.getByText('款号、面料与洗护'));
+    expect(screen.getByLabelText('款号')).toHaveValue('SK019');
+    expect(screen.getByLabelText('面料')).toHaveValue('100% 亚麻');
+    fireEvent.click(screen.getByText('尺码表（选填）'));
+    expect(screen.getByLabelText('第1行衣长')).toHaveValue('71');
+    expect(screen.getByRole('button', { name: /确认生成 1 张 AI 图/ })).toBeVisible();
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(submitImage).not.toHaveBeenCalled();
   });
 
   it('applies a two-image choice to just one submission and leaves the model implicit', async () => {
     const gateway = createTestGateway(PlanOnlyGateway);
     render(<UnifiedWorkspace gateway={gateway} route={{ kind: 'home', view: 'image' }} onNavigate={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: '生成参数 1:1 1K 1 张' }));
-    expect(screen.getByRole('dialog', { name: '生图规格' })).toBeVisible();
+    const count = await screen.findByLabelText('生成张数');
+    await waitFor(() => expect(count).toBeEnabled());
     expect(screen.queryByRole('button', { name: /模型|GPT Image/ })).toBeNull();
-    const pair = await screen.findByRole('button', { name: '一次生成 2 张' });
-    expect(pair).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(screen.getByRole('button', { name: '比例 3:4' }));
-    fireEvent.click(pair);
-    expect(pair).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: '返回' }));
-    expect(screen.getByRole('button', { name: '生成参数 3:4 1K 2 张' })).toBeVisible();
+    fireEvent.change(screen.getByLabelText('画面比例'), { target: { value: '3:4' } });
+    fireEvent.change(count, { target: { value: '2' } });
+    expect(count).toHaveValue('2');
     expect(gateway.lastImageRequest).toBeUndefined();
     fireEvent.change(screen.getByRole('textbox', { name: '创作输入' }), { target: { value: '海边的风景照片' } });
-    fireEvent.click(screen.getByRole('button', { name: '发送创作请求' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
     await waitFor(() => expect(gateway.lastImageRequest).toMatchObject({ count: 2, aspectRatio: '3:4' }));
     expect(gateway.lastChatRequest).toBeUndefined();
   });

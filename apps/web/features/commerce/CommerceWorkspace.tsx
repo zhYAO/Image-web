@@ -38,8 +38,6 @@ import type {
   CommerceConfirmationRequest,
 } from "./CommerceTaskCard";
 import { isListingSet } from '@zimage/domain';
-import { scheduleDelivery } from './product-set-delivery';
-import type { SetDelivery } from './product-set-draft';
 const ProductSetResults = lazy(() => import('./ProductSetResults'));
 import type { CommerceWizardProps } from "./CommerceWizard";
 const CommerceWizard = lazy(() => import("./CommerceWizard").then(module => ({ default: module.CommerceWizard })));
@@ -417,8 +415,7 @@ export function CommerceWorkspace({
     (launch && launch.sessionId === sessionId && consumedLaunch !== launch.sessionId),
   );
 
-  const saved = (draft: Draft, task: CommerceTask, generate = false, delivery?: SetDelivery) => {
-    if (delivery) scheduleDelivery(ownerKey, task, delivery);
+  const saved = (draft: Draft, task: CommerceTask, generate = false) => {
     if (generate)
       setAutoStartTasks((current) => ({ ...current, [task.id]: true }));
     acceptAndRefresh(task);
@@ -457,38 +454,6 @@ export function CommerceWorkspace({
   const listingResults = routeDriven && selectedTask && !showDraft && !requestedBatchId &&
     panel === 'results' && isListingSet(selectedTask) && selectedTask.runs.length > 0;
   const simplifiedResults = listingResults && selectedTask?.id !== manageId;
-  const continueProduct = (scene: CommerceScene) => {
-    if (!sessionId || !selectedTask || selectedTask.sessionId !== sessionId || selectedTask.archived ||
-        scene === 'apparel-catalog' || !selectedTask.brief.productReferenceIds.length) return;
-    if (currentDraft) {
-      chooseTask('draft');
-      setNote('已保留当前草稿。完成或取消草稿后可用原图继续。');
-      return;
-    }
-    const { name, description, facts, productReferenceIds } = selectedTask.brief;
-    const references = productReferenceIds.map((id, index): UploadReference =>
-      wizardProps.references.find(ref => ref.id === id) ??
-      { id, name: `商品原图 ${index + 1}`, size: 0, mimeType: '', status: 'ready' });
-    // Never carry style references or silently replace unrelated composer files.
-    if (!onReferencesAdopt(references, sessionId, [...productReferenceIds, ...selectedTask.brief.styleReferenceIds])) {
-      setNote('当前会话或素材已变化，请先处理输入区的其他素材。');
-      return;
-    }
-    setPromotedStyles(current => ({ ...current, [sessionId]: [] }));
-    setDrafts(current => [...current, { id: crypto.randomUUID(), sessionId, scene,
-      sourceProduct: { name, description, facts, productReferenceIds } }]);
-    setNote('已沿用商品原图，无需重新上传。确认生成后才扣费。');
-    chooseTask('draft');
-  };
-  const reuseAction = selectedTask && !selectedTask.archived && selectedTask.brief.productReferenceIds.length > 0
-    ? <div className={styles.reuseAction}>
-      <CommerceSelect aria-label="用原图继续" value="" disabled={wizardProps.referencesPreparing}
-        onChange={id => { const target = COMMERCE_SCENES.find(s => s.id === id); if (target) continueProduct(target.id); }}>
-        <option value="" disabled>用原图继续</option>
-        {COMMERCE_SCENES.filter(s => s.id !== 'apparel-catalog').map(s =>
-          <option key={s.id} value={s.id}>{s.name}</option>)}
-      </CommerceSelect>
-    </div> : null;
   const panelTabs = (
     <div
       className={styles.workbenchTabs}
@@ -554,8 +519,6 @@ export function CommerceWorkspace({
         <Suspense fallback={<p role="status">正在载入套图…</p>}>
           <ProductSetResults key={selectedTask.id + ':' + selectedTask.revision + ':' + selectedTask.runs.at(-1)?.id}
             owner={ownerKey} task={selectedTask} gateway={gateway} references={wizardProps.references} onReuse={onUseReference}
-            onContinueProduct={!wizardProps.referencesPreparing && !selectedTask.archived && selectedTask.brief.productReferenceIds.length
-              ? continueProduct : undefined}
             onPlan={() => setPanel('plan')} onManage={() => setManageId(selectedTask.id)} refresh={refresh} />
         </Suspense>}
       {hasCommerce && !simplifiedResults && (!showDraft || tasks.length > 0) && !requestedBatchId && !coordinatedLoading && (
@@ -657,7 +620,6 @@ export function CommerceWorkspace({
                 <p className={styles.note}>
                   修改当前方案，或用原图制作其他商品图。
                 </p>
-                {!simplifiedResults && reuseAction}
                 <button onClick={() => open(selectedTask.scene)}>
                   <Plus size={15} aria-hidden />
                   新建{selectedTask.brief.contentMode === "content" ? "内容" : "商品"}方案
@@ -760,7 +722,7 @@ export function CommerceWorkspace({
               onPreview={() =>
                 setPanels((current) => ({ ...current, [draft.id]: "plan" }))
               }
-              onSaved={(task, generate, delivery) => saved(draft, task, generate, delivery)}
+              onSaved={(task, generate) => saved(draft, task, generate)}
               onClose={() => {
                 clearCommerceDraft(`${ownerKey}:${draft.sessionId}`);
                 setDrafts((current) =>

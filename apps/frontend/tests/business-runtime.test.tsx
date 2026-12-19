@@ -42,7 +42,7 @@ describe('actual migrated business modules over HTTP fixtures', () => {
   it('loads the existing editor and retains the same draft across home navigation', async () => {
     const request = api(); vi.stubGlobal('fetch', request);
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: '先聊想法' }, { timeout: 20000 }));
+    fireEvent.click(await screen.findByRole('button', { name: '对话' }, { timeout: 20000 }));
     const input = await screen.findByLabelText('创作输入', {}, { timeout: 20000 });
     fireEvent.change(input, { target: { value: 'keep this real editor draft' } });
     act(() => { window.history.pushState(null, '', '/home'); window.dispatchEvent(new PopStateEvent('popstate')); });
@@ -62,7 +62,7 @@ describe('actual migrated business modules over HTTP fixtures', () => {
   it('returns from the account panel through client navigation without losing the editor draft', async () => {
     const request = api(); vi.stubGlobal('fetch', request);
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: '先聊想法' }, { timeout: 20000 }));
+    fireEvent.click(await screen.findByRole('button', { name: '对话' }, { timeout: 20000 }));
     const input = await screen.findByLabelText('创作输入', {}, { timeout: 20000 });
     fireEvent.change(input, { target: { value: 'retain this account round-trip draft' } });
     act(() => { window.history.pushState(null, '', '/account'); window.dispatchEvent(new PopStateEvent('popstate')); });
@@ -79,28 +79,30 @@ describe('actual migrated business modules over HTTP fixtures', () => {
   it('renders actual login UI and keeps registration closed without legal approval', async () => {
     window.history.replaceState(null, '', '/login?returnTo=%2Fworkspace');
     vi.stubGlobal('fetch', api(false)); mount();
-    await screen.findByRole('heading', { name: '登录' }, { timeout: 20000 });
-    fireEvent.click(screen.getByRole('button', { name: '注册' }));
+    await screen.findByRole('heading', { name: '欢迎回来' }, { timeout: 20000 });
+    expect(screen.getByText('登录后将直接进入「创作工作台」。')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '注册说明' }));
     await screen.findByText('注册暂未开放，请等待服务条款确认后再试。');
     expect(screen.getAllByRole('button', { name: '注册' }).some(button => (button as HTMLButtonElement).disabled)).toBe(true);
   }, 30000);
-  it('returns guests from a private workspace to the public home', async () => {
+  it('preserves the private workspace for guests through sign-in', async () => {
     vi.stubGlobal('fetch', api(false)); mount();
-    await waitFor(() => expect(window.location.pathname).toBe('/home'), { timeout: 20000 });
+    await waitFor(() => expect(window.location.pathname).toBe('/login'), { timeout: 20000 });
+    expect(new URLSearchParams(window.location.search).get('returnTo')).toBe('/workspace');
     expect(screen.queryByLabelText('创作输入')).toBeNull();
   }, 30000);
   it.each([
-    '/create/product-main?platform=amazon&template=white-main#examples',
-    '/workspace?scene=clone&platform=taobao',
-    '/create/apparel-catalog',
-  ])('preserves a guest commerce destination through login: %s', async href => {
+    ['/create/product-main?platform=amazon&template=white-main#examples','/create/product-set?mode=custom&platform=amazon&template=white-main#examples'],
+    ['/workspace?scene=clone&platform=taobao','/create/clone?platform=taobao'],
+    ['/create/apparel-catalog','/create/apparel-catalog'],
+  ])('preserves the canonical guest commerce destination through login: %s', async (href,canonical) => {
     window.history.replaceState(null, '', href);
     const request = api(false); vi.stubGlobal('fetch', request); mount();
     await screen.findByRole('heading', { name: '欢迎回来' }, { timeout: 20000 });
     expect(screen.getByRole('button', { name: '登录并继续' })).toBeTruthy();
     if (href.endsWith('apparel-catalog')) expect(screen.getByText('登录后将直接进入「服装商品图」。')).toBeTruthy();
     expect(window.location.pathname).toBe('/login');
-    expect(new URLSearchParams(window.location.search).get('returnTo')).toBe(href);
+    expect(new URLSearchParams(window.location.search).get('returnTo')).toBe(canonical);
     expect(request.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
     expect(screen.queryByLabelText('创作输入')).toBeNull();
   }, 30000);
@@ -108,7 +110,7 @@ describe('actual migrated business modules over HTTP fixtures', () => {
 
 it.each(['/create/product-set', '/create/apparel-catalog'])('returns from %s to the catalogue through client navigation without business writes', async (route) => {
  window.history.replaceState(null, '', route); const request=api(); vi.stubGlobal('fetch',request); mount();
- const link=await screen.findByRole('link',{name:'工具目录'}, {timeout:20000});
+ const link=await screen.findByRole('link',{name:'返回工具目录'}, {timeout:20000});
  expect(fireEvent.click(link)).toBe(false);
  await waitFor(()=>expect(window.location.pathname).toBe('/create'));
  expect(request.mock.calls.every(([,init])=>(init?.method??'GET')==='GET')).toBe(true);

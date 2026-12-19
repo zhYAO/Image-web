@@ -4,7 +4,7 @@ import { commerceBriefSchema, commercePlanSchema, commerceSettingsSchema, commer
 import { z } from 'zod';
 
 const prefix = 'zimage:commerce-draft:v2:';
-const maxAge = 24 * 60 * 60 * 1000;
+export const MAX_DRAFT_AGE = 24 * 60 * 60 * 1000;
 export const commerceDraftSchema = z.object({
   scene: commerceSceneSchema,
   listing: listingDraftSchema.optional(),
@@ -40,7 +40,7 @@ export function loadCommerceDraft(key: string): CommerceDraftState | undefined {
 export function readCommerceDraft(key: string): { draft: CommerceDraftState; savedAt: number } | undefined {
   try {
     const record = JSON.parse(sessionStorage.getItem(prefix + key) ?? 'null');
-    if (!record || !Number.isFinite(record.savedAt) || Date.now() - record.savedAt > maxAge) return;
+    if (!record || !Number.isFinite(record.savedAt) || Date.now() - record.savedAt > MAX_DRAFT_AGE) return;
     const parsed = commerceDraftSchema.safeParse(record.draft);
     return parsed.success ? { draft: parsed.data, savedAt: record.savedAt } : undefined;
   } catch { return; }
@@ -52,6 +52,6 @@ export function saveCommerceDraft(key: string, draft: CommerceDraftState) {
 export function clearCommerceDraft(key?: string) {
   try {
     if (key) sessionStorage.removeItem(prefix + key);
-    else for (const name of Object.keys(sessionStorage)) if (name.startsWith(prefix) || name.startsWith('zimage:apparel-draft:v1:')) sessionStorage.removeItem(name);
+    else for (const name of Object.keys(sessionStorage)) if (name.startsWith(prefix) || name.startsWith('zimage:commerce-draft:v21:') || name.startsWith('zimage:apparel-draft:v1:')) sessionStorage.removeItem(name);
   } catch { /* Logout must work when storage is unavailable. */ }
 }

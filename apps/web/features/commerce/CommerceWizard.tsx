@@ -58,7 +58,7 @@ import { CreativeTextField } from "./CreativeTextField";
 
 import { DEFAULT_PRODUCT_SET_NAME, productSetPlan } from '@zimage/domain';
 import { mapInOrder } from './map-in-order';
-import { newListingDraft, productNameFromFile, type SetDelivery } from './product-set-draft';
+import { newListingDraft, productNameFromFile } from './product-set-draft';
 import ProductSetPlan from './ProductSetPlan';
 
 export interface CommerceWizardProps {
@@ -93,7 +93,7 @@ export interface CommerceWizardProps {
     id: string,
     sessionId: string,
   ) => void;
-  onSaved: (task: CommerceTask, generate?: boolean, delivery?: SetDelivery) => void;
+  onSaved: (task: CommerceTask, generate?: boolean) => void;
   onClose: () => void;
   onReturnToWorkspace?: () => void;
   onDraftSaved?: (name: string, saved: boolean) => void;
@@ -581,7 +581,7 @@ export function CommerceWizard({
     setLastBuiltInstruction(instruction);
     return nextPlan;
   };
-  const savePlan = async (nextPlan: CommercePlan, generate: boolean, delivery?: SetDelivery) => {
+  const savePlan = async (nextPlan: CommercePlan, generate: boolean) => {
     if (!gateway) throw new Error("电商服务暂未连接，请稍后重试。");
     if (!creation.current) validateCommercePlan(
       nextPlan.brief,
@@ -630,8 +630,7 @@ export function CommerceWizard({
       }
     }
     clearCommerceDraft(storageKey);
-    if (delivery) onSaved(task, false, delivery);
-    else onSaved(task, false);
+    onSaved(task, false);
   };
   const save = (generate = false) => act(async () => {
     const nextPlan = await preparePlan();
@@ -702,14 +701,14 @@ export function CommerceWizard({
       onReturnToWorkspace();
     }} busy={busy} error={error} recovering={recoveringCreate}
     busyText={referencesPreparing ? '正在检查原图…' : submissionStage}
-    onSubmit={automatic => act(async () => {
+    onSubmit={() => act(async () => {
       setSubmissionStage(creation.current ? '正在恢复任务…' : '正在准备套图…');
       if (creation.current) {
         await savePlan(creation.current.plan, false);
         return;
       }
       const next = await preparePlan();
-      await savePlan(next, true, { automatic, format: listing.format });
+      await savePlan(next, true);
     })}
   />;
   const plannedCount = scene === 'product-set' ? Object.values(categoryCounts).reduce((sum, value) => sum + value, 0) : scene === 'detail' ? detailModules.length * (advancedAplus ? 2 : 1) : scene === 'clone' ? references.filter(reference => roleOf(reference) === 'style').length : count;

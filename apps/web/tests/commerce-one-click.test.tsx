@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as reference from '@/gateways/reference-upload-file';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildCommerceSlots, IMAGE_PROVIDER_CAPABILITIES, type CommerceGateway, type CommerceTask } from '@zimage/domain';
 import { CommerceWizard } from '@/features/commerce/CommerceWizard';
@@ -15,15 +16,14 @@ beforeEach(() => { sessionStorage.clear(); window.history.replaceState({}, '', '
 const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
 
 describe('commerce navigation and durable drafts', () => {
-  it('does not overwrite an unsent home draft when returning with an apparel prompt', async () => {
+  it('keeps the unsent home prompt separate from the apparel editor', async () => {
     const props = { gateway: createTestGateway(), ownerKey: 'draft-owner', onNavigate: vi.fn() };
     const home = <UnifiedWorkspace {...props} route={{ kind: 'home', view: 'image' }} />;
     const view = render(home);
     fireEvent.change(await screen.findByLabelText('创作输入'), { target: { value: '暂时保留的内容' } });
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
     fireEvent.change(await screen.findByLabelText('商品名称'), { target: { value: '浅棕外套' } });
-    fireEvent.click(screen.getByRole('button', { name: '带入生图工作台' }));
-    expect(screen.getByText(/生图工作台已有未发送的草稿/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '带入生图工作台' })).toBeNull();
     expect(props.onNavigate).not.toHaveBeenCalled();
     view.rerender(home);
     expect(await screen.findByLabelText('创作输入')).toHaveValue('暂时保留的内容');
@@ -33,60 +33,59 @@ describe('commerce navigation and durable drafts', () => {
     const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
     fireEvent.change(await screen.findByLabelText('商品名称'), { target: { value: '浅棕色亚麻外套' } });
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'clone' }} />);
-    await screen.findByLabelText('上传风格参考图');
-    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home', view: 'image' }} />);
-    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
-    const list = within(await screen.findByRole('dialog', { name: '最近草稿' }));
-    expect(await list.findByRole('link', { name: /浅棕色亚麻外套/ })).toHaveAttribute('href', '/create/apparel-catalog');
-    expect(list.queryByRole('link', { name: /未命名商品/ })).toBeNull();
+    await screen.findByLabelText('上传复刻参考图');
+    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home', view: 'tasks' }} />);
+    const link = await screen.findByRole('link', { name: '浅棕色亚麻外套' });
+    expect(link.getAttribute('href')).toMatch(/^\/create\/apparel-catalog\?draft=[\da-f-]+$/);
+    expect(screen.getAllByText('未提交草稿')).toHaveLength(1);
     view.unmount();
-    render(<UnifiedWorkspace {...props} ownerKey="other-owner" route={{ kind: 'home', view: 'image' }} />);
-    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
-    expect(await screen.findByText('还没有可继续的草稿')).toBeVisible();
-    expect(screen.queryByRole('link', { name: /浅棕色亚麻外套/ })).toBeNull();
+    render(<UnifiedWorkspace {...props} ownerKey="other-owner" route={{ kind: 'home', view: 'tasks' }} />);
+    expect(await screen.findByText('还没有任务记录')).toBeVisible();
+    expect(screen.queryByRole('link', { name: '浅棕色亚麻外套' })).toBeNull();
   });
   it('ignores blank size rows but keeps a draft that only contains a custom measurement', async () => {
     const props = { gateway: createTestGateway(), ownerKey: 'sizes-owner', onNavigate: vi.fn() };
     const editor = <UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'apparel-catalog' }} />;
-    const home = <UnifiedWorkspace {...props} route={{ kind: 'home', view: 'image' }} />;
+    const records = <UnifiedWorkspace {...props} route={{ kind: 'home', view: 'tasks' }} />;
     const view = render(editor);
-    fireEvent.click(await screen.findByRole('button', { name: '添加尺码' }));
-    fireEvent.click(screen.getByRole('button', { name: '自定义尺寸' }));
-    view.rerender(home);
-    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
-    expect(await screen.findByText('还没有可继续的草稿')).toBeVisible();
+    fireEvent.click(await screen.findByText('尺码表（选填）'));
+    fireEvent.click(screen.getByRole('button', { name: '添加尺码行' }));
+    view.rerender(records);
+    expect(await screen.findByText('还没有任务记录')).toBeVisible();
     view.rerender(editor);
-    fireEvent.change(await screen.findByLabelText('第 1 行自定义尺寸 1 名称'), { target: { value: '腰围' } });
-    fireEvent.change(screen.getByLabelText('第 1 行自定义尺寸 1 数值'), { target: { value: '70 cm' } });
-    view.rerender(home);
-    fireEvent.click(await screen.findByRole('button', { name: '最近草稿' }));
-    expect(await screen.findByRole('link', { name: /未命名商品/ })).toHaveAttribute('href', '/create/apparel-catalog');
+    fireEvent.click(await screen.findByText('尺码表（选填）'));
+    fireEvent.click(screen.getByRole('button', { name: '自定义列' }));
+    fireEvent.click(screen.getByRole('button', { name: '添加列' }));
+    fireEvent.change(screen.getByLabelText('第7列名称'), { target: { value: '腰围' } });
+    fireEvent.change(screen.getByLabelText('第1行腰围'), { target: { value: '70 cm' } });
+    view.rerender(records);
+    expect(await screen.findByText(/已填 1 行尺码/)).toBeVisible();
+    expect(screen.getByRole('link', { name: '继续编辑' }).getAttribute('href')).toMatch(/^\/create\/apparel-catalog\?draft=/);
   });
-  it('allows text edits but waits for saved photos before adding files or handing off apparel', async () => {
-    render(<UnifiedWorkspace gateway={createTestGateway()} ownerKey="photos-owner" onNavigate={vi.fn()}
+  it('allows text edits but drops a photo removed before upload completion', async () => {
+    const gateway = createTestGateway();
+    vi.spyOn(reference, 'normalizeReferenceUploadFile').mockImplementation(async file => file);
+    let finish!: (id: string) => void;
+    const upload = vi.spyOn(gateway.commerce, 'upload').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const submit = vi.spyOn(gateway.commerce, 'submit');
+    render(<UnifiedWorkspace gateway={gateway} ownerKey="photos-owner" onNavigate={vi.fn()}
       route={{ kind: 'commerce', scene: 'apparel-catalog' }} />);
-    const name = await screen.findByLabelText('商品名称');
-    const key = useWorkspaceStore.getState().activeComposerSessionId!;
-    await waitFor(() => expect(useWorkspaceStore.getState().restoringAttachments[key]).toBeFalsy());
-    const restoring = (busy: boolean) => act(() => {
-      useWorkspaceStore.setState({ restoringAttachments: { [key]: busy } });
-    });
-    restoring(true);
-    fireEvent.change(name, { target: { value: '亚麻衬衫' } });
-    expect(name).toBeEnabled();
-    expect(screen.getByLabelText('主图')).toBeDisabled();
-    expect(screen.getByLabelText('展示照片（可选）')).toBeDisabled();
-    const submit = screen.getByRole('button', { name: '带入生图工作台' });
-    expect(submit).toBeDisabled();
-    restoring(false);
-    expect(name).toHaveValue('亚麻衬衫');
-    expect(screen.getByLabelText('主图')).toBeEnabled();
-    expect(submit).toBeEnabled();
+    const file = new File(['photo'], 'linen.png', { type: 'image/png' });
+    fireEvent.change(await screen.findByLabelText('上传服装照片'), { target: { files: [file] } });
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText('商品名称'), { target: { value: '亚麻衬衫' } });
+    expect(screen.getByRole('button', { name: /确认生成/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '删除linen.png' }));
+    await act(async () => { finish(crypto.randomUUID()); await upload.mock.results[0]!.value; });
+    expect(screen.queryByText('linen.png')).toBeNull();
+    expect(screen.getByLabelText('商品名称')).toHaveValue('亚麻衬衫');
+    expect(screen.getByRole('button', { name: /确认生成/ })).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
   });
   it('preserves legacy scenes and real task/view addresses', () => {
     expect(workspaceRoute('/create')).toEqual({ kind: 'catalogue' });
-    expect(workspaceRoute('/', 'scene=xhs-poster&platform=xiaohongshu')).toMatchObject({ kind: 'commerce', scene: 'xhs-poster' });
-    expect(commerceHref('xhs-poster')).toBe('/create/xhs-poster?platform=xiaohongshu');
+    expect(workspaceRoute('/', 'scene=xhs-poster&platform=xiaohongshu')).toEqual({ kind: 'catalogue' });
+    expect(commerceHref('xhs-poster')).toBe('/create');
     expect(workspaceRoute('/create/unknown')).toEqual({ kind: 'invalid' });
     expect(workspaceRoute('/sessions/mock-123', 'task=abc&view=results')).toEqual({ kind: 'session', sessionId: 'mock-123', taskId: 'abc', view: 'results' });
     expect(sessionHref('mock-123', 'abc', 'results')).toBe('/sessions/mock-123?task=abc&view=results');
@@ -97,7 +96,6 @@ describe('commerce navigation and durable drafts', () => {
     const create = vi.spyOn(gateway, 'createSession');
     const props = { gateway, onNavigate: vi.fn(), ownerKey: 'owner' };
     const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
-    fireEvent.click(await screen.findByRole('button', { name: '自定义张数和版式' }, { timeout: 10000 }));
     fireEvent.change(await screen.findByLabelText('商品描述', {}, { timeout: 10000 }), { target: { value: '米白色棉质衬衫，宽松版型。' } });
     act(() => useWorkspaceStore.getState().setSelectedChatModel('gpt-6.1-sol'));
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'catalogue' }} />);
@@ -108,11 +106,11 @@ describe('commerce navigation and durable drafts', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('米白色棉质衬衫，宽松版型。'));
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'home' }} />);
     await screen.findByRole('textbox', { name: '创作输入' }, { timeout: 10000 });
-    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-main' }} />);
-    const product = await screen.findByRole('region', { name: 'AI 商品图向导' });
-    expect(within(product).getByLabelText('上传电商参考图')).toBeEnabled();
-    expect(screen.getByRole('button', { name: '请上传产品图' })).toBeDisabled();
-    expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('');
+    view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set', mode: 'custom' }} />);
+    expect(await screen.findByLabelText('上传商品原图')).toBeEnabled();
+    expect(screen.getByRole('button', { name: '背景参考图' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /确认生成 2 张/ })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('米白色棉质衬衫，宽松版型。');
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
     await waitFor(() => expect(screen.getByRole('textbox', { name: '商品描述' })).toHaveValue('米白色棉质衬衫，宽松版型。'), { timeout: 10000 });
     expect(useWorkspaceStore.getState().selectedChatModel).toBe('gpt-6.1-sol');
@@ -131,28 +129,27 @@ describe('commerce navigation and durable drafts', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('keeps the catalogue visible when a background draft save finishes', async () => {
+  it('keeps the catalogue visible and the draft unmodified when a background upload finishes', async () => {
     const gateway = createTestGateway();
-    let finish!: () => void;
-    const original = gateway.commerce.create.bind(gateway.commerce);
-    const create = vi.spyOn(gateway.commerce, 'create').mockImplementation(async input => {
-      await new Promise<void>(resolve => { finish = resolve; });
-      return original(input);
-    });
-    const onNavigate = vi.fn();
-    const props = { gateway, onNavigate, ownerKey: 'delayed-owner' };
-    const view = render(<UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />);
-    fireEvent.click(await screen.findByRole('button', { name: '自定义张数和版式' }, { timeout: 10000 }));
+    vi.spyOn(reference, 'normalizeReferenceUploadFile').mockImplementation(async file => file);
+    let finish!: (id: string) => void;
+    const upload = vi.spyOn(gateway.commerce, 'upload').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const create = vi.spyOn(gateway.commerce, 'create');
+    const props = { gateway, onNavigate: vi.fn(), ownerKey: 'delayed-owner' };
+    const editor = <UnifiedWorkspace {...props} route={{ kind: 'commerce', scene: 'product-set' }} />;
+    const view = render(editor);
     fireEvent.change(await screen.findByLabelText('商品描述'), { target: { value: '陶瓷杯，白色陶瓷。' } });
-    act(() => useWorkspaceStore.getState().setReferences([{ id: crypto.randomUUID(), name: 'product.png', size: 1, mimeType: 'image/png', status: 'ready' }]));
-    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText('上传商品原图'), { target: { files: [new File(['photo'], 'cup.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
     view.rerender(<UnifiedWorkspace {...props} route={{ kind: 'catalogue' }} />);
     await screen.findByRole('heading', { name: '电商生图' });
-    await act(async () => { finish(); await create.mock.results[0]!.value; });
+    await act(async () => { finish(crypto.randomUUID()); await upload.mock.results[0]!.value; });
     expect(screen.getByRole('heading', { name: '电商生图' })).toBeVisible();
-    expect(onNavigate).not.toHaveBeenCalled();
-    expect(await gateway.commerce.list(create.mock.calls[0]![0].sessionId)).toHaveLength(1);
+    expect(props.onNavigate).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    view.rerender(editor);
+    expect(await screen.findByText('上传未完成，请重新选择图片。')).toBeVisible();
+    expect(screen.getByLabelText('商品描述')).toHaveValue('陶瓷杯，白色陶瓷。');
   });
 
   it('merges image and chat, prioritizes commerce, preserves types on rename and marks unresolved metadata', () => {
@@ -211,21 +208,23 @@ describe('commerce navigation and durable drafts', () => {
 });
 
 describe('one-click submission recovery', () => {
-  it('coalesces concurrent submits and replays the exact request after an unknown response', async () => {
+  it('coalesces concurrent submits and only reads after an unknown response', async () => {
     const task = { id: crypto.randomUUID(), revision: 1, slots: [{ id: crypto.randomUUID() }], runs: [] } as unknown as CommerceTask;
     let reject!: (reason: Error) => void;
     const submit = vi.fn().mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
-    const gateway = { submit } as unknown as CommerceGateway;
+    const get = vi.fn().mockResolvedValueOnce(task);
+    const gateway = { submit, get } as unknown as CommerceGateway;
     const first = submitCommerceOnce(gateway, task);
     expect(submitCommerceOnce(gateway, task)).toBe(first);
     const expected = submit.mock.calls[0]![1];
     await act(async () => { reject(new Error('unknown')); await expect(first).rejects.toThrow('unknown'); });
     expect(readPending(submissionStorageKey(task.id))?.requestId).toBe(expected.requestId);
-    submit.mockResolvedValueOnce({ ...task, runs: [{ requestId: expected.requestId }] });
+    get.mockResolvedValueOnce({ ...task, runs: [{ revision: task.revision, requestId: expected.requestId }] });
+    await expect(submitCommerceOnce(gateway, task)).rejects.toMatchObject({safe:{apiCode:'billing_pending',requestId:expected.requestId}});
     const recovered = await submitCommerceOnce(gateway, task);
-    expect(submit.mock.calls[1]![1]).toEqual(expected);
     await submitCommerceOnce(gateway, recovered);
-    expect(submit).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenCalledTimes(1);
     expect(readPending(submissionStorageKey(task.id))).toBeUndefined();
   });
 });

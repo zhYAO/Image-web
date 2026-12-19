@@ -36,6 +36,8 @@ export function defaultTemplate(scene: CommerceScene) {
 export function planOf(task: CommerceTask): CommercePlan {
   return {
     scene: task.scene,
+    ...(task.apparel && { apparel: task.apparel }),
+    ...(task.editor && { editor: task.editor }),
     brief: task.brief,
     templateId: task.templateId,
     slots: task.slots,
@@ -133,17 +135,13 @@ export function unsettledCommerceItem(item: CommerceItem | undefined) {
   return Boolean(
     item &&
     (["pending", "processing"].includes(item.status) ||
-      /provider_result_unknown|provider_reconciliation_required|result_storage_failed|result_unknown|storage_pending/i.test(
-        item.error ?? "",
-      )),
+      commerceItemNeedsReview(item)),
   );
 }
 
 export function commerceItemNeedsReview(item: CommerceItem | undefined) {
   return Boolean(
     item &&
-    /provider_result_unknown|provider_reconciliation_required|result_unknown|result_storage_failed|storage_pending/i.test(
-      item.error ?? "",
-    ),
+    (item.needsReview || /^(?:unknown|review|needs_review|provider_result_unknown|provider_reconciliation_required|result_unknown|result_storage_failed|storage_pending|storage_error|result_pending_storage)$/i.test(item.error ?? '')),
   );
 }

@@ -1,4 +1,5 @@
-import { MAX_PRODUCT_REFERENCES, MAX_STYLE_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
+import { commerceApparelSchema } from './commerce-apparel';
+import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES, MAX_STYLE_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
 import { creditConfirmationSchema } from "./credits";
 import { compileCommerceSlot } from './commerce-prompt';
 import { z } from "zod";
@@ -51,6 +52,10 @@ export const commerceBriefSchema = z.object({
   styleReferenceIds: z.array(z.uuid()).max(MAX_STYLE_REFERENCES),
 });
 export type CommerceBrief = z.infer<typeof commerceBriefSchema>;
+// Only a plan has the scene discriminator needed to raise the photo limit.
+const planBriefSchema = commerceBriefSchema.extend({
+  productReferenceIds: z.array(z.uuid()).max(MAX_APPAREL_REFERENCES),
+});
 export const commerceSlotSchema = commerceSettingsSchema.extend({
   textMode: z.enum(['auto', 'exact', 'none']).optional(),
   id: z.uuid(),
@@ -66,24 +71,133 @@ export const commerceSlotSchema = commerceSettingsSchema.extend({
   targetHeight: z.number().int().min(1).max(8192).optional(),
 });
 export type CommerceSlot = z.infer<typeof commerceSlotSchema>;
-export const commercePlanSchema = z.object({
-  scene: commerceSceneSchema,
-  brief: commerceBriefSchema,
-  templateId: z.string().min(1),
-  slots: z.array(commerceSlotSchema).min(1).max(32),
-}).superRefine((plan, context) => {
-  if (plan.scene === "apparel-catalog") context.addIssue({ code: "custom", path: ["scene"], message: "服装商品图片须使用固定排版契约。" });
-  if (plan.slots.length > maxCommerceSlots(plan.scene, plan.slots.some(slot => slot.outputSpec === 'desktop' || slot.outputSpec === 'mobile')))
-    context.addIssue({ code: 'custom', path: ['slots'], message: '图片数量超过当前流程上限。' });
-});
+export const commerceEditorSchema = z
+  .object({
+    version: z.literal(1),
+    mode: z.enum(['listing', 'compact', 'custom']).optional(),
+    sceneSource: z.enum(['recommended', 'custom', 'background']).optional(),
+    sceneIndex: z.number().int().min(0).max(2).optional(),
+    common: z.string().max(1500).optional(),
+    overrides: z.record(z.uuid(), z.string().max(2000)).optional(),
+  })
+  .strict();
+
+function checkReferences(brief: CommerceBrief, scene: CommerceScene) {
+  const product = brief.productReferenceIds.length,
+    style = brief.styleReferenceIds.length;
+  if (new Set([...brief.productReferenceIds, ...brief.styleReferenceIds]).size !== product + style)
+    return '同一张素材只能使用一次。';
+  if (scene === 'apparel-catalog') {
+    if (!product || style > 1 || product + style > 10)
+      return '至少上传 1 张服装照片，照片与 Logo 合计最多 10 张。';
+  } else if (product > MAX_PRODUCT_REFERENCES) return '商品图最多 6 张。';
+  else if (scene === 'detail') {
+    if (product + style > 10) return '商品图与风格图合计最多 10 张。';
+  } else if (style > (scene === 'clone' ? 20 : 8)) return '参考图超过当前场景上限。';
+}
+
+export const commercePlanSchema = z
+  .object({
+    engine: z.never().optional(),
+    apparel: commerceApparelSchema.optional(),
+    editor: commerceEditorSchema.optional(),
+    scene: commerceSceneSchema,
+    brief: planBriefSchema,
+    templateId: z.string().min(1),
+    slots: z.array(commerceSlotSchema).min(1).max(32),
+  })
+  .superRefine((plan, context) => {
+    const issue = (message: string, path = 'slots') =>
+      context.addIssue({ code: 'custom', path: [path], message });
+    const { brief, scene, apparel, editor, slots } = plan;
+    const referenceError = checkReferences(brief, scene);
+    if (referenceError) issue(referenceError, 'brief');
+    if (new Set(slots.map((s) => s.id)).size !== slots.length) issue('槽位 ID 重复。');
+    if (scene === 'apparel-catalog') {
+      const ai = apparel?.modules.filter((m) => m.kind === 'ai');
+      if (
+        !apparel ||
+        !ai ||
+        ai.length !== slots.length ||
+        ai.some((m, index) => m.slotId !== slots[index]?.id)
+      )
+        issue('服装 AI 模块必须与付费图片逐一对应，尺码图不计费。', 'apparel');
+      const ids = [...brief.productReferenceIds, ...brief.styleReferenceIds];
+      if (
+        apparel?.logoReferenceId !== brief.styleReferenceIds[0] ||
+        slots.some((s) => s.referenceIds.join() !== ids.join() || s.aspectRatio !== slots[0]?.aspectRatio)
+      )
+        issue('请按顺序使用相同的商品照片、透明 Logo 与画面比例。');
+    } else if (apparel) issue('仅服装商品图使用服装模块。', 'apparel');
+    if (editor) {
+      if (!brief.name.trim() || (scene !== 'clone' && !brief.productReferenceIds.length))
+        issue('请检查商品原图和任务名称。', 'brief');
+      if (
+        scene === 'product-set' &&
+        (brief.styleReferenceIds.length ||
+          !['listing', 'compact'].includes(editor.mode ?? '') ||
+          slots.length !== (editor.mode === 'listing' ? 5 : 3))
+      )
+        issue('套图数量或背景参考不符合当前模式。');
+      if (
+        scene === 'product-main' &&
+        (editor.mode !== 'custom' ||
+          brief.styleReferenceIds.length !== Number(editor.sceneSource === 'background'))
+      )
+        issue('请检查自定义背景参考。');
+      if (
+        scene === 'clone' &&
+        (slots.length !== brief.styleReferenceIds.length ||
+          slots.some(
+            (s, i) =>
+              s.referenceIds.join() !== [...brief.productReferenceIds, brief.styleReferenceIds[i]].join(),
+          ))
+      )
+        issue('每张图片只能使用对应的复刻参考。');
+      if (scene === 'detail') {
+        if (!brief.description?.trim()) issue('请填写商品描述。', 'brief');
+        const advanced = slots.some((s) => s.outputSpec === 'desktop' || s.outputSpec === 'mobile');
+        const modules = new Set<string>();
+        for (const [index, slot] of slots.entries()) {
+          const spec = advanced ? (index < slots.length / 2 ? 'desktop' : 'mobile') : 'standard';
+          if (
+            !slot.module ||
+            slot.outputSpec !== spec ||
+            slot.targetWidth !== APLUS_SPECS[spec].width ||
+            slot.targetHeight !== APLUS_SPECS[spec].height ||
+            (slot.textMode === 'exact' && !slot.exactText.trim()) ||
+            (spec === 'mobile'
+              ? slot.module !== slots[index - slots.length / 2]?.module
+              : modules.has(slot.module))
+          ) {
+            issue('A+ 模块、文案或桌面与移动规格不匹配。');
+            break;
+          }
+          modules.add(slot.module);
+        }
+        if (advanced && slots.length % 2 !== 0) issue('高级 A+ 需要桌面与移动两版。');
+      }
+    }
+    if (
+      plan.slots.length >
+      maxCommerceSlots(
+        plan.scene,
+        plan.slots.some((slot) => slot.outputSpec === 'desktop' || slot.outputSpec === 'mobile'),
+      )
+    )
+      context.addIssue({ code: 'custom', path: ['slots'], message: '图片数量超过当前流程上限。' });
+  });
 export type CommercePlan = z.infer<typeof commercePlanSchema>;
 export const commerceItemSchema = z.object({
   slotId: z.uuid(),
   batchId: z.uuid(),
   generationId: z.uuid(),
-  status: z.enum(["pending", "processing", "succeeded", "failed"]),
+  status: z.enum(['pending', 'processing', 'succeeded', 'failed']),
   url: z.string().optional(),
   expired: z.boolean().optional(),
+  assetExpiresAt: z.string().optional(),
+  canRetry: z.boolean().optional(),
+  needsReview: z.boolean().optional(),
   error: z.string().optional(),
   compatibilityHash: z.string(),
   selectionVersion: z.number().int().nonnegative(),
@@ -103,7 +217,9 @@ export const commerceSelectionSchema = z.object({
 });
 export const commerceTaskSchema = commercePlanSchema.safeExtend({
   id: z.uuid(),
-  packageOrderId:z.uuid().optional(),
+  packageOrderId: z.uuid().optional(),
+  referenceExpiresAt: z.record(z.uuid(), z.string()).optional(),
+  admission: z.object({ requestId: z.uuid(), state: z.enum(['accepted', 'unknown']) }).optional(),
   sessionId: z.string().min(1),
   revision: z.number().int().positive(),
   createdAt: z.string(),
@@ -207,7 +323,7 @@ export interface CommerceGateway {
     input: z.infer<typeof commercePromoteSchema>,
   ): Promise<z.infer<typeof commercePromoteResultSchema>>;
   list(sessionId: string): Promise<CommerceTask[]>;
-  get(taskId: string): Promise<CommerceTask>;
+  get(taskId: string, requestId?:string): Promise<CommerceTask>;
   create(input: z.infer<typeof commerceCreateSchema>): Promise<CommerceTask>;
   save(
     taskId: string,
@@ -303,15 +419,15 @@ export function validateCommercePlan(
   slots: CommerceSlot[],
   templateId = "soft-studio",
 ) {
-  commerceBriefSchema.parse(brief);
+  (scene==='apparel-catalog' ? planBriefSchema : commerceBriefSchema).parse(brief);
   z.array(commerceSlotSchema).min(1).max(32).parse(slots);
   if (slots.length > maxCommerceSlots(scene, slots.some(slot => slot.outputSpec === 'desktop' || slot.outputSpec === 'mobile')))
     throw new Error('图片数量超过当前流程上限。');
   const question = nextCommerceQuestion(brief, scene);
   if (question) throw new Error(question);
   const references = [...brief.productReferenceIds, ...brief.styleReferenceIds];
-  if (brief.productReferenceIds.length > 6 || brief.styleReferenceIds.length > (scene === 'clone' ? 20 : 8) || new Set(references).size !== references.length)
-    throw new Error("商品图最多 6 张，复刻参考图最多 20 张，且素材不可重复。");
+  const referenceError=checkReferences(brief,scene);
+  if(referenceError) throw new Error(referenceError);
   if (new Set(slots.map((s) => s.id)).size !== slots.length)
     throw new Error("图片序号重复。");
   for (const slot of slots) {

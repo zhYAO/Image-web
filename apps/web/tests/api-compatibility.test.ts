@@ -25,7 +25,8 @@ const amendments = JSON.parse(readFileSync(`${root}/doc/separation/api-source-am
   retiredRoutes: string[];
   routes: { path: string; source: string; beforeSha256: string; afterSha256: string; reason: string }[];
 };
-const additions = ['/api/public-config', '/api/meta'];
+const publicRuntime = ['/api/public-config', '/api/meta'];
+const additions = [...publicRuntime, '/api/creation-library'];
 const retainedRoutes = baseline.routes.filter(route => !amendments.retiredRoutes.includes(route.path));
 const normalize = (path: string) => path.replace(/\[([^\]]+)\]/g, '{$1}');
 const document = buildOpenApiDocument();
@@ -66,7 +67,7 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
       '/api/creative-tasks/mock-apparel-render', '/api/creative-tasks/mock-apparel-render/download',
     ]);
     expect(amendments.routes.map(route => route.path).sort()).toEqual([
-      '/api/chat', '/api/creative-batches/[id]/download', '/api/creative-tasks/[id]/download', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/uploads',
+      '/api/chat', '/api/commerce/import-url', '/api/creative-batches/[id]/download', '/api/creative-tasks/[id]/download', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/uploads',
     ]);
     for (const route of retainedRoutes) {
       // The reviewed hashes use Git's LF source, including on CRLF checkouts.
@@ -89,8 +90,8 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     const actual = Object.entries(wire.paths).flatMap(([path, methods]) =>
       Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)).sort();
     expect(actual).toEqual(expected);
-    expect(Object.keys(wire.paths)).toHaveLength(52);
-    expect(actual).toHaveLength(62);
+    expect(Object.keys(wire.paths)).toHaveLength(53);
+    expect(actual).toHaveLength(63);
   });
 
   it('detects source additions and method drift independently of the OpenAPI inventory', () => {
@@ -99,7 +100,7 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
       `${method} ${normalize(file.slice(`${root}/apps/web/app`.length).replace(/\/route\.ts$/, ''))}`));
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
       .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']);
-    expect(files).toHaveLength(52);
+    expect(files).toHaveLength(53);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
@@ -218,8 +219,16 @@ describe('method contracts and selected real local behavior', () => {
     expect(wire.paths['/api/credits'].get.description).toMatch(/100 minor/);
   });
 
+  it('requires an authenticated owner and forbids shared caching for the creation library',()=>{
+    const op=wire.paths['/api/creation-library'].get;
+    expect(op.security??wire.security).not.toEqual([]);
+    expect(op['x-cache-control']).toBe('private, no-store');
+    expect(op.responses['401']).toBeDefined();
+    expect(op.parameters.find((p:{name:string})=>p.name==='kind').required).toBe(true);
+  });
+
   it('documents the strict six-field runtime config and version metadata as public no-store reads', () => {
-    for (const path of additions) {
+    for (const path of publicRuntime) {
       expect(wire.paths[path].get.security).toEqual([]);
       expect(wire.paths[path].get['x-cache-control']).toBe('no-store');
       expect(Object.keys(wire.paths[path].get.responses)).toEqual(['200', '503']);

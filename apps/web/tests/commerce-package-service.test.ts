@@ -48,7 +48,9 @@ describe('package stage orchestration',()=>{
  });
  it('holds unknown provider outcomes and never calls the model again on retry',async()=>{
   const t=setup();t.unknown();await expect(t.service.analyze(user,{orderId:id,references:refs})).rejects.toThrow('provider_outcome_unknown');
-  expect(t.state.status).toBe('needs_review');await expect(t.service.analyze(user,{orderId:id,references:refs})).rejects.toThrow('stage_result_pending');expect(t.calls).toBe(1);
+  expect(t.state.status).toBe('needs_review');
+  await expect(t.service.cancel(user,id)).rejects.toThrow('stage_result_pending');
+  await expect(t.service.analyze(user,{orderId:id,references:refs})).rejects.toThrow('stage_result_pending');expect(t.calls).toBe(1);
  });
  it('allows only one optimistic claim when analysis requests race',async()=>{
   const t=setup();const out=await Promise.allSettled([t.service.analyze(user,{orderId:id,references:refs}),t.service.analyze(user,{orderId:id,references:refs})]);

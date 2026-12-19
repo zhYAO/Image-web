@@ -1,5 +1,5 @@
 import '@/features/brand/identity.css';
-import { redirect } from 'next/navigation';
+import { WorkspaceAuthGate } from '../workspace-auth-gate';
 import { AccountPanel } from '../../features/account/AccountPanel';
 import { createSupabaseServerClient } from '../../lib/supabase/server';
 import { readAccount } from '../../server/auth/account-service';
@@ -12,7 +12,7 @@ export default async function AccountPage() {
   try {
     account = await readAccount(await createSupabaseServerClient());
   } catch (error) {
-    if (error instanceof ApiRouteError && error.status === 401) redirect('/home');
+    if (error instanceof ApiRouteError && error.status === 401) return <WorkspaceAuthGate><a href="/account">重新加载个人账户</a></WorkspaceAuthGate>;
     return <main className="glass-page"><section className="glass-card glass-form account-panel">
       <p className="glass-kicker">ZIMAGE · 账号中心</p>
       <h1>账号服务暂时不可用</h1>

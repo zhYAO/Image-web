@@ -8,13 +8,11 @@ import type { WorkspaceRoute } from './workspace-route';
 import { PreviewImage } from '@/features/controls/PreviewImage';
 import s from './studio.module.css';
 
-const tools = [
-  { title: '商品套图', icon: Layers3, href: '/create/product-set' },
-  { title: 'AI 商品图', icon: ImageIcon, href: '/create/product-main' },
-  { title: '爆款图复刻', icon: Copy, href: '/create/clone' },
-  { title: 'A+ 详情页', icon: FileStack, href: '/create/detail' },
-  { title: '服装商品图', icon: Shirt, href: '/create/apparel-catalog' },
-];
+import { tools as catalogue } from '@/features/commerce/workbench/tools';
+import { commerceHref } from './workspace-route';
+
+const icons = { 'product-set': Layers3, clone: Copy, detail: FileStack, 'apparel-catalog': Shirt };
+const tools = catalogue.map(({ title, id }) => ({ title, icon: icons[id], href: commerceHref(id) }));
 const main = [
   { title: '工作台', icon: PanelsTopLeft, href: '/workspace' },
   { title: '任务记录', icon: History, href: '/workspace?view=tasks' },
@@ -25,7 +23,7 @@ export function StudioNav({ collapsed, route, go }: {
 }) {
   const selected = route.kind === 'home' ? route.view === 'tasks' ? '/workspace?view=tasks' : '/workspace' :
     route.kind === 'assets' ? '/assets' : route.kind === 'commerce' ? '/create/' + route.scene : '';
-  function nav({ title, icon: Icon, href }: typeof tools[number]) {
+  function nav({ title, icon: Icon, href }: typeof main[number]) {
     return <button type="button" key={href} aria-label={title} title={collapsed ? title : undefined}
       aria-current={selected === href ? 'page' : undefined} onClick={() => go(href)}><Icon size={18} />{!collapsed && title}</button>;
   }
@@ -36,7 +34,7 @@ export function StudioNav({ collapsed, route, go }: {
   </nav>;
 }
 export function StudioTools() {
-  return <div className={s.tools}>{tools.filter(tool => tool.href !== '/create/product-main').map(({ title, icon: Icon, href }) =>
+  return <div className={s.tools}>{tools.map(({ title, icon: Icon, href }) =>
     <Link href={href} key={href}><Icon size={17} />{title}</Link>)}</div>;
 }
 

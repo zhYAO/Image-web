@@ -1,15 +1,13 @@
 import { CommercePackageStatus } from './CommercePackageStatus';
 import { PreviewImage } from '@/features/controls/PreviewImage';
 import { CommerceSelect } from "./CommerceSelect";
-import { readPending, persistPending, type PendingSubmission } from "./commerce-submission";
+import { readPending, persistPending, submitCommerceOnce, reconcileSubmission } from "./commerce-submission";
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
 import { imageCreditItem } from "@zimage/domain";
-import { notifyCreditsChanged } from "@/gateways/credit-events";
 import {
   COMMERCE_PLATFORMS,
   COMMERCE_SCENES,
   commerceTextMode,
-  WorkspaceError,
   validateCommercePlan,
   type CommerceGateway,
   type CommercePlan,
@@ -265,7 +263,6 @@ export function CommerceTaskCard({
   );
   const lock = useRef(false);
   const autoStarted = useRef(false);
-  const submitRequest = useRef<PendingSubmission | undefined>(pendingRequest);
   const lifecycleKeys = useRef(new Map<string, string>());
   const saveRequest = useRef<{ key: string; requestId: string } | undefined>(
     undefined,
@@ -301,24 +298,12 @@ export function CommerceTaskCard({
   useEffect(() => {
     onSubmissionPendingChange?.(task.id, unknown, task.sessionId);
   }, [task.id, task.sessionId, unknown, onSubmissionPendingChange]);
-  const recordSubmissionFailure = (
-    cause: unknown,
-    request: PendingSubmission,
-  ) => {
-    const rejected =
-      cause instanceof WorkspaceError &&
-      !["NETWORK", "UNKNOWN", "PROVIDER_ERROR"].includes(cause.safe.code);
-    const pending = { ...request, rejected };
-    submitRequest.current = pending;
-    setPendingRequest(pending);
-    persistPending(storageKey, pending);
-  };
   useEffect(() => {
     if (
       pendingRequest &&
       task.runs.some((run) => run.requestId === pendingRequest.requestId)
     )
-      persistPending(storageKey);
+      persistPending(storageKey,undefined,pendingRequest.requestId);
   }, [pendingRequest, task.runs, storageKey]);
   const perform = async (action: () => Promise<void>) => {
     if (lock.current) return;
@@ -353,76 +338,32 @@ export function CommerceTaskCard({
         recreate: task.runs.length > 0,
         source: "direct" as const,
       };
-      const key = JSON.stringify(payload);
-      if (unknown && submitRequest.current?.key !== key)
-        throw new Error("上次提交结果未知，请先恢复原请求。");
-      if (
-        !unknown &&
-        (submitRequest.current?.key !== key ||
-          task.runs.some(
-            (run) => run.requestId === submitRequest.current?.requestId,
-          ))
-      )
-        submitRequest.current = { key, requestId: crypto.randomUUID() };
-      const request = submitRequest.current!;
-      setPendingRequest(request);
-      persistPending(storageKey, request);
       try {
-        const updated = await gateway.submit(task.id, {
-          ...payload,
-          requestId: request.requestId,
-        });
-        notifyCreditsChanged();
+        const updated = await submitCommerceOnce(gateway,task,payload.billing,payload.slotIds);
         onTask(updated);
         setSelected([]);
-        setPendingRequest(undefined);
-        submitRequest.current = undefined;
-        persistPending(storageKey);
         setMessage("已确认，正在逐图生成。");
         onSubmitted?.();
-      } catch (cause) {
-        recordSubmissionFailure(cause, request);
-        throw cause;
-      }
+      } finally { setPendingRequest(readPending(storageKey)); }
     });
   useEffect(() => {
     // A direct-generate click authorizes exactly this saved task once. A restored
     // pending submission keeps its original recovery path and idempotency key.
     if (task.packageOrderId || !autoStart || autoStarted.current) return;
     autoStarted.current = true;
-    if (!task.runs.length && !pendingRequest) void confirm(credits.recalled(task.id));
+    if (!task.runs.length && !pendingRequest) {
+      const quote=credits.recalled(task.id);
+      void Promise.resolve().then(()=>confirm(quote));
+    }
   });
   const recover = () =>
     perform(async () => {
-      const current = await gateway.get(task.id);
+      const current = await gateway.get(task.id,pendingRequest?.requestId);
       onTask(current);
-      if(current.packageOrderId)return;
-      const request = submitRequest.current;
-      if (!request) return;
-      if (current.runs.some((run) => run.requestId === request.requestId)) {
-        setPendingRequest(undefined);
-        setSelected([]);
-        persistPending(storageKey);
-        return;
-      }
-      const payload = JSON.parse(request.key) as Parameters<
-        CommerceGateway["submit"]
-      >[1];
-      try {
-        const updated = await gateway.submit(task.id, {
-          ...payload,
-          requestId: request.requestId,
-        });
-        notifyCreditsChanged();
-        onTask(updated);
-        setPendingRequest(undefined);
-        setSelected([]);
-        submitRequest.current = undefined;
-        persistPending(storageKey);
-      } catch (cause) {
-        recordSubmissionFailure(cause, request);
-        throw cause;
-      }
+      const receipt=reconcileSubmission(current);
+      setPendingRequest(receipt);
+      if(receipt) setMessage('结果仍在核对，请勿重复生成。');
+      else setSelected([]);
     });
   const saveEdit = () =>
     perform(async () => {
@@ -753,11 +694,9 @@ export function CommerceTaskCard({
           (run) => run.requestId === pendingRequest.requestId,
         ) && (
           <p role="alert">
-            {unknown
-              ? "连接中断，正在核对提交状态。已保留本次请求，恢复后不会重复生成。"
-              : "请求未入队，已保留原请求；可恢复重试，或编辑后确认新方案。"}
+            结果仍在核对，请勿重复生成。请求编号 {pendingRequest.requestId}
             <button disabled={busy} onClick={() => void recover()}>
-              恢复原提交
+              刷新原任务
             </button>
           </p>
         )}

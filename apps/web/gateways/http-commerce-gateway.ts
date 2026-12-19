@@ -60,8 +60,9 @@ export class HttpCommerceGateway implements CommerceGateway {
     return this.json(`/api/creative-tasks?sessionId=${encodeURIComponent(sessionId)}`,
       z.array(commerceTaskSchema));
   }
-  async get(taskId: string) {
-    return this.json(`/api/creative-tasks/${taskId}`, commerceTaskSchema);
+  async get(taskId: string, requestId?:string) {
+    const query=requestId?'?'+new URLSearchParams({requestId}):'';
+    return this.json(`/api/creative-tasks/${taskId}${query}`, commerceTaskSchema,{cache:'no-store'});
   }
   async create(input: Parameters<CommerceGateway["create"]>[0]) {
     return this.json("/api/creative-tasks", commerceTaskSchema, {

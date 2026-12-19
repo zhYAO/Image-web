@@ -86,3 +86,23 @@ describe("durable billing request recovery", () => {
     expect(JSON.parse(bodies[1]!).requestId).toBe("new-request");
   });
 });
+
+it("T16 isolates unconfirmed text requests across accounts and keeps the first receipt on return",async()=>{
+  const sent:Array<{requestId:string,billing:{version:string}}>=[];
+  const root=new HttpWorkspaceGateway({fetcher:async(_url,init)=>{
+    sent.push(JSON.parse(String(init?.body)));
+    throw new Error('lost response');
+  }});
+  const original=crypto.randomUUID(),other=crypto.randomUUID();
+  const request=async (owner:string,requestId:string,version:string)=>{
+    const scope=root.createOwnerScope(()=>true,owner);
+    try {
+      await expect(scope.gateway.optimizeText({field:'title',text:'同一款产品',requestId,billing:{version,totalMinor:20}})).rejects.toThrow('lost response');
+    }finally{scope.dispose();}
+  };
+  await request('first',original,'before');
+  await request('second',other,'later');
+  await request('first',crypto.randomUUID(),'later');
+  expect(sent.map(s=>s.requestId)).toEqual([original,other,original]);
+  expect(sent.map(s=>s.billing.version)).toEqual(['before','later','before']);
+});

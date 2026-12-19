@@ -122,9 +122,9 @@ describe("shared authentication presentation", () => {
     vi.stubGlobal('fetch', fetcher);
     render(<AuthStatusProvider><PublicCommerceCatalogue /></AuthStatusProvider>);
     await screen.findByRole('link', { name: '登录' });
-    expect(screen.getAllByRole('link', { name: /^开始/ })).toHaveLength(5);
+    expect(screen.getAllByRole('link', { name: /^开始/ })).toHaveLength(4);
     expect(screen.queryByRole('link', { name: '开始批量生成' })).toBeNull();
-    expect(screen.getByRole('button', { name: '新对话' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '新建创作' })).toBeVisible();
     expect(fetcher.mock.calls.map(call => call[0])).toEqual(['/api/auth/session']);
     expect(replace).not.toHaveBeenCalled();
   });
@@ -132,7 +132,7 @@ describe("shared authentication presentation", () => {
     expect(catalogueRuntimeAllowed('authorized')).toBe(true);
     expect(catalogueRuntimeAllowed('guest')).toBe(false);
   });
-  it.each(['/workspace', '/create/product-set?platform=taobao', '/sessions/abc?task=xyz&view=results'])("returns an unauthenticated visitor from %s to the public homepage", async (path) => {
+  it.each(['/workspace', '/create/product-set?platform=taobao', '/sessions/abc?task=xyz&view=results'])("retains the guest deep link from %s through sign-in", async (path) => {
     vi.stubEnv("NEXT_PUBLIC_PHASE2_AUTH", "true");
     vi.stubGlobal(
       "fetch",
@@ -147,7 +147,7 @@ describe("shared authentication presentation", () => {
       </AuthStatusProvider>,
     );
     await waitFor(() =>
-      expect(replace).toHaveBeenCalledWith('/home'),
+      expect(replace).toHaveBeenCalledWith('/login?returnTo=' + encodeURIComponent(path)),
     );
     expect(screen.queryByText("private workspace")).toBeNull();
     window.history.replaceState({}, "", "/");
@@ -186,7 +186,7 @@ describe("shared authentication presentation", () => {
     expect(screen.queryByText('protected editor')).toBeNull();
     expect(replace).not.toHaveBeenCalled();
   });
-  it('returns to the homepage after a confirmed logout without reviving a late identity', async () => {
+  it('protects the workspace after a confirmed logout without reviving a late identity', async () => {
     window.history.replaceState({}, "", "/workspace");
     vi.stubEnv('NEXT_PUBLIC_PHASE2_AUTH', 'true');
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ id: '10000000-0000-4000-8000-000000000001' })));
@@ -194,7 +194,7 @@ describe("shared authentication presentation", () => {
     render(<AuthStatusProvider><WorkspaceAuthGate><p>protected editor</p></WorkspaceAuthGate></AuthStatusProvider>);
     await screen.findByText('protected editor');
     act(() => notifyAuthChange(false));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/home'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?returnTo=%2Fworkspace'));
     expect(screen.queryByText('protected editor')).toBeNull();
   });
   it('does not redirect the public homepage to itself', async () => {
@@ -202,7 +202,7 @@ describe("shared authentication presentation", () => {
     window.history.replaceState({}, '', '/home');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })));
     render(<AuthStatusProvider><WorkspaceAuthGate><p>protected editor</p></WorkspaceAuthGate></AuthStatusProvider>);
-    await screen.findByText(/正在.*首页/);
+    await screen.findByText(/尚未登录/);
     expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByText('protected editor')).toBeNull();
     window.history.replaceState({}, '', '/');

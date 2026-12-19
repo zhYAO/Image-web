@@ -25,7 +25,7 @@ export function commerceRoute(
     );
     const input =
       operation === "get"
-        ? {}
+        ? {requestId:new URL(request.url).searchParams.get('requestId') ?? undefined}
         : operation === "list"
           ? { sessionId: new URL(request.url).searchParams.get("sessionId") }
           : await readJson(request);

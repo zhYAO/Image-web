@@ -1,6 +1,7 @@
 "use client";
 
 import { useContext, useLayoutEffect, useId, useRef, useState } from "react";
+import { useAuthStatus } from '@/features/auth/AuthStatusProvider';
 import { CopyImages } from "./copy-images";
 import { LoaderCircle, Sparkles } from "lucide-react";
 import { useCredits, CreditFee } from "@/features/credits/CreditsProvider";
@@ -31,13 +32,15 @@ export interface CreativeTextFieldProps {
   placeholder?: string;
   disabled?: boolean;
   allowOptimization?:boolean;
+  workbench?:boolean;
 }
 
 export function CreativeTextField(props: CreativeTextFieldProps) {
   const source = useContext(CopyImages);
+  const { ownerId } = useAuthStatus();
   // Field identity owns its request, suggestion and undo. Changing meaning must
   // not transfer a title rewrite into a factual product-name editor.
-  return <CreativeTextFieldEditor key={JSON.stringify([props.field, props.context, source?.signature])} {...props} />;
+  return <CreativeTextFieldEditor key={JSON.stringify([ownerId, props.field, props.context, source?.signature])} {...props} />;
 }
 
 function CreativeTextFieldEditor({
@@ -57,6 +60,7 @@ function CreativeTextFieldEditor({
   placeholder,
   disabled,
   allowOptimization=true,
+  workbench=false,
   "aria-label": ariaLabel,
 }: CreativeTextFieldProps) {
   const credits = useCredits();
@@ -72,6 +76,7 @@ function CreativeTextFieldEditor({
   const latestChange = useRef(onChange);
   useLayoutEffect(() => { latestChange.current = onChange; }, [onChange]);
   const current = useRef(value);
+  const { ownerId } = useAuthStatus();
   const revision = useRef(0);
   const active = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
@@ -150,6 +155,7 @@ function CreativeTextFieldEditor({
       const result = await requestCreativeTextOptimization(
         lastRequest.current.input,
         controller.signal,
+        ownerId,
       );
       lastRequest.current = undefined;
       if (active.current !== controller || controller.signal.aborted) return;
@@ -198,17 +204,22 @@ function CreativeTextFieldEditor({
   };
   return (
     <div className={styles.field}>
-      {label && <label htmlFor={inputId}>{label}</label>}
+      {workbench?<div className={styles.fieldHeader}>
+        <label htmlFor={inputId}>{label}</label>
+        {allowOptimization&&<button type="button" disabled={disabled||pending||!value.trim()} onClick={()=>void optimize()} aria-busy={pending}>
+          <Sparkles size={15}/>AI 润色 <span>· <CreditFee quoteOnly items={[{operation:'optimize',provider:optimizationModel,model:optimizationModel,resolution:'',count:1}]}/>/次</span>
+        </button>}
+      </div>:label && <label htmlFor={inputId}>{label}</label>}
       <div className={styles.editor}>
       {multiline ? <textarea {...props} rows={rows} /> : <input {...props} />}
-      {allowOptimization && (
+      {allowOptimization && !workbench && (
         <button className={styles.sparkle} type="button" title={actionLabel} aria-label={actionLabel}
           aria-busy={pending} disabled={disabled || pending || (!value.trim() && !source)} onClick={() => void optimize()}>
           {pending ? <LoaderCircle className={styles.spin} size={17} aria-hidden /> : <Sparkles size={16} aria-hidden />}
         </button>
       )}
     </div>
-      {allowOptimization&&<CreditFee
+      {allowOptimization&&!workbench&&<CreditFee
         items={[
           {
             operation: "optimize",

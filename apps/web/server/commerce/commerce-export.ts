@@ -1,3 +1,4 @@
+import {zipEntryHeaders,zipDirectory} from '@zimage/domain';
 import { crc32 } from 'node:zlib';
 import type { CommerceSlot } from '@zimage/domain';
 import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle';
@@ -65,52 +66,12 @@ export async function stitchCommerceImages(images: ExportImage[], format: Export
 
 type ZipFile = { name: string; bytes: Uint8Array };
 
-function zipEntryHeaders(file: ZipFile, offset: number) {
-  const name = new TextEncoder().encode(file.name);
-  const checksum = crc32(file.bytes);
-  const size = file.bytes.length;
-  const local = Buffer.alloc(30 + name.length);
-  local.writeUInt32LE(0x04034b50, 0);
-  local.writeUInt16LE(20, 4);
-  local.writeUInt16LE(0x0800, 6);
-  local.writeUInt32LE(checksum, 14);
-  local.writeUInt32LE(size, 18);
-  local.writeUInt32LE(size, 22);
-  local.writeUInt16LE(name.length, 26);
-  local.set(name, 30);
-
-  const central = Buffer.alloc(46 + name.length);
-  central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4);
-  central.writeUInt16LE(20, 6);
-  central.writeUInt16LE(0x0800, 8);
-  central.writeUInt32LE(checksum, 16);
-  central.writeUInt32LE(size, 20);
-  central.writeUInt32LE(size, 24);
-  central.writeUInt16LE(name.length, 28);
-  central.writeUInt32LE(offset, 42);
-  central.set(name, 46);
-  return { local, central };
-}
-
-function* zipDirectory(directory: Uint8Array[], offset: number) {
-  const size = directory.reduce((sum, entry) => sum + entry.length, 0);
-  yield* directory;
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(directory.length, 8);
-  end.writeUInt16LE(directory.length, 10);
-  end.writeUInt32LE(size, 12);
-  end.writeUInt32LE(offset, 16);
-  yield end;
-}
-
 export function zipCommerceImages(files: ZipFile[]): Uint8Array {
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
   for (const file of files) {
-    const headers = zipEntryHeaders(file, offset);
+    const headers = zipEntryHeaders(file.name,file.bytes.length,offset,crc32(file.bytes));
     chunks.push(headers.local, file.bytes);
     central.push(headers.central);
     offset += headers.local.length + file.bytes.length;
@@ -123,7 +84,7 @@ export function zipCommerceStream(files: AsyncIterable<ZipFile>): ReadableStream
     const directory: Uint8Array[] = [];
     let offset = 0;
     for await (const file of files) {
-      const headers = zipEntryHeaders(file, offset);
+      const headers = zipEntryHeaders(file.name,file.bytes.length,offset,crc32(file.bytes));
       yield headers.local;
       yield file.bytes;
       directory.push(headers.central);

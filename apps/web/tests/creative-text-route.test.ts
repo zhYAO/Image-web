@@ -94,3 +94,13 @@ describe('stateless field optimization route', () => {
 it('rejects unsupported legacy optimization model before admin or provider work',async()=>{
  vi.stubEnv('ZIMAGE_CREDITS_ENABLED','true');const r=await POST(request({field:'title',text:'x',chatModel:'gpt-6-astra',requestId:crypto.randomUUID()}));expect(r.status).toBe(400);expect(mocks.admin).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
 });
+
+it('T24 blocks an old tab from starting a field polish during the commerce pause', async () => {
+  vi.stubEnv('ZIMAGE_COMMERCE_SUBMIT_ENABLED','false');
+  const response=await POST(request());
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({code:'service_not_ready'});
+  expect(mocks.admin).not.toHaveBeenCalled();
+  expect(operations).toEqual([]);
+  expect(fetch).not.toHaveBeenCalled();
+});

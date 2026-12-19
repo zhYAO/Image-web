@@ -6,7 +6,7 @@ export const listingDraftSchema = z.object({
   hasSource: z.boolean().optional(),
   edits: z.array(z.string().max(500)).length(5),
 });
-export type SetDelivery = { format: 'jpg' | 'png'; automatic: boolean };
+
 export type ListingDraft = z.infer<typeof listingDraftSchema>;
 export function newListingDraft(): ListingDraft {
   return { size: 5, format: 'jpg', edits: ['', '', '', '', ''] };

@@ -1,4 +1,4 @@
-import { commerceHref, workspaceRoute } from '../../web/features/workspace/workspace-route';
+import { workspaceRedirect, workspaceRoute } from '../../web/features/workspace/workspace-route';
 
 export type PageId = 'home' | 'workspace' | 'catalogue' | 'assets' | 'account' | 'auth' | 'verify' | 'reset' | 'terms' | 'privacy';
 export type PageRoute = { kind: 'page'; page: PageId; private: boolean; href: string };
@@ -13,10 +13,9 @@ export function resolveRoute(input: string): FrontendRoute {
   if (path.includes('//') || /%(?:2f|5c|00)/i.test(path)) return { kind: 'not-found' };
   const canonical = path.length > 1 ? path.replace(/\/$/, '') : path;
   const page = (name: PageId, restricted = false): PageRoute => ({ kind: 'page', page: name, private: restricted, href: `${path}${url.search}${url.hash}` });
-  if (canonical === '/' && url.searchParams.has('scene')) {
-    const legacy = workspaceRoute('/', url.search);
-    return legacy.kind === 'commerce' ? { kind: 'redirect', href: commerceHref(legacy.scene, legacy.platform, legacy.template) } : { kind: 'not-found' };
-  }
+  const redirect = workspaceRedirect(canonical,url.search,url.hash);
+  if (redirect) return { kind:'redirect', href: redirect };
+  if (canonical === '/' && url.searchParams.has('scene')) return { kind: 'not-found' };
   if (canonical === '/' || canonical === '/home') return page('home');
   if (canonical === '/chat' || canonical === '/image') return { kind: 'redirect', href: '/workspace' };
   if (canonical === '/skills' || /^\/skills\/[^/]+$/.test(canonical)) return { kind: 'redirect', href: '/create' };
@@ -24,7 +23,7 @@ export function resolveRoute(input: string): FrontendRoute {
   if (workspace.kind === 'home' || workspace.kind === 'session' || workspace.kind === 'commerce') return page('workspace', true);
   if (workspace.kind === 'invalid') return { kind: 'not-found' };
   if (workspace.kind === 'catalogue') return page('catalogue');
-  if (workspace.kind === 'assets') return page('assets');
+  if (workspace.kind === 'assets') return page('assets',true);
   if (canonical === '/account') return page('account', true);
   if (canonical === '/login' || canonical === '/auth') return page('auth');
   if (canonical === '/auth/verify') return page('verify');

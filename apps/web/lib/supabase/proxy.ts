@@ -2,7 +2,7 @@ import { fetchWithHeaderTimeout } from './header-timeout';
 import { createServerClient, serializeCookieHeader } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
-import { commerceHref, workspaceRoute } from '@/features/workspace/workspace-route';
+import { workspaceRedirect } from '@/features/workspace/workspace-route';
 import { assertMutationAdmission, beginWork } from '@/server/lifecycle/request-lifecycle';
 import type { Database } from './database.generated';
 import { readSupabasePublicEnv, type SupabasePublicEnvironment } from './env';
@@ -30,11 +30,10 @@ export async function updateSupabaseSession(request: NextRequest) {
     return response;
   }
   // Old bookmarks encode commerce intent on the former workspace root.
-  if (request.nextUrl.pathname === '/' && request.nextUrl.searchParams.has('scene')
-    && (request.method === 'GET' || request.method === 'HEAD')) {
-    const route = workspaceRoute('/', request.nextUrl.search);
-    if (route.kind !== 'commerce') return new NextResponse(null, { status: 404 });
-    return NextResponse.redirect(new URL(commerceHref(route.scene, route.platform, route.template), request.url));
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    const path = workspaceRedirect(request.nextUrl.pathname,request.nextUrl.search);
+    if (path) return NextResponse.redirect(new URL(path,request.url));
+    if(request.nextUrl.pathname==='/' && request.nextUrl.searchParams.has('scene')) return new NextResponse(null,{status:404});
   }
   // The public brand document has no private data or anonymous bootstrap.
   // Keep it available when identity refresh/configuration is unavailable;

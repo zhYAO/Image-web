@@ -4,7 +4,7 @@ import {commerceAnalysisResultSchema}from'./commerce-analysis';
 import {creativeStrategySchema}from'./creative-text-contracts';
 import {minorSchema}from'./credits';
 export const packageReferenceSchema=z.object({id:z.uuid(),role:z.enum(['product','style'])}).strict();
-export const packageReferencesSchema=z.array(packageReferenceSchema).min(1).max(10).refine(v=>new Set(v.map(r=>r.id)).size===v.length&&v.some(r=>r.role==='product')&&v.filter(r=>r.role==='product').length<=6&&v.filter(r=>r.role==='style').length<=8,'invalid_package_references');
+export const packageReferencesSchema=z.array(packageReferenceSchema).min(1).max(10).refine(v=>new Set(v.map(r=>r.id)).size===v.length&&v.some(r=>r.role==='product')&&v.filter(r=>r.role==='product').length<=6,'invalid_package_references');
 const common={orderId:z.uuid(),references:packageReferencesSchema};
 export const packageRequestSchema=z.discriminatedUnion('action',[
  z.object({action:z.literal('quote'),requestId:z.uuid(),sessionId:z.uuid(),imageModel:z.string().min(1).max(100),selection:commercePackageSelectionSchema,references:packageReferencesSchema}).strict(),
@@ -24,3 +24,9 @@ export const packageOrderViewSchema=z.object({id:z.uuid(),sessionId:z.uuid(),rev
  stages:z.array(z.object({key:z.string(),kind:z.enum(['analysis','planning','image']),status:z.enum(['pending','processing','succeeded','failed','unknown','skipped']),amountMinor:minorSchema,generationId:z.uuid().optional()})),settlement:z.object({captureMinor:minorSchema,releaseMinor:minorSchema,pendingMinor:minorSchema,reviewReason:z.string().optional()})});
 export type PackageOrderView=z.infer<typeof packageOrderViewSchema>;
 export type PackageQuoteView=z.infer<typeof packageQuoteResponseSchema>;
+
+/** Only retrieve the original receipts while the supplier outcome is unresolved. */
+export function packageNeedsReview(order: Pick<PackageOrderView,'stages'|'status'|'billingReviewReason'>) {
+  return order.status==='needs_review' || !!order.billingReviewReason ||
+    order.stages.some(stage=>stage.status==='unknown'||stage.status==='processing');
+}

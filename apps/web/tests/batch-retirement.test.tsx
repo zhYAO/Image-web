@@ -35,7 +35,8 @@ describe('retired multi-product batch entry', () => {
     render(<CreateCataloguePage />);
     const catalogue = screen.getByRole('region', { name: '电商工具目录' });
     expect(COMMERCE_PRIMARY_SCENE_IDS).toHaveLength(5);
-    expect(within(catalogue).getAllByRole('link', { name: /^开始/ })).toHaveLength(COMMERCE_PRIMARY_SCENE_IDS.length);
+    expect(within(catalogue).getAllByRole('link', { name: /^开始/ }).map(link => link.getAttribute('href')))
+      .toEqual(['/create/product-set', '/create/clone', '/create/detail', '/create/apparel-catalog']);
     expect(COMMERCE_SCENES.some(scene => String(scene.id) === 'batch')).toBe(false);
     expect(screen.queryByRole('link', { name: /批量生成/ })).toBeNull();
     expect(screen.getAllByRole('link').some(link => link.getAttribute('href') === '/create/batch')).toBe(false);

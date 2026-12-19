@@ -11,7 +11,8 @@ describe('static public content', () => {
     expect(page.html).toContain('让灵感，');
     expect(page.html).toContain('成为下一张好图。');
     expect(page.html).toContain('id="landing-main"');
-    expect(page.html).toContain('href="/create/product-main"');
+    for(const scene of ['product-set','clone','detail','apparel-catalog'])expect(page.html).toContain('href="/create/'+scene+'"');
+    for(const scene of ['product-main','xhs-poster','model','social','style-reference'])expect(page.html).not.toContain('href="/create/'+scene+'"');
     expect(page.html).toContain('width="1254"');
     expect(page.html).not.toContain('/_next/image');
     expect(page.robots).toBe('index,follow');
@@ -27,7 +28,8 @@ describe('static public content', () => {
   it('prerenders the real commerce catalogue without enumerating private sessions', () => {
     const page = renderPublicPage('/create');
     expect(page.html).toContain('电商生图');
-    expect(page.html).toContain('href="/create/product-main"');
+    for(const scene of ['product-set','clone','detail','apparel-catalog'])expect(page.html).toContain('href="/create/'+scene+'"');
+    for(const scene of ['product-main','xhs-poster','model','social','style-reference'])expect(page.html).not.toContain('href="/create/'+scene+'"');
     expect(page.html).toContain('href="/create/apparel-catalog"');
     expect(page.html).not.toContain('href="/create/batch"');
     expect(page.robots).toBe('index,follow');

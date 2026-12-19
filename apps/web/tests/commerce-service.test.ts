@@ -31,7 +31,7 @@ describe("trusted commerce service", () => {
     try {
       await expect(createCommerceService({ rpc }).dispatch(userId, 'submit', crypto.randomUUID(), {
         requestId: crypto.randomUUID(), revision: 1, slotIds: [plan.slots[0]!.id],
-      }, crypto.randomUUID())).rejects.toMatchObject({ status: 503 });
+      }, crypto.randomUUID())).rejects.toMatchObject({ status: 503, code:'service_not_ready' });
       expect(rpc).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); }
   });
@@ -258,5 +258,25 @@ describe("trusted commerce service", () => {
     expect(rpc.mock.calls[0]![1].p_request_hash).toBe(
       rpc.mock.calls[1]![1].p_request_hash,
     );
+  });
+});
+
+describe('T01 T15 protects paid requests across the API boundary', () => {
+  it.each([
+    [{data:null,error:{message:'connection interrupted'}},'billing_pending'],
+    [{data:null,error:null},'billing_pending'],
+    [{data:{},error:null},'billing_pending'],
+    [{data:null,error:{message:'credit_price_changed'}},'price_changed'],
+    [{data:null,error:{message:'insufficient_credits'}},'insufficient_credits'],
+    [{data:null,error:{message:'quota_exceeded'}},'quota_exceeded'],
+  ] as const)('keeps uncertain RPC results separate from explicit refusals %j', async (result,code)=>{
+    vi.stubEnv('ZIMAGE_CREDITS_ENABLED','true');
+    const rpc=vi.fn().mockResolvedValue(result);
+    try{
+      await expect(createCommerceService({rpc}).dispatch(userId,'submit',crypto.randomUUID(),{
+        requestId:crypto.randomUUID(),revision:1,slotIds:[plan.slots[0]!.id],
+      },crypto.randomUUID())).rejects.toMatchObject({code,retryable:false});
+      expect(rpc).toHaveBeenCalledOnce();
+    } finally {vi.unstubAllEnvs();}
   });
 });

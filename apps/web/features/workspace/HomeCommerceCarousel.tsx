@@ -2,7 +2,7 @@
 
 import { publicAssetUrl } from "@/lib/public-assets";
 
-import { COMMERCE_SCENES, COMMERCE_PRIMARY_SCENE_IDS } from "@zimage/domain";
+import { tools as featured } from "@/features/commerce/workbench/tools";
 import Image from "@/features/commerce/PublicExampleImage";
 import { ArrowUpRight, ArrowLeft, ArrowRight } from "lucide-react";
 import { scenes } from "@/features/brand/scenes";
@@ -20,9 +20,6 @@ import { commerceExampleForScene } from "@/features/commerce/commerce-examples";
 import { commerceHref } from "./workspace-route";
 import styles from "./home-commerce-carousel.module.css";
 
-const featured = COMMERCE_PRIMARY_SCENE_IDS.map((id) =>
-  COMMERCE_SCENES.find((scene) => scene.id === id)!,
-);
 type Gesture = {
   id: number;
   x: number;
@@ -258,7 +255,7 @@ export function HomeCommerceCarousel() {
                 className={styles.card}
                 key={scene.id}
                 href={commerceHref(scene.id)}
-                aria-label={scene.name}
+                aria-label={scene.title}
                 data-position={position}
                 aria-hidden={!visible}
                 inert={!visible}
@@ -268,7 +265,7 @@ export function HomeCommerceCarousel() {
                   <Image
                     draggable={false}
                     src={publicAssetUrl(commerceExampleForScene(scene.id))}
-                    alt={`${scene.name} · AI 风格示例`}
+                    alt={`${scene.title} · AI 风格示例`}
                     width={512}
                     height={512}
                     sizes="(max-width: 767px) 85vw, 260px"
@@ -276,7 +273,7 @@ export function HomeCommerceCarousel() {
                   <span className={styles.tag}>{scenes.find(item => item.id === scene.id)?.tag}</span>
                 </div>
                 <div className={styles.caption}>
-                  <span>{scene.name}</span><ArrowUpRight size={15} aria-hidden/>
+                  <span>{scene.title}</span><ArrowUpRight size={15} aria-hidden/>
                 </div>
                 <p className={styles.description}>{scene.description}</p>
               </Link>

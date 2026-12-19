@@ -9,7 +9,6 @@ import { loadWorkspace } from './platform/load-workspace';
 import { useWorkspaceStore } from '../../web/store/workspace-store';
 import { clearCommerceDraft } from '../../web/features/commerce/commerce-draft-storage';
 import { CreditsProvider, CreditBalance } from '../../web/features/credits/CreditsProvider';
-import { WebPageShell } from '../../web/features/shell/WebPageShell';
 import { WorkspaceLoading } from '../../web/features/workspace/WorkspaceLoading';
 import { VerifyPanel } from '../../web/features/auth/VerifyPanel';
 import { ResetPasswordPanel } from '../../web/features/auth/ResetPasswordPanel';
@@ -18,8 +17,7 @@ import { AuthPage } from './pages/auth';
 import { AccountPage } from './pages/account';
 import { Routes } from './routes';
 import { resolveRoute } from './route-policy';
-import { workspaceRoute } from '../../web/features/workspace/workspace-route';
-import Link from './platform/link';
+import { loginHref } from '../../web/features/auth/return-to';
 
 const Workspace = lazy(() => loadWorkspace().then(module => ({ default: module.WorkspaceApplication })));
 const resetIdentity = () => { clearWorkspaceAssetCaches(); useWorkspaceStore.getState().reset(); clearCommerceDraft(); };
@@ -28,21 +26,12 @@ function WorkspaceGate() {
   const navigation = useNavigation();
   useEffect(() => {
     if (status !== 'guest') return;
-    const route = workspaceRoute(navigation.pathname, navigation.searchParams.toString());
-    const destination = route.kind === 'commerce'
-      ? `/login?${new URLSearchParams({ returnTo: navigation.href })}` : '/home';
-    navigation.replace(destination);
+    navigation.replace(loginHref(navigation.href));
   }, [status, navigation]);
   if (status === 'error') return <main className="glass-page"><p role="alert">暂时无法检查登录状态，请重试。</p><button type="button" onClick={refresh}>重新检查</button></main>;
   return <WorkspaceLoading />;
 }
-function GuestAssets() {
-  const { status, refresh } = useAuthStatus();
-  return <WebPageShell><section className="glass-card glass-form"><h1>资产库</h1>
-    {status === 'checking' ? <p role="status">正在确认账号…</p> : status === 'error' ? <p role="alert">身份状态暂不可用 <button onClick={refresh}>重试</button></p> : <><p>登录后查看自己的会话作品。</p><Link href="/login?returnTo=%2Fassets">登录并查看作品</Link></>}
-  </section></WebPageShell>;
-}
-const pages = { auth: AuthPage, verify: VerifyPanel, reset: ResetPasswordPanel, account: AccountPage, workspace: WorkspaceGate, catalogue: CataloguePage, assets: GuestAssets };
+const pages = { auth: AuthPage, verify: VerifyPanel, reset: ResetPasswordPanel, account: AccountPage, workspace: WorkspaceGate, catalogue: CataloguePage, assets: WorkspaceGate };
 function IdentityWorkspace() {
   const identity = useAuthStatus();
   const navigation = useNavigation();

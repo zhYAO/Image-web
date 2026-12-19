@@ -1,0 +1,378 @@
+import { StrictMode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  WorkspaceError,
+  type CommerceTask,
+  type CommerceGateway,
+  TRIAL_CREDIT_CATALOG,
+  IMAGE_PROVIDER_CAPABILITIES,
+  type CreditItem,
+  quoteCredits,
+} from '@zimage/domain';
+import * as credits from '@/features/credits/CreditsProvider';
+import { PhotoView } from '@/features/commerce/workbench/Viewer';
+import { TaskPage } from '@/features/commerce/workbench/TaskPage';
+import { Transfer, canTransfer } from '@/features/commerce/workbench/Transfer';
+import { completed, draft, id } from './workbench-fixtures';
+import { latestDraft, persistForm, writeRecovery } from '@/features/commerce/workbench/storage';
+import * as delivery from '@/features/commerce/workbench/delivery';
+import * as sizing from '@/features/commerce/workbench/sizing';
+import { persistPending, submissionStorageKey, readPending } from '@/features/commerce/commerce-submission';
+import { createTestGateway } from './workspace-test-fixtures';
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const click = (name: string | RegExp) => fireEvent.click(button(name));
+function setup(task = completed(draft())) {
+  const gateway: CommerceGateway = createTestGateway().commerce;
+  const get = vi.spyOn(gateway, 'get').mockResolvedValue(task),
+    submit = vi.spyOn(gateway, 'submit');
+  gateway.referenceUrl = vi.fn(async () => ({ url: 'https://test.invalid/original', expired: false }));
+  gateway.assetUrl = vi.fn(async () => ({ url: 'https://test.invalid/selected', expired: false }));
+  const props = {
+    gateway,
+    sessionId: task.sessionId,
+    taskId: task.id,
+    owner: id(),
+    capabilities: IMAGE_PROVIDER_CAPABILITIES,
+    adjust: false,
+    ensureSession: vi.fn(),
+    onNew: vi.fn(),
+    onReference: vi.fn(),
+    navigate: vi.fn(),
+  };
+  return { props, task, gateway, get, submit };
+}
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  vi.spyOn(credits, 'useCredits').mockReturnValue({
+    present: true,
+    wallet: { availableMinor: 10000, frozenMinor: 0, spentMinor: 0 },
+    catalog: TRIAL_CREDIT_CATALOG,
+    refresh: vi.fn(),
+    remember: vi.fn(),
+    recalled: vi.fn(),
+    confirm: (items: CreditItem[]) => {
+      const { version, totalMinor } = quoteCredits(TRIAL_CREDIT_CATALOG, items);
+      return { version, totalMinor };
+    },
+  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe('V2.1 manual delivery', () => {
+  it('T13 releases local size previews during StrictMode remounts', async () => {
+    const made = vi.fn(() => 'blob:' + id()),
+      released = vi.fn();
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = made;
+        static revokeObjectURL = released;
+      },
+    );
+    const item = { size: new Blob(['size']), label: '尺码' };
+    const view = render(
+      <StrictMode>
+        <PhotoView gateway={setup().gateway} item={item} />
+      </StrictMode>,
+    );
+    await screen.findByRole('img', { name: '尺码' });
+    view.unmount();
+    expect(made).toHaveBeenCalledOnce();
+    expect(released).toHaveBeenCalledWith(made.mock.results[0]!.value);
+  });
+  it.each(['wallet', 'quote', 'changed', 'server'])(
+    'T17 reconfirms a single retry and blocks stale billing (%s)',
+    async (mode) => {
+      const { props, task, submit } = setup();
+      const value = credits.useCredits();
+      vi.mocked(credits.useCredits).mockReturnValue({
+        ...value,
+        wallet: mode === 'wallet' ? undefined : value.wallet,
+        confirm:
+          mode === 'quote'
+            ? () => undefined
+            : mode === 'changed'
+              ? () => ({ totalMinor: 1, version: 'old' })
+              : value.confirm,
+      });
+      submit.mockRejectedValue(
+        new WorkspaceError({
+          code: 'CONFLICT',
+          apiCode: 'price_changed',
+          message: '已改价',
+          retryable: false,
+        }),
+      );
+      task.selections = [];
+      for (const row of task.runs[0]!.items)
+        Object.assign(row, { status: 'failed', canRetry: true, error: 'provider_rejected' });
+      render(<TaskPage {...props} />);
+      const retry = (await screen.findAllByRole('button', { name: /补生这张/ }))[0]!;
+      expect(screen.queryByRole('link', { name: '在资产库查看' })).toBeNull();
+      if (mode === 'wallet') expect(retry).toBeDisabled();
+      else {
+        fireEvent.click(retry);
+        await waitFor(() => expect(value.refresh).toHaveBeenCalledOnce());
+        expect(screen.getByText(/报价已/)).toBeInTheDocument();
+      }
+      expect(submit).toHaveBeenCalledTimes(mode === 'server' ? 1 : 0);
+    },
+  );
+  it('T13 never auto-downloads in StrictMode or on remount, retries only a failed ZIP and offers one A+ handoff', async () => {
+    const { props, task, submit } = setup();
+    sessionStorage.setItem(
+      'zimage:set-download:' + props.owner + ':' + task.id,
+      JSON.stringify({ automatic: true }),
+    );
+    const download = vi
+      .spyOn(delivery, 'download')
+      .mockRejectedValueOnce(Error('打包中断'))
+      .mockResolvedValue(undefined);
+    const view = render(
+      <StrictMode>
+        <TaskPage {...props} />
+      </StrictMode>,
+    );
+    await screen.findByText('全部完成');
+    view.unmount();
+    render(
+      <StrictMode>
+        <TaskPage {...props} />
+      </StrictMode>,
+    );
+    await screen.findByText('全部完成');
+    expect(download).not.toHaveBeenCalled();
+    click('PNG');
+    click(/打包下载 ZIP/);
+    await screen.findByText(/打包中断/);
+    click('重试导出');
+    await screen.findByText(/已发起下载/);
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(download.mock.calls[1]!.slice(1)).toEqual(download.mock.calls[0]!.slice(1));
+    expect(download.mock.calls[0]!.slice(3)).toEqual(['zip', 'png']);
+    expect(screen.getByRole('link', { name: '调整方案' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('view=plan'),
+    );
+    click('用原图做 A+ 详情页');
+    fireEvent.click(await screen.findByRole('button', { name: '带入 1 张原图' }));
+    expect(props.navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/create\/detail\?draft=/));
+    const next = latestDraft(props.owner, 'detail')!;
+    expect(next.description).toBe('帆布单肩包');
+    expect(next.photos[0]!.id).toBe(task.brief.productReferenceIds[0]);
+    expect(next.taskId).toBeUndefined();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T11 opens comparison by keyboard, steps, and transfers a single listing preview only on click', async () => {
+    const { props, gateway, task } = setup();
+    gateway.previewForDelivery = vi.fn().mockResolvedValue(new Blob(['file'], { type: 'image/png' }));
+    const promote = vi.spyOn(gateway, 'promote');
+    render(<TaskPage {...props} />);
+    await screen.findByText('全部完成');
+    const compare = button('原图对比');
+    compare.focus();
+    fireEvent.click(compare);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('商品原图')).toBeVisible();
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+    click('用这张作参考');
+    await waitFor(() => expect(props.onReference).toHaveBeenCalledOnce());
+    expect(gateway.previewForDelivery).toHaveBeenCalledWith(
+      task.id,
+      1,
+      task.slots[1]!.id,
+      task.selections[1]!.generationId,
+    );
+    expect(promote).not.toHaveBeenCalled();
+    expect(props.onReference.mock.calls[0]![0]).toBeInstanceOf(File);
+  });
+  it('T03 T17 allows three selected images during review but only the confirmed failed slot is eligible for a new request', async () => {
+    const { props, task, submit, get } = setup();
+    task.selections = task.selections.slice(0, 3);
+    const items = task.runs[0]!.items;
+    Object.assign(items[3]!, { status: 'failed', canRetry: true, error: 'provider_rejected' });
+    Object.assign(items[4]!, {
+      status: 'failed',
+      canRetry: false,
+      error: 'storage_error',
+      needsReview: true,
+    });
+    const download = vi.spyOn(delivery, 'download').mockResolvedValue(undefined);
+    submit.mockImplementation(async (_, input) => ({
+      ...task,
+      runs: [...task.runs, { id: id(), revision: 1, createdAt: '', requestId: input.requestId, items: [] }],
+    }));
+    render(<TaskPage {...props} adjust />);
+    fireEvent.click(await screen.findByRole('button', { name: '打包已完成 3 张' }));
+    await waitFor(() => expect(download).toHaveBeenCalledOnce());
+    expect(download.mock.calls[0]![2].map((item) => item.id)).toEqual(
+      task.slots.slice(0, 3).map((s) => s.id),
+    );
+    expect(screen.queryByRole('link', { name: '调整方案' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
+    click('刷新这张');
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(submit).not.toHaveBeenCalled();
+    click(/^补生这张/);
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![1]).toMatchObject({
+      slotIds: [items[3]!.slotId],
+      billing: { totalMinor: 100 },
+      recreate: true,
+    });
+  });
+  it('T02 shows the original id after closing a tab, even before a run is visible, until a matching receipt arrives', async () => {
+    const { task, props, get, submit } = setup();
+    task.runs = [];
+    task.selections = [];
+    const key = submissionStorageKey(task.id);
+    const requestId = id();
+    persistPending(key, {
+      key: JSON.stringify({ revision: 1, slotIds: [task.slots[0]!.id], source: 'direct' }),
+      requestId,
+    });
+    sessionStorage.clear();
+    render(<TaskPage {...props} adjust />);
+    await screen.findByText(new RegExp(requestId));
+    expect(get).toHaveBeenCalledWith(task.id, requestId);
+    expect(screen.queryByRole('link', { name: '继续方案' })).toBeNull();
+    get.mockResolvedValue({ ...task, admission: { requestId, state: 'accepted' } });
+    click('刷新进度');
+    await waitFor(() => expect(readPending(key)).toBeUndefined());
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T04 preserves a previous selection and shows the separate failure', async () => {
+    const { task, props } = setup();
+    const run = task.runs[0]!;
+    task.runs.push({
+      ...run,
+      id: id(),
+      requestId: id(),
+      items: [{ ...run.items[1]!, generationId: id(), status: 'failed', canRetry: true, error: 'rejected' }],
+    });
+    render(<TaskPage {...props} />);
+    await screen.findByText('上次补生失败，仍保留上一版');
+    expect(button('下载第 2 张')).toBeEnabled();
+    expect(screen.queryByText('全部完成')).toBeNull();
+    expect(screen.queryByRole('button', { name: '用原图做 A+ 详情页' })).toBeNull();
+  });
+  it('T07 T20 keeps mixed apparel deliverable with expired photos and retries layout without AI', async () => {
+    const form = draft('apparel-catalog');
+    form.apparel.fabric = '纯棉';
+    form.apparel.selected.push('size');
+    const { props, submit } = setup(completed(form));
+    const png = new Blob(['sheet'], { type: 'image/png' });
+    vi.spyOn(sizing, 'originalBlob')
+      .mockRejectedValueOnce(Error('原图已过期，请补传服装照片再试。'))
+      .mockResolvedValueOnce(png);
+    const layout = vi.spyOn(sizing, 'renderSize').mockResolvedValue(png);
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL() {
+          return 'blob:test';
+        }
+        static revokeObjectURL() {}
+      },
+    );
+    const view = render(<TaskPage {...props} />);
+    await screen.findByText(/原图已过期/);
+    expect(button('打包已完成 4 张')).toBeEnabled();
+    expect(screen.queryByRole('link', { name: '重新生成' })).toBeNull();
+    click(/重试排版/);
+    await screen.findByText('全部完成');
+    expect(button('打包下载 ZIP')).toBeEnabled();
+    expect(layout).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T19 separates desktop and mobile long images and hides the A+ recommendation on detail', async () => {
+    const form = draft('detail');
+    form.detail.advanced = true;
+    const { task, props } = setup(completed(form));
+    const download = vi.spyOn(delivery, 'download').mockResolvedValue(undefined);
+    render(<TaskPage {...props} />);
+    await screen.findByText('全部完成');
+    expect(canTransfer(task)).toBe(false);
+    click('导出长图');
+    click(/移动 600/);
+    await waitFor(() => expect(download).toHaveBeenCalledOnce());
+    const selected = download.mock.calls[0]![2];
+    expect(selected).toHaveLength(4);
+    expect(selected.every((s) => s.slot!.outputSpec === 'mobile')).toBe(true);
+    const all = delivery.outputsOf(task);
+    download.mockRestore();
+    await expect(delivery.download(props.gateway, task, all, 'long', 'jpg')).rejects.toThrow(
+      '同一种 A+ 规格',
+    );
+  });
+});
+describe('V2.1 handoff', () => {
+  function open(task: CommerceTask, mode: 'detail' | 'reuse' = 'detail') {
+    const { props, gateway, submit } = setup(task);
+    const view = () => render(<Transfer {...props} task={task} mode={mode} close={vi.fn()} />);
+    return { props, gateway, submit, view };
+  }
+  it('T10 skips expired sources and preserves original order when the user selects from over six', async () => {
+    const task = completed(draft('apparel-catalog', 9)),
+      ids = task.brief.productReferenceIds;
+    task.referenceExpiresAt = { [ids[0]!]: '2020-01-01T00:00:00Z' };
+    const { view, props, gateway, submit } = open(task);
+    vi.mocked(gateway.referenceUrl!).mockImplementation(async (key) => ({
+      url: 'https://test.invalid/ref',
+      expired: key === ids[1],
+    }));
+    view();
+    await screen.findByText(/已跳过 2 张/);
+    expect(button('打开新草稿')).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: '商品原图 7' }));
+    click('商品原图 1');
+    click('带入 2 张原图');
+    const next = latestDraft(props.owner, 'detail')!;
+    expect(next.photos.map((p) => p.id)).toEqual([ids[2], ids[8]]);
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T10 lets all-expired originals keep the confirmed text without creating a new session', async () => {
+    const task = completed(draft());
+    const { view, props, gateway } = open(task);
+    vi.mocked(gateway.referenceUrl!).mockResolvedValue({ expired: true });
+    view();
+    await screen.findByText(/原图已过期/);
+    click('打开新草稿');
+    const next = latestDraft(props.owner, 'detail');
+    expect(next).toMatchObject({ photos: [], description: '帆布单肩包' });
+    expect(next?.sessionId).toBeUndefined();
+    expect(canTransfer(completed(draft('clone')))).toBe(false);
+  });
+  it('T21 refuses to replace a different draft with a pending package acceptance', async () => {
+    const { view, props, gateway } = open(completed(draft()));
+    const existing = draft('detail');
+    persistForm(props.owner, existing);
+    writeRecovery(props.owner, existing.id, {
+      packageRecovery: {
+        fingerprint: 'draft',
+        references: [{ id: id(), role: 'product' }],
+        quoteRequestId: id(),
+        acceptRequestId: id(),
+        quoteId: id(),
+        acceptAttempted: true,
+      },
+    });
+    view();
+    expect(screen.getByRole('link', { name: '继续原草稿' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(existing.id),
+    );
+    expect(screen.queryByRole('button', { name: '替换为本次原图' })).toBeNull();
+    expect(gateway.referenceUrl).not.toHaveBeenCalled();
+    expect(props.navigate).not.toHaveBeenCalled();
+  });
+});

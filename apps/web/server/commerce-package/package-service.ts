@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {
-  assertPackageSnapshot, canonicalPackageJson, claimPackageStage, confirmPackageFacts,
+  assertPackageSnapshot, canonicalPackageJson, claimPackageStage, confirmPackageFacts, packageNeedsReview,
   markPackageUnknown, packageSettlement, packageTextUsage, estimatePackageSupplierCost, recordPackageResult, commerceAnalysisResultSchema,
   parseCreativeStrategy, type PackageOrder, type CommercePackageQuote,
 } from '@zimage/domain';
@@ -139,6 +139,11 @@ export function createCommercePackageService(store:CreditRpc,dependencies:Depend
       if(r.state.quote.sale.settlement==='actual_capped' && (['analysis','planning']as const).some(key=>'reviewReason'in packageTextUsage(r.state.quote,key,r.state.stages.find(s=>s.key===key)?.result)))throw Error('package_usage_unverified');
       return publicOrder(record(await call(userId,'submit',{orderId:input.orderId,taskId:input.taskId,revision:input.revision}),userId));
     },
-    async cancel(userId:string,orderId:string) {return publicOrder(record(await call(userId,'cancel',{orderId:z.uuid().parse(orderId)}),userId));},
+    async cancel(userId:string,orderId:string) {
+      const original=publicOrder(await load(userId,orderId));
+      if(original.settled)return original;
+      if(packageNeedsReview(original))throw Error('stage_result_pending');
+      return publicOrder(record(await call(userId,'cancel',{orderId}),userId));
+    },
   };
 }

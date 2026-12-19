@@ -1,3 +1,4 @@
+import { loginHref } from '../../../web/features/auth/return-to';
 import { useEffect } from 'react';
 import { AccountPanelContent } from '@/features/account/AccountPanelContent';
 import { useAuthStatus } from '../platform/auth-status';
@@ -22,7 +23,7 @@ function AccountContent() {
 export function AccountPage() {
   const { status, ownerId, refresh } = useAuthStatus();
   const navigation = useNavigation();
-  useEffect(() => { if (status === 'guest') navigation.replace('/home'); }, [status, navigation]);
+  useEffect(() => { if (status === 'guest') navigation.replace(loginHref(navigation.href)); }, [status, navigation]);
   if (status !== 'authorized' || !ownerId) return <main className="glass-page"><p role="status">{status === 'error' ? '暂时无法检查登录状态，请重试。' : '正在确认账号…'}</p>{status === 'error' && <button type="button" onClick={refresh}>重新检查</button>}</main>;
   return <AccountData ownerId={ownerId}><AccountContent /></AccountData>;
 }

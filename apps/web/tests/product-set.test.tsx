@@ -6,7 +6,7 @@ import { CommerceWizard } from '@/features/commerce/CommerceWizard';
 import CreationLibrary from '@/features/workspace/CreationLibrary';
 import ProductSetResults from '@/features/commerce/ProductSetResults';
 import { loadCommerceDraft, saveCommerceDraft } from '@/features/commerce/commerce-draft-storage';
-import { claimDelivery, listingProgress, scheduleDelivery } from '@/features/commerce/product-set-delivery';
+import { listingProgress } from '@/features/commerce/product-set-delivery';
 import { mapInOrder } from '@/features/commerce/map-in-order';
 import { productNameFromFile } from '@/features/commerce/product-set-draft';
 import * as commerceUI from '@/features/commerce/commerce-ui';
@@ -62,7 +62,7 @@ describe('product set', () => {
   });
   it('does not schedule paid work for mockups and submits the exact edited 5 shots once', async () => {
     const gateway = createTestGateway().commerce;
-    const submit = vi.spyOn(gateway, 'submit').mockImplementation(async () => completed());
+    const submit = vi.spyOn(gateway, 'submit').mockImplementation(async (_id,input) => {const task=completed();task.runs[0]!.requestId=input.requestId;return task;});
     const create = vi.spyOn(gateway, 'create').mockImplementation(async ({ plan }) => ({ ...completed(), ...plan, runs: [], selections: [] }));
     const onSaved = vi.fn();
     render(<CommerceWizard listingMode scene="product-set" sessionId={id()} gateway={gateway} settings={settings}
@@ -78,17 +78,16 @@ describe('product set', () => {
     fireEvent.change(screen.getByLabelText('本张画面要求'), { target: { value: '窗边书桌' } });
     fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
     fireEvent.click(screen.getByRole('button', { name: '上架 5 张' }));
-    fireEvent.change(screen.getByLabelText('套图下载格式'), { target: { value: 'png' } });
     expect(create).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
-    const button = screen.getByRole('button', { name: '确认生成并下载 5 张' });
+    const button = screen.getByRole('button', { name: '确认生成 5 张' });
     act(() => { button.click(); button.click(); });
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0]![0].plan.slots.map(slot => slot.instruction)).toEqual(['', '', '窗边书桌', '', '']);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit.mock.calls[0]![1].slotIds).toHaveLength(5);
-    expect(onSaved).toHaveBeenCalledWith(expect.anything(), false, { format: 'png', automatic: true });
+    expect(onSaved).toHaveBeenCalledWith(expect.anything(), false);
   });
 
   it('keeps a retired-model draft editable without a model selector or an automatic submission', async () => {
@@ -135,7 +134,7 @@ describe('product set', () => {
         size: 1, status: 'ready',
       }))} onReferenceAdd={vi.fn()} onReferenceRemove={vi.fn()} onReferenceUploaded={vi.fn()}
       onSaved={onSaved} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: '确认生成并下载 5 张' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认生成 5 张' }));
     expect(await screen.findByText('正在上传原图…')).toBeVisible();
     expect(upload).toHaveBeenCalledTimes(2);
     for (const i of [1, 2, 3, 4, 5]) {
@@ -180,12 +179,12 @@ describe('product set', () => {
     expect(create).not.toHaveBeenCalled();
     first.unmount();
     render(<CommerceWizard {...props} />);
-    expect(screen.getByRole('button', { name: '确认生成并下载 3 张' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '确认生成 3 张' })).toBeEnabled();
     expect(loadCommerceDraft(draftKey)?.uploadGroupId).toBe(group);
-    fireEvent.click(screen.getByRole('button', { name: '仅生成' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认生成 3 张' }));
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(create.mock.calls[0]![0].plan.brief).toMatchObject({ name: '商品套图', description: '' });
-    expect(onSaved).toHaveBeenCalledWith(expect.anything(), false, { format: 'jpg', automatic: false });
+    expect(onSaved).toHaveBeenCalledWith(expect.anything(), false);
   });
 
   it('stops offering a blank upload draft when the last source is removed', () => {
@@ -202,17 +201,14 @@ describe('product set', () => {
     expect(loadCommerceDraft(draftKey)?.listing?.hasSource).toBe(false);
   });
 
-  it('shows original reuse choices directly inside the result dialog and closes it when a scene is picked', () => {
-    const continueProduct = vi.fn();
-    const gateway = createTestGateway().commerce;
-    const submit = vi.spyOn(gateway, 'submit');
+  it('removes the old four-way handoff from the result dialog',()=>{
+    const gateway=createTestGateway().commerce;
+    const submit=vi.spyOn(gateway,'submit');
     render(<ProductSetResults owner="owner" task={completed(3)} gateway={gateway}
-      onContinueProduct={continueProduct} onPlan={vi.fn()} onManage={vi.fn()} refresh={vi.fn()} references={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: '更多套图操作' }));
-    const choices = within(screen.getByRole('group', { name: '用原图继续' }));
-    fireEvent.click(choices.getByRole('button', { name: 'AI 商品图' }));
-    expect(screen.queryByRole('dialog', { name: '套图操作' })).toBeNull();
-    expect(continueProduct).toHaveBeenCalledExactlyOnceWith('product-main');
+      onPlan={vi.fn()} onManage={vi.fn()} refresh={vi.fn()} references={[]} />);
+    fireEvent.click(screen.getByRole('button',{name:'更多套图操作'}));
+    expect(screen.queryByText('用原图继续')).toBeNull();
+    expect(screen.queryByText('小红书海报')).toBeNull();
     expect(submit).not.toHaveBeenCalled();
   });
 
@@ -252,18 +248,18 @@ describe('product set', () => {
     expect(screen.getByText('4 / 5')).toBeVisible();
   });
 
-  it('shows the real pending count and keeps each finished shot accessible during automatic delivery', async () => {
+  it('shows the real pending count and keeps each finished shot accessible while an old automatic flag is ignored', async () => {
     const task = completed(3);
     task.selections.splice(2, 1);
     Object.assign(task.runs[0]!.items[2]!, { status: 'processing', url: undefined });
-    scheduleDelivery('owner', task, { automatic: true, format: 'jpg' });
+    sessionStorage.setItem('zimage:set-download:owner:'+task.id,JSON.stringify({created:Date.now(),revision:task.revision,run:task.runs[0]!.id,automatic:true,format:'jpg'}));
     const gateway = createTestGateway().commerce;
     const download = vi.spyOn(commerceUI, 'downloadCommerceFile').mockResolvedValue('ok');
     const manage = vi.fn();
     render(<ProductSetResults owner="owner" task={task} gateway={gateway}
       onPlan={vi.fn()} onManage={manage} refresh={vi.fn()} references={[]} />);
     expect(screen.getByText('正在生成第 03 张')).toBeVisible();
-    expect(screen.getByText(/3 张全部生成后/)).toBeVisible();
+    expect(screen.getByText(/完成后可整套下载/)).toBeVisible();
     expect(screen.getByRole('progressbar', { name: '生成进度' })).toHaveAttribute('max', '3');
     expect(screen.getAllByRole('button', { name: /^下载第/ })).toHaveLength(2);
     expect(screen.getByRole('link', { name: '查看任务记录' })).toHaveAttribute('href', '/workspace?view=tasks');
@@ -342,7 +338,7 @@ describe('product set', () => {
       ? Promise.resolve([task]) : new Promise(resolve => { finish = () => resolve([]); }));
     const download = vi.spyOn(commerceUI, 'downloadCommerceFile').mockResolvedValue('ok');
     const submit = vi.spyOn(gateway, 'submit');
-    scheduleDelivery('A', task, { automatic: false, format: 'png' });
+    sessionStorage.setItem('zimage:set-download:A:'+task.id,JSON.stringify({created:Date.now(),revision:task.revision,run:task.runs[0]!.id,automatic:false,format:'png'}));
     render(<StrictMode><CreationLibrary owner="A" section="recent" sessions={sessions} gateway={gateway} /></StrictMode>);
     const button = await screen.findByRole('button', { name: '下载耳机 · PNG ZIP' });
     expect(screen.getByText('正在加载创作记录…')).toBeVisible();
@@ -460,22 +456,7 @@ describe('product set', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
-  it('claims only the exact run for its owner, once, without reacting to history visits', () => {
-    const task = completed();
-    expect(claimDelivery('A', task)).toBeUndefined();
-    scheduleDelivery('A', task, { automatic: false, format: 'jpg' });
-    expect(claimDelivery('A', task)).toBeUndefined();
-    scheduleDelivery('A', task, { automatic: true, format: 'png' });
-    expect(claimDelivery('B', task)).toBeUndefined();
-    expect(claimDelivery('A', { ...task, revision: 2 })).toBeUndefined();
-    expect(claimDelivery('A', { ...task, archived: true })).toBeUndefined();
-    expect(claimDelivery('A', { ...task, runs: [{ ...task.runs[0]!, id: id() }] })).toBeUndefined();
-    expect(claimDelivery('A', { ...task, selections: task.selections.slice(1) })).toBeUndefined();
-    expect(claimDelivery('A', { ...task, slotHashes: {} })).toBeUndefined();
-    expect(claimDelivery('A', task)?.format).toBe('png');
-    expect(claimDelivery('A', task)).toBeUndefined();
-  });
-  it('reuses automatic previews once, falls back on an older API, and releases private object URLs', async () => {
+  it('reuses signed previews once, falls back on an older API, and releases private object URLs', async () => {
     const task = completed();
     for (const item of task.runs[0]!.items) item.url = undefined;
     const preview = vi.fn().mockResolvedValue(new Blob(['ok'])).mockRejectedValueOnce(new Error('old server'));
@@ -484,26 +465,15 @@ describe('product set', () => {
     const release = vi.spyOn(URL, 'revokeObjectURL');
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:current');
     vi.spyOn(commerceUI, 'downloadCommerceFile').mockResolvedValue('ok');
-    scheduleDelivery('owner', task, { automatic: true, format: 'jpg' });
+    sessionStorage.setItem('zimage:set-download:owner:'+task.id,JSON.stringify({created:Date.now(),revision:task.revision,run:task.runs[0]!.id,automatic:true,format:'jpg'}));
     const page = <StrictMode><ProductSetResults owner="owner" task={task} gateway={gateway}
       onPlan={vi.fn()} onManage={vi.fn()} refresh={vi.fn()} references={[]} /></StrictMode>;
     const view = render(page);
-    await waitFor(() => expect(create).toHaveBeenCalledTimes(4));
-    expect(preview).toHaveBeenCalledTimes(5);
-    expect(preview).toHaveBeenCalledWith(task.id, task.revision, task.slots[0]!.id, task.selections[0]!.generationId);
-    expect(assetUrl).toHaveBeenCalledTimes(1);
-    fireEvent.click(await screen.findByRole('button', { name: /预览 耳机 · 使用场景图/ }));
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.getAllByRole('img', { name: '使用场景图' })[0]).toHaveAttribute('src', 'blob:current');
-    fireEvent.click(dialog.getByRole('button', { name: '下一张图片' }));
-    await act(async () => {});
-    expect(assetUrl).toHaveBeenCalledTimes(1);
-    expect(preview).toHaveBeenCalledTimes(5);
+    await waitFor(()=>expect(assetUrl).toHaveBeenCalledTimes(5));
+    expect(preview).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
     view.unmount();
-    expect(release).toHaveBeenCalledTimes(4);
-    render(page);
-    await waitFor(() => expect(assetUrl).toHaveBeenCalledTimes(6));
-    expect(preview).toHaveBeenCalledTimes(5);
+    expect(release).not.toHaveBeenCalled();
   });
   it('waits for complete current results, rejects unknowns, and downloads only once under StrictMode', async () => {
     const task = completed();
@@ -512,7 +482,7 @@ describe('product set', () => {
     const gateway = createTestGateway().commerce;
     const download = vi.spyOn(commerceUI, 'downloadCommerceFile').mockResolvedValue('ok');
     const submit = vi.spyOn(gateway, 'submit');
-    scheduleDelivery('owner', task, { automatic: true, format: 'jpg' });
+    sessionStorage.setItem('zimage:set-download:owner:'+task.id,JSON.stringify({created:Date.now(),revision:task.revision,run:task.runs[0]!.id,automatic:true,format:'jpg'}));
     expect(listingProgress(partial).available).toHaveLength(4);
     const page = (t: CommerceTask) => <StrictMode><ProductSetResults owner="owner" task={t} gateway={gateway}
       onPlan={vi.fn()} onManage={vi.fn()} refresh={vi.fn()} references={[]} /></StrictMode>;
@@ -520,6 +490,9 @@ describe('product set', () => {
     expect(screen.getByText('生成结果待核对')).toBeVisible();
     expect(download).not.toHaveBeenCalled();
     view.rerender(page(task));
+    await act(async()=>{});
+    expect(download).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'整套下载 ZIP'}));
     await screen.findByText(/已发起 ZIP 下载/);
     view.unmount(); render(page(task));
     await act(async () => {});

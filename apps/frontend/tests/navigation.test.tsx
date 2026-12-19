@@ -55,7 +55,7 @@ describe('browser navigation adapter', () => {
   });
   it('warms the existing IntentLink on its first pointer or touch intent', () => {
     const preload = vi.fn();
-    render(<NavigationProvider prefetchWorkspace={preload}><IntentLink href="/create/product-main">create</IntentLink></NavigationProvider>);
+    render(<NavigationProvider prefetchWorkspace={preload}><IntentLink href="/create/product-set">create</IntentLink></NavigationProvider>);
     expect(preload).not.toHaveBeenCalled();
     fireEvent.mouseEnter(screen.getByText('create'));
     expect(preload).toHaveBeenCalledOnce();

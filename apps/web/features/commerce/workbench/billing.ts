@@ -1,0 +1,46 @@
+import {
+  formatCredits,
+  imageCreditItem,
+  quoteCredits,
+  WorkspaceError,
+  type CreditCatalog,
+  type CreditItem,
+  type CreditWallet,
+} from '@zimage/domain';
+import type { Form } from './draft';
+import { messageOf } from './uploads';
+import { outputCount } from './plans';
+
+export function quote(catalog: CreditCatalog | undefined, items: CreditItem[]) {
+  if (!catalog?.enabled || !items.length) return;
+  try {
+    return quoteCredits(catalog, items);
+  } catch {
+    return;
+  }
+}
+export const formItems = (form: Form) =>
+  Array.from({ length: outputCount(form) }, () => imageCreditItem({ ...form.settings, count: 1 }));
+export function shortage(total: number, available: number) {
+  return `需要 ${formatCredits(total)}，可用 ${formatCredits(available)}，还差 ${formatCredits(Math.max(0, total - available))} 积分。`;
+}
+export function chargeError(error: unknown, price?: number, wallet?: CreditWallet) {
+  if (error instanceof WorkspaceError) {
+    const { apiCode, requestId } = error.safe;
+    if (apiCode === 'price_changed')
+      return (
+        '报价已更新，原报价 ' +
+        (price === undefined ? '已失效' : formatCredits(price) + ' 积分') +
+        '。请核对最新报价后再次确认。'
+      );
+    if (apiCode === 'quota_exceeded') return '已达使用额度上限，额度恢复后可继续。' + error.safe.message;
+    if (apiCode === 'insufficient_credits')
+      return price !== undefined && wallet && price > wallet.availableMinor
+        ? shortage(price, wallet.availableMinor)
+        : '可用积分不足，请刷新余额或调整方案。';
+    if (apiCode === 'billing_pending')
+      return '结果仍在核对，请勿重复生成。' + (requestId ? '请求编号 ' + requestId : '请恢复原订单状态。');
+    if (apiCode === 'conflict') return '任务状态或版本已变化，请重新读取原任务。';
+  }
+  return messageOf(error);
+}

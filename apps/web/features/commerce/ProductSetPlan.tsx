@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import {
-  ArrowRight, ChevronDown, ChevronLeft, Download, FileArchive, FileImage, ImagePlus, Info, Maximize2, Pencil, Plus,
+  ArrowRight, ChevronDown, ChevronLeft, FileImage, ImagePlus, Info, Maximize2, Pencil, Plus,
   RefreshCw, RotateCcw, ShieldCheck, SlidersHorizontal, Sparkles, Square, X,
 } from 'lucide-react';
 import { MAX_PRODUCT_REFERENCES, PRODUCT_SET_SHOTS, type CommerceGateway, type ProviderCapability, type SetGenerationSettings, type UploadReference } from '@zimage/domain';
@@ -24,7 +24,7 @@ type Props = {
   settings: SetGenerationSettings;
   setSettings: (settings: SetGenerationSettings) => void;
   capabilities: ProviderCapability[];
-  onSubmit: (auto: boolean) => void;
+  onSubmit: () => void;
   onAdvanced: () => void;
   onClose: () => void;
   busy: boolean;
@@ -165,16 +165,10 @@ export default function ProductSetPlan({
             {price.total && <>预计 <strong>{price.total}</strong> 积分</>}
             <span>{value.size} 张{price.unit && ` × ${price.unit} 积分 / 张`}</span>
           </div>
-          <label className={styles.selectWrap}><FileArchive size={17} />{value.format.toUpperCase()} / ZIP<ChevronDown size={15} />
-            <select value={value.format} disabled={frozen} aria-label="套图下载格式" onChange={e =>
-              update({ ...value, format: e.target.value === 'png' ? 'png' : 'jpg' })}>
-              <option value="jpg">JPG · 推荐</option><option value="png">PNG · 无损</option>
-            </select></label>
         </div>
         <div className={styles.actions}>
-          {!recovering && <button type="button" className={styles.secondary} disabled={blocked} onClick={() => onSubmit(false)}><Sparkles size={16} />仅生成</button>}
-          <button type="button" className={styles.primary} disabled={blocked} onClick={() => onSubmit(true)}>
-            {busy ? <span role="status">{busyText ?? '正在提交…'}</span> : recovering ? <>恢复任务<ArrowRight size={17} /></> : <><Download size={17} />确认生成并下载 {value.size} 张</>}
+          <button type="button" className={styles.primary} disabled={blocked} onClick={onSubmit}>
+            {busy ? <span role="status">{busyText ?? '正在提交…'}</span> : recovering ? <>恢复任务<ArrowRight size={17} /></> : <><Sparkles size={17} />确认生成 {value.size} 张</>}
           </button>
         </div>
       </div>

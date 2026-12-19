@@ -72,6 +72,8 @@ export function compileCommerceSlot(
 ) {
   const template = COMMERCE_TEMPLATES.find(t => t.id === templateId && t.published);
   if (!template) throw new Error('模板不可用。');
+  // New forms always supply description, even when blank. A list label is never a product fact.
+  if (brief.description !== undefined && brief.contentMode !== 'content' && !brief.description.trim()) brief = { ...brief, name: '' };
   const mode = commerceTextMode(brief, slot);
   const content = brief.contentMode === 'content';
 

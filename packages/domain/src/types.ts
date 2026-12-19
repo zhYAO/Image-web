@@ -37,6 +37,9 @@ export type ErrorCode =
   | 'UNKNOWN';
 
 export interface SafeError {
+  apiCode?: import('./api-contracts').ApiError['code'];
+  requestId?: string;
+  correlationId?: string;
   code: ErrorCode;
   message: string;
   retryable: boolean;

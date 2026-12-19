@@ -33,3 +33,15 @@ it('discovers original owned unsettled orders even when new packages are paused'
  vi.stubEnv('ZIMAGE_COMMERCE_PACKAGES_ENABLED','false');await GET(new Request('http://localhost/api/commerce-packages?active=1'));
  expect(fixture.calls).toContainEqual(expect.objectContaining({p_user_id:user,p_action:'list'}));
 });
+
+it('T24 stops new orders and new chargeable actions from old tabs with the shared commerce pause',async()=>{
+  vi.stubEnv('ZIMAGE_COMMERCE_PACKAGES_ENABLED','true');
+  vi.stubEnv('ZIMAGE_COMMERCE_SUBMIT_ENABLED','false');
+  for(const action of ['quote','accept','analyze','confirm','plan','submit']){
+    const response=await post({action});
+    expect(response.status).toBe(503);
+  }
+  expect(fixture.calls).toHaveLength(0);
+  await GET(new Request('http://localhost/api/commerce-packages?active=1'));
+  expect(fixture.calls).toContainEqual(expect.objectContaining({p_user_id:user,p_action:'list'}));
+});

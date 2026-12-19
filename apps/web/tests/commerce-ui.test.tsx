@@ -124,10 +124,10 @@ describe("commerce UI", () => {
     window.sessionStorage.clear();
   });
 
-  it("offers five primary scenes after retiring batch creation and keeps the remaining launch URLs compatible", () => {
+  it("offers four fixed tools and excludes all retired scenes", () => {
     render(<CommerceCatalogue />);
-    expect(screen.getAllByRole("link", { name: /^开始/ })).toHaveLength(5);
-    expect(screen.getByRole("link", { name: "开始商品套图 →" })).toHaveTextContent("默认 5 张 · 可选 3 张");
+    expect(screen.getAllByRole("link", { name: /^开始/ })).toHaveLength(4);
+    expect(screen.getByRole("link", { name: "开始商品套图 →" })).toHaveTextContent("上架 5 张、精简 3 张或自定义 1–4 张");
     expect(screen.queryByRole("link", { name: "开始批量生成 →" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "开始商品套图 →" }),
@@ -136,7 +136,7 @@ describe("commerce UI", () => {
     expect(screen.queryByText("更多创作")).toBeNull();
     expect(screen.queryByText("原创风格方向")).toBeNull();
     expect(screen.queryByRole("textbox", { name: "搜索电商工具" })).toBeNull();
-    expect(screen.getByRole("link", { name: "开始服装商品图片 →" })).toHaveAttribute("href", "/create/apparel-catalog");
+    expect(screen.getByRole("link", { name: "开始服装商品图 →" })).toHaveAttribute("href", "/create/apparel-catalog");
     expect(screen.queryByRole("button", { name: /分析/ })).toBeNull();
     expect(resolveCommerceLaunch("?scene=product-set&platform=douyin")).toEqual(
       { scene: "product-set", platform: "douyin" },
@@ -356,12 +356,15 @@ describe("commerce UI", () => {
     ).toBeEnabled();
   });
 
-  it("retains the exact confirmation request through network failure and remount, and only replays that request", async () => {
+  it("T02 reconciles a lost confirmation response by GET after remount and never dispatches a second POST", async () => {
     const gateway = createTestGateway();
     const plan = await createPlan(gateway, 1);
-    const submit = vi
-      .spyOn(gateway.commerce, "submit")
-      .mockRejectedValueOnce(new Error("网络断开，提交结果未知"));
+    const accept = gateway.commerce.submit.bind(gateway.commerce);
+    const get=vi.spyOn(gateway.commerce,'get');
+    const submit = vi.spyOn(gateway.commerce, "submit").mockImplementationOnce(async (...args)=>{
+      await accept(...args);
+      throw new Error("网络断开，提交结果未知");
+    });
     const first = render(<Card initial={plan} gateway={gateway} />);
     fireEvent.click(screen.getByRole("button", { name: "确认生成 1 张" }));
     await screen.findByText(/网络断开/);
@@ -371,20 +374,21 @@ describe("commerce UI", () => {
     const original = submit.mock.calls[0]?.[1];
     first.unmount();
     render(<Card initial={plan} gateway={gateway} />);
-    fireEvent.click(screen.getByRole("button", { name: "恢复原提交" }));
-    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls[1]?.[1]).toEqual(original);
+    fireEvent.click(screen.getByRole("button", { name: "刷新原任务" }));
+    await waitFor(() => expect(get).toHaveBeenCalledWith(plan.id,original!.requestId));
+    expect(submit).toHaveBeenCalledTimes(1);
     await screen.findByRole("button", { name: "ZIP 下载当前选图（1 张）" });
     expect(
       window.sessionStorage.getItem(`zimage-commerce-submit:${plan.id}`),
     ).toBeNull();
   });
 
-  it("replays a rejected queue request with the same ID, but creates a new ID for edited content", async () => {
+  it("T15 clears an explicit quota refusal, then uses fresh request IDs for new confirmations", async () => {
     const gateway = createTestGateway();
     const plan = await createPlan(gateway, 1);
     const full = new WorkspaceError({
       code: "QUOTA_EXCEEDED",
+      apiCode:"quota_exceeded",
       message: "整组未入队：额度不足，请减少图片数量。",
       retryable: false,
     });
@@ -395,9 +399,10 @@ describe("commerce UI", () => {
     render(<Card initial={plan} gateway={gateway} />);
     fireEvent.click(screen.getByRole("button", { name: "确认生成 1 张" }));
     await screen.findByText(full.message);
-    fireEvent.click(screen.getByRole("button", { name: "恢复原提交" }));
+    expect(screen.queryByRole("button",{name:"刷新原任务"})).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "确认生成 1 张" }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
-    expect(submit.mock.calls[1]?.[1].requestId).toBe(
+    expect(submit.mock.calls[1]?.[1].requestId).not.toBe(
       submit.mock.calls[0]?.[1].requestId,
     );
     await waitFor(() =>
@@ -783,7 +788,7 @@ describe("commerce UI", () => {
     });
   });
 
-  it("review: definitive conflict during recovery unlocks editing and persists rejection while preserving the replay identity", async () => {
+  it("T02 a concurrent revision without a matching run leaves the original receipt unresolved", async () => {
     const gateway = createTestGateway();
     const task = await createPlan(gateway, 1);
     const submit = vi.spyOn(gateway.commerce, "submit").mockRejectedValueOnce(
@@ -805,30 +810,17 @@ describe("commerce UI", () => {
         brief: { ...task.brief, facts: "另一标签页确认的事实" },
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "恢复原提交" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "修改第 1 张" })).toBeEnabled(),
-    );
-    expect(submit.mock.calls[1]?.[1]).toEqual(submit.mock.calls[0]?.[1]);
-    expect(
-      JSON.parse(sessionStorage.getItem(`zimage-commerce-submit:${task.id}`)!),
-    ).toMatchObject({
-      rejected: true,
-      requestId: submit.mock.calls[0]?.[1].requestId,
-    });
+    const get=vi.spyOn(gateway.commerce,'get');
+    const requestId=submit.mock.calls[0]?.[1].requestId;
+    fireEvent.click(screen.getByRole("button", { name: "刷新原任务" }));
+    await waitFor(()=>expect(get).toHaveBeenCalledWith(task.id,requestId));
+    await waitFor(()=>expect(screen.getByRole("button",{name:"刷新原任务"})).toBeEnabled());
+    expect(screen.getByRole("button", { name: "修改第 1 张" })).toBeDisabled();
+    const receipt=JSON.parse(sessionStorage.getItem(`zimage-commerce-submit:${task.id}`)!);
+    expect(receipt.requestId).toBe(requestId);
+    expect(receipt.rejected).not.toBe(true);
     expect((await gateway.commerce.get(task.id)).runs).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "修改第 1 张" }));
-    fireEvent.change(screen.getByLabelText("第 1 张文案"), {
-      target: { value: "修订后的文案" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "保存修改方案" }));
-    await screen.findByText(/修改方案已保存/);
-    fireEvent.click(screen.getByRole("button", { name: "确认生成 1 张" }));
-    await waitFor(() => expect(submit).toHaveBeenCalledTimes(3));
-    expect(submit.mock.calls[2]?.[1].revision).toBe(3);
-    expect(submit.mock.calls[2]?.[1].requestId).not.toBe(
-      submit.mock.calls[0]?.[1].requestId,
-    );
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 
   it("review: saved-task draft survives switching sessions and edits image requirements without losing manual text", async () => {

@@ -21,7 +21,7 @@ describe('cached account display identity', () => {
     expect(screen.queryByText(`邮箱：${oldAccount.email}`)).toBeNull();
     expect(screen.queryByText('private credit account')).toBeNull();
     expect(screen.queryByRole('button', { name: '保存资料' })).toBeNull();
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/home'));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/login?returnTo=%2Faccount'));
   });
   it('refreshes mismatched cached account props without clearing the new valid identity', async () => {
     const view = render(<AccountPanel account={oldAccount} />);

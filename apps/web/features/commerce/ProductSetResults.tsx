@@ -1,26 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, CircleHelp, Download, Ellipsis, FileArchive, History, ImageOff, Images, LoaderCircle, Maximize2, Pencil, RefreshCw, SlidersHorizontal, Timer } from 'lucide-react';
-import { COMMERCE_SCENES, PRODUCT_SET_SHOTS, type CommerceGateway, type CommerceScene, type CommerceTask, type UploadReference } from '@zimage/domain';
+import { PRODUCT_SET_SHOTS, type CommerceGateway, type CommerceTask, type UploadReference } from '@zimage/domain';
 import { ContentDialog } from '@/features/controls/NativeControls';
 import { ImageGallery } from '@/features/controls/PreviewImage';
 import { SetImage } from './SetImage';
 import { CommercePictureDialog } from './CommercePictureDialog';
 import { ReferenceThumbnail } from './ReferenceThumbnail';
-import { claimDelivery, deliveryFor, listingProgress } from './product-set-delivery';
+import { deliveryFor, listingProgress } from './product-set-delivery';
 import { downloadCommerceFile } from './commerce-ui';
 import styles from './product-set.module.css';
 
-export default function ProductSetResults({ owner, task, gateway, onPlan, onManage, refresh, references, onContinueProduct, onReuse }: {
+export default function ProductSetResults({ owner, task, gateway, onPlan, onManage, refresh, references,  onReuse }: {
   owner: string; task: CommerceTask; gateway: CommerceGateway; onPlan: () => void; onManage: () => void;
   refresh: () => Promise<void>; references: UploadReference[];
-  onContinueProduct?: (scene: CommerceScene) => void;
   onReuse?: (file: File) => void;
 }) {
   const [format, setFormat] = useState(() => deliveryFor(owner, task)?.format ?? 'jpg');
-  const [reusePreviews] = useState(() => deliveryFor(owner, task)?.automatic === true);
   const [preview, setPreview] = useState<string>();
   // The tiles own their temporary URLs. Share them with the viewer only
   // while mounted, without signing or downloading each image again.
@@ -36,7 +34,6 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
   const lock = useRef(false);
   const { rows, available, pending, review, finished, label } = listingProgress(task);
   const first = task.slots[0]!;
-  const auto = deliveryFor(owner, task)?.automatic;
   const total = task.slots.length;
   const busy = status === 'single' || status === 'zip';
   const download = useCallback(async (ids: string[], mode: 'zip' | 'single', type: 'jpg' | 'png') => {
@@ -53,22 +50,11 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
     } finally { lock.current = false; }
   }, [gateway, task]);
 
-  useEffect(() => {
-    if (!finished || busy) return;
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
-      const intent = claimDelivery(owner, task);
-      if (intent) void download(task.slots.map(slot => slot.id), 'zip', intent.format);
-    });
-    return () => { cancelled = true; };
-  }, [owner, task, finished, busy, download]);
-
   const headline = finished ? '套图已完成' : pending ? '正在生成套图' : review ? '生成结果待核对' : label;
   const message = status === 'zip' ? '正在打包 ZIP…'
     : status === 'downloaded' ? '已发起 ZIP 下载，请在浏览器下载列表中查看。'
     : problem || (review ? '部分结果仍在核对中，请勿重复生成。'
-    : pending ? (auto ? `${total} 张全部生成后将自动下载 ZIP，请保持此页打开。` : '完成后可整套下载，已完成的图片可单独下载。')
+    : pending ? '完成后可整套下载，已完成的图片可单独下载。'
     : finished ? '整套已就绪，点击任意图片可放大查看。' : '可下载已完成的图片，或进入任务管理查看原因。');
   const original = <button type="button" className={styles.link} onClick={() => setDialog('reference')}>
     <Maximize2 size={16} />查看原图
@@ -96,7 +82,6 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
         <figure key={slot.id} className={styles.resultCard}>
           <div className={styles.resultMedia}>
             {image ? <SetImage onPreview={() => setPreview(image.generationId)} key={image.generationId} gateway={gateway} generationId={image.generationId}
-              delivery={reusePreviews ? { taskId: task.id, revision: task.revision, slotId: slot.id } : undefined}
               src={image.url} onSource={rememberSource} alt={`${task.brief.name} · ${slot.role}`} /> :
               <div className={styles.placeholder}>
                 {checking ? <Timer size={24} /> : !latest?.expired && (latest?.status === 'processing' || latest?.status === 'pending')
@@ -135,7 +120,7 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
       {available.length > 0 && <div className={styles.commands}>
         <button type="button" className={styles.link} onClick={() => setDialog('help')}><CircleHelp size={16} />下载帮助</button>
         <label className={styles.selectWrap}>{format.toUpperCase()}<ChevronDown size={15} />
-          <select disabled={busy || (pending && auto)} aria-label="下载图片格式" value={format} onChange={event => {
+          <select disabled={busy} aria-label="下载图片格式" value={format} onChange={event => {
             setFormat(event.target.value === 'png' ? 'png' : 'jpg'); setStatus('idle'); setProblem('');
           }}><option value="jpg">JPG</option><option value="png">PNG</option></select></label>
         <button type="button" className={styles.primary} disabled={busy} onClick={() => void download(available, 'zip', format)}>
@@ -145,13 +130,6 @@ export default function ProductSetResults({ owner, task, gateway, onPlan, onMana
     </div>
     <ContentDialog open={dialog === 'actions'} title="套图操作" width={420} onClose={closeDialog} footer={null}>
       <div className={`${styles.set} ${styles.resultActions}`}>
-        {!busy && !pending && onContinueProduct && <fieldset>
-          <legend>用原图继续</legend>
-          {COMMERCE_SCENES.filter(scene => scene.id !== 'apparel-catalog').map(scene =>
-            <button key={scene.id} type="button" onClick={() => { closeDialog(); onContinueProduct(scene.id); }}>
-              {scene.name}
-            </button>)}
-        </fieldset>}
         {(pending || review) && <>{original}<button disabled={refreshing} type="button" className={styles.link} onClick={() => {
           setRefreshing(true); void refresh().catch(() => undefined).finally(() => setRefreshing(false));
         }}><RefreshCw size={15} />刷新进度</button></>}
