@@ -2,6 +2,12 @@
 
 使用 [credits-admin.mjs](../apps/web/scripts/credits-admin.mjs) 前确认目标项目和本次操作权限。预览也会访问数据库，输出可能包含用户资料和余额。只在授权环境运行，输入文件放在仓库外，不上传原始回执、密钥或确认值。
 
+## 图片生成待核对
+
+按原任务的 `requestId`、`runId` 和槽位查 `generationId`，再查该图的 `provider_request_id`、工作检查点、成品对象、用量凭证及积分流水。队列读取次数包含续租期间的查看，不能据此推算供应商调用次数。没有回执不能认定供应商拒绝了请求。
+
+启用追踪后，生成服务在请求前记录 `image_dispatch_intent`，将 `generationId` 作为 [OpenAI 客户端请求编号](https://developers.openai.com/api/reference/overview/)（`X-Client-Request-Id`），并在读取图片前记录 `image_response_headers`。可在授权的 [Supabase 函数日志](https://supabase.com/docs/guides/observability/logs) 中按原时间段和单张编号精确过滤。前者只说明准备发出请求，后者只说明收到响应头。两者均不能单独证明生成成功或拒绝，也不能据此扣款、退款或重新生成。旧版本的调用没有这些标记。
+
 ## 先预览，核对后再执行
 
 从 `apps/web` 运行。进程已有的同名环境变量优先于 `--env` 文件。将 `OPERATION_FILE` 指向仓库外的 JSON 文件。每笔操作使用新的 UUID 作为 `requestId`，填写 `action`、`actor`、`reason` 和对应操作字段。文件中不放 `apply` 或 `confirm`。各操作的输入示例见[离线用例](../apps/web/scripts/credits-admin.test.mjs)。

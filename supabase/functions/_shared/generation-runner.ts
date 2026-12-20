@@ -140,6 +140,9 @@ function isRejectionCode(value: unknown): value is RejectionCode {
 }
 
 function base64ToBytes(value: string) {
+  // Decode directly into bytes where possible, avoiding a second full image
+  // string in memory while two claims share a worker.
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(value);
   const binary = atob(value);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -253,7 +256,23 @@ async function callProvider(claim: ClaimedGeneration, references: ProviderRefere
       targetHeight: claim.params.targetHeight,
       resolution: claim.params.resolution,
     };
-    return await generateOpenAiImage(input, configuration.apiKey, fetch,
+    // The server-issued generation UUID is known even if the body never arrives.
+    // Log headers before streaming, without the prompt, user, token or response.
+    const tracedFetch: typeof fetch = async (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-client-request-id', claim.generationId);
+      // Correlate the invocation even if the worker exits before receiving any
+      // headers. This marks intent only. It does not prove provider acceptance.
+      console.log(JSON.stringify({ action: 'image_dispatch_intent', generationId: claim.generationId }));
+      const response = await fetch(url, { ...init, headers });
+      const requestId = response.headers.get('x-request-id');
+      console.log(JSON.stringify({
+        action: 'image_response_headers', generationId: claim.generationId, status: response.status,
+        providerRequestId: requestId && /^req_[a-z0-9_-]{1,128}$/i.test(requestId) ? requestId : undefined,
+      }));
+      return response;
+    };
+    return await generateOpenAiImage(input, configuration.apiKey, tracedFetch,
       signal ? AbortSignal.any([signal, controller.signal]) : controller.signal);
   } finally {
     clearTimeout(timeout);
@@ -341,12 +360,6 @@ export async function processClaim(
     if (stopped) throw new LeaseLost('generation_lease_lost');
     if (!data.accepted) throw new LeaseLost('generation_lease_lost');
   };
-  const timer = setInterval(() => {
-    if (renewal || stopped) return;
-    renewal = step('renew').catch(() => {
-      stopped = true; controller.abort();
-    }).finally(() => { renewal = undefined; });
-  }, 25_000);
   // Bounds downloads, provider work and uploads together, including hung SDK calls.
   const deadline = setTimeout(() => { stopped = true; controller.abort(); }, EXECUTION_MS);
   const bounded = async <T>(operation: () => Promise<T>): Promise<T> => {
@@ -374,8 +387,22 @@ export async function processClaim(
       }
     }
   };
+  // Only replay fenced SQL writes. The provider call and the transition to
+  // submitted are single-shot. An explicit fence rejection stops immediately.
+  const timer = setInterval(() => {
+    if (renewal || stopped) return;
+    renewal = retry(() => step('renew')).catch(() => {
+      stopped = true; controller.abort();
+    }).finally(() => { renewal = undefined; });
+  }, 25_000);
+  const reconcile = async (code: string) => {
+    await retry(() => step('unknown', {
+      code: 'provider_reconciliation_required', messageId: claim.messageId, outcome: 'unknown',
+    }));
+    return { action: 'reconcile', code };
+  };
   try {
-    await bounded(() => step('renew'));
+    await retry(() => step('renew'));
     if (claim.action === 'recover_rejection') {
       if (!isRejectionCode(claim.rejectionCode)) throw new Error('invalid_rejection_checkpoint');
       await retry(() => step('fail', { code: claim.rejectionCode, messageId: claim.messageId, outcome: 'rejected' }));
@@ -421,17 +448,13 @@ export async function processClaim(
           await retry(() => step('fail', { code: error.code, messageId: claim.messageId, outcome: 'rejected' }));
           return { action: 'failed', code: error.code };
         }
-        await bounded(() => step('unknown', {
-          code: 'provider_reconciliation_required', messageId: claim.messageId,
-          outcome: 'unknown',
-        }));
-        return { action: 'reconcile', code: 'provider_reconciliation_required' };
+        return await reconcile('provider_reconciliation_required');
       }
       if (timings) timings.providerMs = Math.round(performance.now() - providerStart);
-      decoded = base64ToBytes(result.bytesBase64);
+      try { decoded = base64ToBytes(result.bytesBase64); }
+      catch { return await reconcile('provider_image_encoding_invalid'); }
       if (decoded.length === 0 || decoded.length > 30 * 1024 * 1024) {
-        await bounded(() => step('unknown', { messageId: claim.messageId }));
-        return { action: 'reconcile', code: 'provider_image_size_invalid' };
+        return await reconcile('provider_image_size_invalid');
       }
       const extension = result.mimeType === 'image/jpeg' ? 'jpg' : result.mimeType.split('/')[1];
       checkpoint = { ...result, storagePath: `${claim.userId}/${claim.sessionId}/${claim.generationId}/${claim.claimToken}.${extension}` };
