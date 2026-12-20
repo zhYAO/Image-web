@@ -138,7 +138,7 @@ export function CloneEditor({ form, change, uploads }: EditorFields) {
           {styles.map(({ key, id, name, error }, index) => {
             const edited = id && Object.hasOwn(clone.overrides, id);
             return (
-              <div key={key} className={s.shot}>
+              <div key={key} className={s.shot} data-edited={!!edited}>
                 {id && !error ? (
                   <Reference gateway={uploads.gateway} id={id} name={name} />
                 ) : (
@@ -150,16 +150,19 @@ export function CloneEditor({ form, change, uploads }: EditorFields) {
                       {numberOf(index)}　{name}
                     </strong>
                     {id && !error && (
-                      <button
-                        type="button"
-                        className={s.link}
-                        onClick={() => override(id, edited ? undefined : clone.common)}
-                      >
-                        {edited ? '恢复统一要求' : '单独修改'}
-                      </button>
+                      <div className={s.override}>
+                        <small>{edited ? '已单独修改' : '沿用统一要求'}</small>
+                        <button
+                          type="button"
+                          className={s.link}
+                          onClick={() => override(id, edited ? undefined : clone.common)}
+                        >
+                          {edited ? '恢复统一要求' : '单独修改'}
+                        </button>
+                      </div>
                     )}
                   </div>
-                  {id && edited ? (
+                  {id && edited && (
                     <textarea
                       aria-label={'第' + (index + 1) + '张单独要求'}
                       rows={2}
@@ -167,8 +170,6 @@ export function CloneEditor({ form, change, uploads }: EditorFields) {
                       value={clone.overrides[id]}
                       onChange={(e) => override(id, e.target.value)}
                     />
-                  ) : (
-                    <small>沿用统一要求</small>
                   )}
                 </div>
               </div>

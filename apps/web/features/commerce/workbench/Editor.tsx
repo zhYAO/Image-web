@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { Coins, Download, Sparkles } from 'lucide-react';
+import { CircleAlert, Coins, Download, Sparkles } from 'lucide-react';
 import {
   WorkspaceError,
   formatCredits,
@@ -328,6 +328,7 @@ export function Editor({
       : form.tool === 'detail' && form.detail.advanced
         ? count / 2 + ' 个模块 × 桌面与移动两版 · ' + count + ' 张'
         : count + ' 张';
+  const emptyPlan = !count && !free && !packages && !creation;
   const button =
     busy ||
     (creation
@@ -338,113 +339,160 @@ export function Editor({
           ? !order?.planning
             ? '生成整套策划'
             : '确认整套出图'
-          : '确认生成 ' + count + (form.tool === 'apparel-catalog' ? ' 张 AI 图' : ' 张'));
-  const footer = (
-    <>
-      <div className={s.total}>
-        {free ? (
-          <strong>免费 · 0 积分</strong>
-        ) : packages ? (
-          <strong>
-            {activeBudget
-              ? '整套最高冻结 ' + formatCredits(activeBudget.totalMinor) + ' 积分'
-              : '请先查看整套报价'}
-          </strong>
-        ) : (
-          <>
-            <Coins size={20} />
-            <strong aria-live="polite">
-              {total ? '预计 ' + total + ' 积分' : count ? '正在获取报价…' : '待选择图片'}
-            </strong>
-            {count > 0 && (
-              <small>
-                {summary}
-                {unit && !withSize && form.tool !== 'detail' && ' × ' + unit + ' 积分/张'}
-              </small>
-            )}
-          </>
-        )}
-      </div>
-      <div className={s.inline}>
-        {form.tool === 'product-set' && !form.description.trim() && !creation && !saved && (
-          <button
-            className={s.link}
-            type="button"
-            onClick={() => document.getElementById('product-description')?.focus()}
-          >
-            补充描述
-          </button>
-        )}
-        {order?.taskId ? (
-          <Link className={s.primary} href={sessionHref(order.sessionId, order.taskId, 'results')}>
-            查看整套图片
+          : emptyPlan
+            ? '确认生成'
+            : '确认生成 ' + count + (form.tool === 'apparel-catalog' ? ' 张 AI 图' : ' 张'));
+  const packageOption = canSwitch && (
+    <label className={s.inline}>
+      <input
+        type="checkbox"
+        checked={packages}
+        disabled={!!busy || !!storageError}
+        onChange={() => {
+          record({ packageRecovery: undefined, packagePending: undefined });
+          setOffer(undefined);
+          receive(undefined);
+          change((d) => ({ ...d, detail: { ...d.detail, package: !packages } }));
+        }}
+      />
+      使用整套报价（含分析和策划）
+    </label>
+  );
+  const needsDescription =
+    form.tool === 'detail' &&
+    !packages &&
+    !creation &&
+    !busy &&
+    !saved &&
+    !pending &&
+    !storageError &&
+    !conflict &&
+    !form.description.trim() &&
+    idsFor(form, 'product').length > 0;
+  const showShortage =
+    insufficient && !problem && !pending && !creation && !saved && !storageError && !conflict && !busy;
+  const footer =
+    showShortage && currentQuote && credits.wallet ? (
+      <>
+        <div className={s.shortage} role="alert">
+          <Coins size={20} />
+          <strong>积分不足</strong>
+          <span>{shortage(currentQuote.totalMinor, credits.wallet.availableMinor)}</span>
+          <small>{summary} · 已保留填写内容，调整方案后可重新确认。</small>
+        </div>
+        <div className={s.inline}>
+          <Link className={s.secondary} href="/account">
+            积分明细
           </Link>
-        ) : packages &&
-          !creation &&
-          (!order?.review || waiting || packageNeedsReview(order) || order.settled) ? (
-          <button
-            type="button"
-            className={s.secondary}
-            onClick={() => document.getElementById('package-panel')?.scrollIntoView({ block: 'start' })}
-          >
-            {orderLocked ? '查看原订单' : '前往整套报价'}
-          </button>
-        ) : pending && form.sessionId ? (
-          <Link className={s.primary} href={sessionHref(form.sessionId, taskId, 'results')}>
-            核对原请求
-          </Link>
-        ) : (
           <button
             type="button"
             className={s.primary}
-            aria-busy={!!busy}
-            disabled={actionBlocked}
-            onClick={() => void submit()}
-            title={problem}
-          >
-            {free ? <Download size={17} /> : <Sparkles size={17} />}
-            {button}
-          </button>
-        )}
-      </div>
-      {problem && !creation && (
-        <small className={s.reason} role="status">
-          {problem}
-        </small>
-      )}
-      {insufficient && currentQuote && credits.wallet && (
-        <div className={s.reason} role="alert">
-          {shortage(currentQuote.totalMinor, credits.wallet.availableMinor)}　
-          <button
-            type="button"
-            className={s.link}
-            onClick={() => document.getElementById('editor-top')?.scrollIntoView()}
+            onClick={() => {
+              const option = document.querySelector<HTMLElement>(
+                '#editor-top [data-adjust-price="true"]:enabled',
+              );
+              option?.focus({ preventScroll: true });
+              option?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+            }}
           >
             调整方案
           </button>
-          　
-          <Link className={s.link} href="/account">
-            积分明细
-          </Link>
         </div>
-      )}
-      {error && (
-        <div className={s.reason} role="alert">
-          {error} {oldPrice !== undefined && total && '最新报价 ' + total + ' 积分。'}
-          {conflict && taskId && form.sessionId && (
-            <Link className={s.link} href={sessionHref(form.sessionId, taskId, 'results')}>
-              重新读取任务
-            </Link>
+      </>
+    ) : (
+      <>
+        <div className={s.total}>
+          {emptyPlan && problem ? (
+            <strong className={s.planWarning} role="status">
+              <CircleAlert size={18} />
+              {problem}
+            </strong>
+          ) : free ? (
+            <strong className={s.free}>免费 · 0 积分</strong>
+          ) : packages ? (
+            <strong>
+              {activeBudget
+                ? '整套最高冻结 ' + formatCredits(activeBudget.totalMinor) + ' 积分'
+                : '请先查看整套报价'}
+            </strong>
+          ) : (
+            <>
+              <Coins size={20} />
+              <strong aria-live="polite">
+                {total ? '预计 ' + total + ' 积分' : count ? '正在获取报价…' : '待选择图片'}
+              </strong>
+              {count > 0 && (
+                <small>
+                  {summary}
+                  {unit && !withSize && form.tool !== 'detail' && ' × ' + unit + ' 积分/张'}
+                </small>
+              )}
+            </>
+          )}
+          {problem && !creation && !emptyPlan && (
+            <small className={s.reason} role="status">
+              {problem}
+            </small>
           )}
         </div>
-      )}
-    </>
-  );
+        <div className={s.inline}>
+          {order?.taskId ? (
+            <Link className={s.primary} href={sessionHref(order.sessionId, order.taskId, 'results')}>
+              查看整套图片
+            </Link>
+          ) : packages &&
+            !creation &&
+            (!order?.review || waiting || packageNeedsReview(order) || order.settled) ? (
+            <button
+              type="button"
+              className={s.secondary}
+              onClick={() => document.getElementById('package-panel')?.scrollIntoView({ block: 'start' })}
+            >
+              {orderLocked ? '查看原订单' : '前往整套报价'}
+            </button>
+          ) : pending && form.sessionId ? (
+            <Link className={s.primary} href={sessionHref(form.sessionId, taskId, 'results')}>
+              核对原请求
+            </Link>
+          ) : needsDescription ? (
+            <button
+              type="button"
+              className={s.primary}
+              onClick={() => document.getElementById('product-description')?.focus()}
+            >
+              补充商品描述
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={s.primary}
+              aria-busy={!!busy}
+              disabled={actionBlocked}
+              onClick={() => void submit()}
+              title={problem}
+            >
+              {free ? <Download size={17} /> : <Sparkles size={17} />}
+              {button}
+            </button>
+          )}
+        </div>
+        {error && (
+          <div className={s.reason} role="alert">
+            {error} {oldPrice !== undefined && total && '最新报价 ' + total + ' 积分。'}
+            {conflict && taskId && form.sessionId && (
+              <Link className={s.link} href={sessionHref(form.sessionId, taskId, 'results')}>
+                重新读取任务
+              </Link>
+            )}
+          </div>
+        )}
+      </>
+    );
   return (
     <Shell title={toolFor(form.tool)!.title} area={form.tool} onNew={onNew} editor footer={footer}>
       <div className={s.editorPage} id="editor-top">
         <small className={s.mobileNote}>{draftNotice}</small>
-        {form.notice && <Notice level="success" text={form.notice} />}
+        {form.notice && <Notice level={form.noticeLevel ?? 'success'} text={form.notice} />}
         {storageError && <Notice text={storageError} retry={check} level="danger" />}
         {!packages && !free && credits.error && (
           <Notice text={credits.error} retry={credits.refresh} level="danger" />
@@ -477,27 +525,11 @@ export function Editor({
             </button>
           </div>
         )}
-        {canSwitch && (
-          <div className={s.row}>
-            <label className={s.inline}>
-              <input
-                type="checkbox"
-                checked={packages}
-                disabled={!!busy || !!storageError}
-                onChange={() => {
-                  record({ packageRecovery: undefined, packagePending: undefined });
-                  setOffer(undefined);
-                  receive(undefined);
-                  change((d) => ({ ...d, detail: { ...d.detail, package: !packages } }));
-                }}
-              />
-              使用整套报价（含分析和策划）
-            </label>
-          </div>
-        )}
         <fieldset
           disabled={!!busy || !!saved || !!creation || !!pending || orderLocked || conflict}
           className={s.editorGrid}
+          data-tool={form.tool}
+          data-mode={form.tool === 'product-set' ? form.set.mode : undefined}
         >
           <FormFields
             form={form}
@@ -506,6 +538,7 @@ export function Editor({
             total={packages ? undefined : total}
             unit={unit}
             onMode={changeMode}
+            packageOption={packageOption}
           />
         </fieldset>
         {packages && (

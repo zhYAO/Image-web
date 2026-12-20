@@ -194,6 +194,27 @@ describe('V2.1 manual delivery', () => {
     expect(promote).not.toHaveBeenCalled();
     expect(props.onReference.mock.calls[0]![0]).toBeInstanceOf(File);
   });
+  it('T11 opens the first comparable clone and keeps the source tied to its own image', async () => {
+    const task = completed(draft('clone', 2));
+    const [first, second] = task.brief.styleReferenceIds;
+    task.referenceExpiresAt = { [first!]: '2020-01-01T00:00:00Z' };
+    const { props, gateway, submit } = setup(task);
+    render(<TaskPage {...props} />);
+    await screen.findByText('全部完成');
+    click('原图对比');
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button', { name: '复刻参考图对比', pressed: true })).toBeVisible();
+    await waitFor(() => expect(gateway.referenceUrl).toHaveBeenCalledWith(second, false));
+    click('单张预览');
+    expect(dialog.getByRole('button', { name: '单张预览', pressed: true })).toBeVisible();
+    click('复刻参考图对比');
+    click('上一张图片');
+    expect(dialog.queryByRole('button', { name: '复刻参考图对比' })).toBeNull();
+    click('下一张图片');
+    expect(dialog.getByText('复刻参考图')).toBeVisible();
+    expect(gateway.referenceUrl).not.toHaveBeenCalledWith(first, false);
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T03 T17 allows three selected images during review but only the confirmed failed slot is eligible for a new request', async () => {
     const { props, task, submit, get } = setup();
     task.selections = task.selections.slice(0, 3);
@@ -211,13 +232,21 @@ describe('V2.1 manual delivery', () => {
       runs: [...task.runs, { id: id(), revision: 1, createdAt: '', requestId: input.requestId, items: [] }],
     }));
     render(<TaskPage {...props} adjust />);
-    fireEvent.click(await screen.findByRole('button', { name: '打包已完成 3 张' }));
+    const partial = await screen.findByRole('button', { name: '打包已完成 3 张' });
+    click('可导出 01、02、03');
+    const itemsDialog = screen.getByRole('dialog', { name: '可导出项' });
+    expect(within(itemsDialog).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(itemsDialog).queryByText(/04|05/)).toBeNull();
+    click('关闭');
+    expect(download).not.toHaveBeenCalled();
+    fireEvent.click(partial);
     await waitFor(() => expect(download).toHaveBeenCalledOnce());
     expect(download.mock.calls[0]![2].map((item) => item.id)).toEqual(
       task.slots.slice(0, 3).map((s) => s.id),
     );
     expect(screen.queryByRole('link', { name: '调整方案' })).toBeNull();
     expect(screen.queryByRole('button', { name: '更多操作' })).toBeNull();
+    expect(screen.getByText('相关积分暂时保留，请勿重复生成。')).toBeVisible();
     click('刷新这张');
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(submit).not.toHaveBeenCalled();

@@ -95,6 +95,7 @@ export function SetEditor({ form, change, uploads, onMode }: EditorFields) {
             <b>生成张数</b>
             <Choices
               name="生成张数"
+              adjustPrice
               value={String(set.count)}
               options={[1, 2, 3, 4].map((n) => [String(n), n + ' 张'])}
               onSelect={(n) => update({ count: Number(n) })}
@@ -107,6 +108,7 @@ export function SetEditor({ form, change, uploads, onMode }: EditorFields) {
         actions={
           <Choices
             name="出图方案"
+            adjustPrice={!custom}
             value={mode}
             options={[
               ['custom', '自定义'],
@@ -123,17 +125,41 @@ export function SetEditor({ form, change, uploads, onMode }: EditorFields) {
         foot={
           <>
             <Images size={15} />
-            构图示意仅作参考，尚未生成，不扣费。
+            {custom
+              ? '确认生成时使用商品原图，示例图片不会作为参考图提交。'
+              : '构图示意仅作参考，尚未生成，不扣费。'}
           </>
         }
       >
         {custom ? (
-          <div className={s.between}>
-            <h3>构图示意</h3>
-            <span className={s.tag}>
-              {set.count} 张 · {form.settings.aspectRatio}
-            </span>
-          </div>
+          <>
+            <div className={s.group}>
+              <div className={s.between}>
+                <h3>构图示意</h3>
+                <span className={s.tag}>
+                  {set.count} 张 · {form.settings.aspectRatio}
+                </span>
+              </div>
+              <small>以下均为构图示例，尚未生成，不扣费。</small>
+              <div className={s.sampleGrid} role="group" aria-label="构图示例" data-count={shots.length}>
+                {shots.map((shot, i) => (
+                  <figure key={i}>
+                    <Image
+                      src={'/commerce/meitu-v1/' + shot.image + '.webp'}
+                      width={420}
+                      height={336}
+                      alt={shot.role + '构图示意'}
+                    />
+                    <figcaption className={s.sampleLabel}>示例</figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
+            <div className={s.between}>
+              <h3>单张画面要求</h3>
+              <small>点击卡片微调</small>
+            </div>
+          </>
         ) : (
           <p className={s.muted}>点击任意一张可微调要求，其他图片保持不变。</p>
         )}
@@ -147,13 +173,14 @@ export function SetEditor({ form, change, uploads, onMode }: EditorFields) {
               aria-label={'编辑第' + (i + 1) + '张 ' + shot.role}
             >
               <span className={s.ordinal}>{numberOf(i)}</span>
-              <Image
-                src={'/commerce/meitu-v1/' + shot.image + '.webp'}
-                width={custom ? 420 : 106}
-                height={custom ? 336 : 106}
-                alt={shot.role + '构图示意'}
-              />
-              {custom && <span className={s.sampleLabel}>示例</span>}
+              {!custom && (
+                <Image
+                  src={'/commerce/meitu-v1/' + shot.image + '.webp'}
+                  width={106}
+                  height={106}
+                  alt={shot.role + '构图示意'}
+                />
+              )}
               <span className={s.grow}>
                 <strong>
                   {shot.role}

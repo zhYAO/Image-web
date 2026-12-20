@@ -249,7 +249,7 @@ export function ApparelEditor({ form, change, uploads, unit }: EditorFields) {
           hint={'必填 · 还可上传 ' + room + ' 张'}
           compact
         />
-        <small>JPG / PNG / WebP · 单张 ≤ 10 MB · 照片与 Logo 合计最多 10 张</small>
+        <small className={s.fileLimit}>JPG / PNG / WebP · 单张 ≤ 10 MB · 照片与 Logo 合计最多 10 张</small>
         <Pictures title="透明 PNG Logo（选填）" role="logo" form={form} uploads={uploads} />
         <div className={s.double}>
           <label className={s.group}>
@@ -339,6 +339,7 @@ export function ApparelEditor({ form, change, uploads, unit }: EditorFields) {
                   <input
                     type="checkbox"
                     aria-label={shot.name}
+                    data-adjust-price={on && !render}
                     checked={on}
                     onChange={() => toggle(id)}
                     disabled={render && !sizing && !on}

@@ -11,6 +11,9 @@ import type {
 
 import {
   ArrowUp,
+  ChevronDown,
+  Images,
+  Square,
   Image as ImageIcon,
   ImagePlus,
   Settings2,
@@ -239,28 +242,36 @@ export function UnifiedComposer({
                 <ImagePlus size={16} />
                 添加参考图
               </button>
-              <select
-                aria-label="画面比例"
-                disabled={disabled}
-                value={aspectRatio}
-                onChange={(e) => onAspectRatioChange(e.target.value as AspectRatio)}
-              >
-                {(selectedModel?.aspectRatios ?? [aspectRatio]).map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-              <select
-                aria-label="生成张数"
-                disabled={disabled}
-                value={count}
-                onChange={(e) => onCountChange?.(Number(e.target.value))}
-              >
-                {Array.from({ length: Math.min(4, selectedModel?.maxImages ?? 1) }, (_, i) => (
-                  <option key={i} value={i + 1}>
-                    {i + 1} 张
-                  </option>
-                ))}
-              </select>
+              <label className={s.selectControl}>
+                <Square size={15} aria-hidden />
+                <select
+                  aria-label="画面比例"
+                  disabled={disabled}
+                  value={aspectRatio}
+                  onChange={(e) => onAspectRatioChange(e.target.value as AspectRatio)}
+                >
+                  {(selectedModel?.aspectRatios ?? [aspectRatio]).map((r) => (
+                    <option key={r}>{r}</option>
+                  ))}
+                </select>
+                <ChevronDown size={15} aria-hidden />
+              </label>
+              <label className={s.selectControl}>
+                <Images size={15} aria-hidden />
+                <select
+                  aria-label="生成张数"
+                  disabled={disabled}
+                  value={count}
+                  onChange={(e) => onCountChange?.(Number(e.target.value))}
+                >
+                  {Array.from({ length: Math.min(4, selectedModel?.maxImages ?? 1) }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1} 张
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={15} aria-hidden />
+              </label>
             </>
           )}
           <div className={s.composeSend}>
@@ -279,7 +290,7 @@ export function UnifiedComposer({
         </div>
         {!image && <small>对话按实际用量结算，未使用的冻结积分将退回。</small>}
         {insufficient && price && credits.wallet && (
-          <div className={s.error} role="alert">
+          <div className={s.notice} role="alert">
             {shortage(price.totalMinor, credits.wallet.availableMinor)}{' '}
             <a className={s.link} href="/account">
               积分明细

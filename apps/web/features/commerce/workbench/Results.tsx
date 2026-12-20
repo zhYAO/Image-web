@@ -36,11 +36,11 @@ import { Transfer, canTransfer } from './Transfer';
 import { Modal, Shell, Notice } from './Shell';
 import { numberOf, toolFor } from './tools';
 import { chargeError, quote, shortage } from './billing';
-import { Originals, PhotoView, Viewer } from './Viewer';
+import { comparisons, Originals, PhotoView, Viewer } from './Viewer';
 import { originalBlob, renderSize } from './sizing';
 import { type Format, type Output, outputsOf, download, usable, resultReference } from './delivery';
 import { messageOf } from './uploads';
-import { taskActions, deadlinePassed, type useTask } from './useTask';
+import { taskActions, type useTask } from './useTask';
 import s from './workbench.module.css';
 
 type Props = ReturnType<typeof useTask> & {
@@ -112,7 +112,7 @@ export function Results({
   const { pending, receipt, review, cancelling, canAdjust, canArchive, available, rows } = actions;
   const [format, choose] = useState<Format>('jpg');
   const [view, show] = useState<{ id: string; compare?: boolean }>();
-  const [dialog, open] = useState<'sources' | 'long' | 'more' | 'detail' | 'reuse'>();
+  const [dialog, open] = useState<'sources' | 'long' | 'more' | 'detail' | 'reuse' | 'deliverables'>();
   const [busy, mark] = useState('');
   const [notice, report] = useState('');
   const [problem, fail] = useState('');
@@ -130,10 +130,7 @@ export function Results({
   const items = outputsOf(task, size.file);
   const ready = items.filter(usable);
   const hasSources = !!(task.brief.productReferenceIds.length + task.brief.styleReferenceIds.length);
-  const canCompare =
-    task.brief.productReferenceIds.some((id) => !deadlinePassed(task.referenceExpiresAt?.[id])) ||
-    (task.scene === 'clone' &&
-      task.brief.styleReferenceIds.some((id) => !deadlinePassed(task.referenceExpiresAt?.[id])));
+  const comparable = ready.find((item) => comparisons(task, item).length > 0);
   const detail = task.scene === 'detail';
   const advanced = detail && task.slots.some((s) => s.outputSpec === 'desktop');
   const long = detail || !!task.apparel;
@@ -273,18 +270,26 @@ export function Results({
     </>
   );
   const readyText = `${ready.length} ${task.apparel ? '个模块' : '张图片'}可下载`;
+  const partial = ready.length > 0 && ready.length < items.length;
   const footer = (
     <>
-      <div className={s.row}>
+      <div className={s.deliverySummary}>
         {complete ? (
           <CircleCheck color="var(--green)" size={19} />
         ) : (
           <CircleAlert color="var(--warn)" size={18} />
         )}
         <span>
-          {readyText}
-          {size.file ? '，含 1 张免费尺码图' : ''}
+          {pending ? '离开后任务会继续，可从任务记录返回。' : readyText}
+          {!pending && size.file ? '，含 1 张免费尺码图' : ''}
         </span>
+        {partial && (
+          <button type="button" className={s.link} onClick={() => open('deliverables')}>
+            {ready.length <= 5
+              ? '可导出 ' + ready.map((item) => numberOf(item.index)).join('、')
+              : '查看可导出项'}
+          </button>
+        )}
       </div>
       <div className={s.inline}>
         {!!ready.length && (
@@ -368,7 +373,7 @@ export function Results({
       footer={footer}
     >
       <div className={s.page}>
-        <div className={s.row}>
+        <div className={s.resultHeading}>
           <div className={s.grow}>
             <div className={s.row}>
               <h2>{task.brief.name}</h2>
@@ -376,8 +381,13 @@ export function Results({
                 className={s.tag}
                 data-level={complete ? 'success' : review || receipt || failed ? 'warning' : undefined}
               >
-                {receipt ? '待核对' : complete ? '全部完成' : actions.label}
+                {receipt ? '待核对' : complete ? '全部完成' : review ? '结果仍在核对' : actions.label}
               </span>
+              {review && !receipt && (
+                <Link href="/account" className={s.link}>
+                  积分明细
+                </Link>
+              )}
             </div>
             <p className={s.muted} aria-live="polite">
               {task.scene === 'product-main' && '自定义 · '}
@@ -395,11 +405,11 @@ export function Results({
               {' · 版本 ' + task.revision}
             </p>
           </div>
-          {canCompare && available.length > 0 && (
+          {comparable && (
             <button
               type="button"
               className={s.link}
-              onClick={() => show({ id: available[0]!, compare: true })}
+              onClick={() => show({ id: comparable.id, compare: true })}
             >
               <SplitSquareHorizontal size={16} />
               原图对比
@@ -413,9 +423,9 @@ export function Results({
           )}
         </div>
         {error && <Notice level="danger" text={error} retry={() => void refresh()} />}
-        {(receipt || review) && (
+        {receipt && (
           <div className={s.notice} role="status">
-            结果仍在核对，请勿重复生成。{receipt && '请求编号 ' + receipt.requestId}
+            结果仍在核对，请勿重复生成。请求编号 {receipt.requestId}
             <Link href="/account" className={s.link}>
               积分明细
             </Link>
@@ -450,7 +460,7 @@ export function Results({
             </label>
           </div>
         )}
-        <div className={s.results}>
+        <div className={s.results} data-count={items.length}>
           {items.map((item) => {
             const valid = usable(item);
             const failed = item.latest?.status === 'failed' && !item.review;
@@ -502,14 +512,26 @@ export function Results({
                     )}
                     <strong>{label}</strong>
                     {item.review && (
-                      <button
-                        className={s.link}
-                        type="button"
-                        disabled={refreshing}
-                        onClick={() => void refresh()}
-                      >
-                        刷新这张
-                      </button>
+                      <>
+                        <small>相关积分暂时保留，请勿重复生成。</small>
+                        <button
+                          className={s.secondary}
+                          type="button"
+                          disabled={refreshing}
+                          onClick={() => void refresh()}
+                        >
+                          <RefreshCw size={15} />
+                          刷新这张
+                        </button>
+                      </>
+                    )}
+                    {failed &&
+                      item.latest?.canRetry &&
+                      !task.packageOrderId &&
+                      !receipt &&
+                      !task.archived && <small>这张图未能生成，可单独补生。</small>}
+                    {!failed && !item.review && !receipt && pending && item.id !== 'size' && (
+                      <small>完成后即可查看和下载</small>
                     )}
                     {retryButton(item)}
                   </div>
@@ -559,6 +581,23 @@ export function Results({
         )}
       </div>
       {dialog === 'sources' && <Originals task={task} gateway={gateway} close={close} />}
+      {dialog === 'deliverables' && (
+        <Modal title="可导出项" onClose={close}>
+          <p>按当前顺序导出，仅包含已完成的内容。</p>
+          <ul className={s.lines}>
+            {ready.map((item) => (
+              <li key={item.id}>
+                {numberOf(item.index)}　{item.label}
+                {item.size && (
+                  <span className={s.tag} data-level="success">
+                    免费
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Modal>
+      )}
       {dialog === 'long' && (
         <Modal title="选择长图规格" onClose={close}>
           {(['desktop', 'mobile'] as const).map((spec) => {

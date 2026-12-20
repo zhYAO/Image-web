@@ -26,6 +26,7 @@ export type EditorFields = {
   unit?: string;
   total?: string;
   onMode?: (mode: Form['set']['mode']) => void;
+  packageOption?: ReactNode;
 };
 
 export function Choices<T extends string>({
@@ -34,17 +35,25 @@ export function Choices<T extends string>({
   options,
   onSelect,
   small = false,
+  adjustPrice = false,
 }: {
   name: string;
   value: T;
   options: readonly (readonly [T, string])[];
   onSelect: (val: T) => void;
   small?: boolean;
+  adjustPrice?: boolean;
 }) {
   return (
     <div role="group" aria-label={name} data-small={small} className={s.choices}>
       {options.map(([id, label]) => (
-        <button type="button" key={id} aria-pressed={value === id} onClick={() => onSelect(id)}>
+        <button
+          type="button"
+          key={id}
+          aria-pressed={value === id}
+          data-adjust-price={(adjustPrice && value === id) || undefined}
+          onClick={() => onSelect(id)}
+        >
           {label}
         </button>
       ))}
@@ -86,8 +95,9 @@ export function Arrows({
   );
 }
 export function Ratios({ form, change }: { form: Form; change: Change }) {
+  const inline = form.tool === 'clone' || (form.tool === 'product-set' && form.set.mode === 'custom');
   return (
-    <div className={s.group}>
+    <div className={inline ? s.inlineChoice : s.group}>
       <div className={s.between}>
         <b>画面比例</b>
         {form.tool === 'apparel-catalog' && <small>所有 AI 模块共用，便于等宽拼接</small>}
@@ -111,29 +121,43 @@ export function Ratios({ form, change }: { form: Form; change: Change }) {
 }
 export function Description({ form, change }: { form: Form; change: Change }) {
   const isSet = form.tool === 'product-set';
+  const full = isSet && form.set.mode !== 'custom';
   const required = form.tool === 'detail';
+  const transferredEmpty = required && !form.description.trim() && form.photos.some((p) => p.sourceScene);
   const title = form.tool === 'apparel-catalog' ? '陈列与拍摄要求' : '商品描述';
   return (
     <div className={s.group}>
       <CreativeTextField
         field="description"
         id="product-description"
-        label={title + (required ? '（必填）' : '（选填）')}
+        label={title + (required ? '（必填）' : '（选填）') + (transferredEmpty ? ' · 请补充描述' : '')}
         aria-label={title}
         multiline
-        rows={isSet ? 4 : 2}
+        rows={full ? 4 : form.tool === 'detail' ? 3 : 2}
         placeholder={required ? '填写商品特点、用途和已确认的卖点。' : '可补充颜色、材质或希望保留的细节。'}
         workbench
         maxLength={1000}
         value={form.description}
         onChange={(description) => change((d) => ({ ...d, description }))}
       />
-      {isSet && (
-        <div className={s.between}>
-          <small>{form.description ? '可补充颜色、材质或希望保留的细节。' : '可直接使用原图生成。'}</small>
-          <small>{form.description.length} / 1000</small>
-        </div>
-      )}
+      {isSet &&
+        (!form.description.trim() ? (
+          <div className={full ? s.emptyDescription : s.between}>
+            <small>未填写商品描述，也可以直接生成。</small>
+            <button
+              type="button"
+              className={s.link}
+              onClick={() => document.getElementById('product-description')?.focus()}
+            >
+              补充描述
+            </button>
+          </div>
+        ) : (
+          <div className={s.between}>
+            <small>可补充颜色、材质或希望保留的细节。</small>
+            {full && <small>{form.description.length} / 1000</small>}
+          </div>
+        ))}
     </div>
   );
 }
@@ -234,10 +258,16 @@ export function Pictures({
   function move(to: number) {
     uploads.move(role, index, to);
     select(to);
+    requestAnimationFrame(() =>
+      selectedButton.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }),
+    );
   }
   const limit = uploadLimit(form, role);
   const main = role === 'product' && form.tool === 'product-set';
   const logo = role === 'logo';
+  const source = form.tool === 'clone' && role === 'style';
+  const strip = multiple && (source || form.tool === 'apparel-catalog' || form.tool === 'detail');
+  const selectedButton = useRef<HTMLButtonElement>(null);
   function open(key?: string) {
     replace.current = key;
     if (!picker.current) return;
@@ -268,6 +298,7 @@ export function Pictures({
     <div
       className={s.group}
       data-upload={role}
+      data-strip={strip || undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -317,7 +348,7 @@ export function Pictures({
         </button>
       )}
       {current && (
-        <div className={s.uploads}>
+        <div className={s.uploads} data-failed={!!current.error}>
           {multiple && (
             <div className={s.thumbnails} role="group" aria-label={title + '顺序'}>
               {list.map((photo, i) => (
@@ -325,7 +356,9 @@ export function Pictures({
                   type="button"
                   key={photo.key}
                   className={s.pickPhoto}
+                  ref={index === i ? selectedButton : undefined}
                   aria-pressed={index === i}
+                  data-adjust-price={(source && index === i) || undefined}
                   title={photo.name}
                   aria-label={'选择第 ' + (i + 1) + ' 张' + title + ' ' + photo.name}
                   onClick={() => select(i)}
@@ -349,10 +382,17 @@ export function Pictures({
           <div className={s.uploadRow}>
             {!multiple && previewOf(current, 0)}
             <div className={s.grow}>
-              <strong aria-live="polite" title={current.name}>
+              <strong aria-live="polite" className={s.filename} title={current.name}>
                 {multiple && '第 ' + (index + 1) + ' 张 · '}
                 {current.name}
               </strong>
+              {!multiple && !current.error && role === 'product' && form.tool !== 'apparel-catalog' && (
+                <small>
+                  {form.tool === 'clone'
+                    ? '用这张商品图替换参考图中的主体'
+                    : 'JPG / PNG / WebP · 每张不超过 10 MB'}
+                </small>
+              )}
               {current.error && (
                 <p className={s.error} role="alert">
                   {current.error}
@@ -373,6 +413,7 @@ export function Pictures({
                   type="button"
                   className={s.link}
                   aria-label={'更换' + current.name}
+                  data-adjust-price={(source && !multiple) || undefined}
                   onClick={() => open(current.key)}
                 >
                   <RefreshCw size={13} />
@@ -439,9 +480,7 @@ export function Pictures({
         </div>
       )}
       {logo && (
-        <small>
-          仅作品牌视觉参考，占 1 个上传名额。{!canAdd && !list.length && '请先移除一张服装照片。'}
-        </small>
+        <small>仅作品牌参考，占 1 个上传名额。{!canAdd && !list.length && '请先移除一张服装照片。'}</small>
       )}
       {preview?.id && (
         <Modal title={preview.name} onClose={() => showPreview(undefined)}>
@@ -491,6 +530,10 @@ export function EditInstruction({
   return (
     <Modal title={title + ' · 本张要求'} onClose={close}>
       {sample}
+      <div className={s.between}>
+        <b>本张画面要求</b>
+        <small>{edit.length} / 2000</small>
+      </div>
       <textarea
         aria-label="本张要求"
         rows={4}
@@ -499,9 +542,14 @@ export function EditInstruction({
         value={edit}
         onChange={(e) => set(e.target.value)}
       />
-      <div className={s.between}>
+      <small>只影响当前这张图，其他要求保持不变。</small>
+      <div className={s.row}>
         <button type="button" className={s.link} onClick={() => set('')}>
           恢复默认
+        </button>
+        <span className={s.grow} />
+        <button type="button" className={s.secondary} onClick={close}>
+          取消
         </button>
         <button
           type="button"

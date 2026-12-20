@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { CommerceGateway, CommerceTask, Session, WorkspaceGateway } from '@zimage/domain';
 import { Shell, Notice } from './Shell';
-import { draftNotice, tools, toolFor } from './tools';
+import { draftNotice, numberOf, tools, toolFor } from './tools';
 import { Transfer } from './Transfer';
 import { Reference } from './Fields';
 import { AssetCard, FreeCard, shortTime, Thumbnail } from './AssetCards';
@@ -156,6 +156,9 @@ function Records({
   const rows = recordRows(owner, tasks);
   const filtered = rows.filter((r) => (!type || type === r.tool) && (!state || state === r.state));
   const issue = filtered.find((r) => r.state === 'review' || r.state === 'failed');
+  const outputs = issue?.task ? outputsOf(issue.task) : [];
+  const affected = outputs.filter((item) => item.review || item.latest?.status === 'failed');
+  const ready = outputs.filter((item) => item.image).length;
   function locate(row: RecordRow) {
     setLimit(Math.max(limit, filtered.indexOf(row) + 1));
     requestAnimationFrame(() => {
@@ -178,10 +181,24 @@ function Records({
                 优先处理
               </span>
             </div>
-            <p>
-              {issue.info}
-              {issue.task && taskActions(issue.task).available.length > 0 ? ' · 已成功的图片可先下载' : ''}
-            </p>
+            <div className={a.issueDetail}>
+              {affected.length ? (
+                affected.slice(0, 4).map((item) => (
+                  <span
+                    key={item.id}
+                    className={s.tag}
+                    data-level={item.review ? 'warning' : 'danger'}
+                    title={item.label}
+                  >
+                    {numberOf(item.index)} {item.review ? '待核对' : '生成失败'}
+                  </span>
+                ))
+              ) : (
+                <span>{issue.info}</span>
+              )}
+              {affected.length > 4 && <span>另有 {affected.length - 4} 张异常</span>}
+              {ready > 0 && <span>{ready} 张已完成，可先下载。</span>}
+            </div>
           </div>
           <button type="button" className={s.secondary} onClick={() => locate(issue)}>
             <ArrowRight size={16} />
@@ -253,7 +270,7 @@ function Records({
           </div>
         ) : (
           <Blank
-            heading="还没有任务记录"
+            kind="tasks"
             filtered={!!(type || state)}
             clear={() => {
               filter('');
@@ -278,35 +295,54 @@ function Records({
   );
 }
 
+const emptyState = {
+  tasks: {
+    heading: '还没有创作任务',
+    text: '选一个电商场景，开始制作第一张商品图。',
+    action: '去选电商场景',
+    href: '/create',
+    Icon: History,
+  },
+  commerce: {
+    heading: '还没有生成图片',
+    text: '第一张成图会自动保存在这里。',
+    action: '去电商生图',
+    href: '/create',
+    Icon: Images,
+  },
+  images: {
+    heading: '还没有自由生图',
+    text: '自由生图的作品会按会话保存在这里。',
+    action: '去自由生图',
+    href: '/workspace?view=image',
+    Icon: MessagesSquare,
+  },
+};
 function Blank({
-  heading,
+  kind,
   filtered,
   clear,
   progress = false,
 }: {
-  heading: string;
+  kind: keyof typeof emptyState;
   filtered: boolean;
   clear: () => void;
   progress?: boolean;
 }) {
+  const { heading, text, action, href, Icon } = emptyState[kind];
   return (
     <div className={a.empty}>
-      {filtered ? <Search size={26} /> : <Images size={30} />}
+      {filtered ? <Search size={26} /> : <Icon size={30} />}
       <h2>{filtered ? '搜索无结果' : progress ? '图片正在生成' : heading}</h2>
-      <p>
-        {filtered
-          ? '换个关键词或清空筛选后再试。'
-          : progress
-            ? '完成后可在这里预览和下载。'
-            : '开始创作后，作品会自动保存在这里。'}
-      </p>
+      <p>{filtered ? '换个关键词或清空筛选后再试。' : progress ? '完成后可在这里预览和下载。' : text}</p>
       {filtered ? (
         <button className={s.primary} type="button" onClick={clear}>
           清空筛选
         </button>
       ) : (
-        <Link className={s.primary} href={progress ? '/workspace?view=tasks' : '/workspace'}>
-          {progress ? '查看进度' : '开始创作'}
+        <Link className={s.primary} href={progress ? '/workspace?view=tasks' : href}>
+          <ArrowRight size={16} />
+          {progress ? '查看进度' : action}
         </Link>
       )}
     </div>
@@ -435,7 +471,7 @@ function Panel({
             <>
               {!count && !blank && (
                 <Blank
-                  heading={images ? '还没有自由生图' : '还没有电商作品'}
+                  kind={images ? 'images' : 'commerce'}
                   filtered={!!(type || query)}
                   clear={() => {
                     search('');

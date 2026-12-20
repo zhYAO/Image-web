@@ -30,12 +30,14 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  toolbar,
   onArrow,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  toolbar?: ReactNode;
   onArrow?: (delta: number) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -59,8 +61,9 @@ export function Modal({
         }
       }}
     >
-      <div className={s.between}>
+      <div className={toolbar ? s.modalToolbar : s.between}>
         <h2 id={id}>{title}</h2>
+        {toolbar}
         <button type="button" aria-label="关闭" className={s.icon} onClick={onClose}>
           <X size={19} />
         </button>

@@ -1,9 +1,9 @@
 'use client';
-import { ChevronLeft, ChevronRight, Download, ImagePlus, SplitSquareHorizontal } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, ImagePlus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { CommerceGateway, CommerceTask } from '@zimage/domain';
 import { Modal } from './Shell';
-import { Reference } from './Fields';
+import { Choices, Reference } from './Fields';
 import { deadlinePassed } from './useTask';
 import { numberOf } from './tools';
 import { type Output, usable } from './delivery';
@@ -137,7 +137,7 @@ export function Originals({
     </Modal>
   );
 }
-const comparisons = (task: CommerceTask, item: Output) => {
+export const comparisons = (task: CommerceTask, item: Output) => {
   if (!item.image) return [];
   const product = task.brief.productReferenceIds.find((id) => !deadlinePassed(task.referenceExpiresAt?.[id]));
   const style = task.scene === 'clone' ? task.brief.styleReferenceIds[item.index] : undefined;
@@ -180,6 +180,16 @@ export function Viewer({
     images.findIndex((i) => i.id === id),
   );
   const selected = images[index];
+  const activeThumb = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const thumb = activeThumb.current;
+    const strip = thumb?.parentElement;
+    if (!strip || !thumb) return;
+    const left = thumb.offsetLeft;
+    const right = left + thumb.offsetWidth;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
+  }, [selected?.id, index]);
   if (!selected)
     return (
       <Modal title="预览" onClose={close}>
@@ -190,25 +200,22 @@ export function Viewer({
   const options = comparisons(task, selected).filter((o) => !expired.includes(o.id));
   const source = side && (options.find((o) => o.label === side) ?? options[0]);
   return (
-    <Modal title={numberOf(selected.index) + ' ' + selected.label} onClose={close} onArrow={step} wide>
-      {!!options.length && (
-        <div className={s.row}>
-          <button type="button" className={!source ? s.softButton : s.link} onClick={() => show('')}>
-            单张预览
-          </button>
-          {options.map((o) => (
-            <button
-              key={o.id}
-              className={source && source.id === o.id ? s.softButton : s.link}
-              type="button"
-              onClick={() => show(o.label)}
-            >
-              <SplitSquareHorizontal size={16} />
-              {o.label}对比
-            </button>
-          ))}
-        </div>
-      )}
+    <Modal
+      title={task.brief.name || selected.label}
+      onClose={close}
+      onArrow={step}
+      wide
+      toolbar={
+        options.length > 0 && (
+          <Choices
+            name="预览模式"
+            value={source ? source.label : ''}
+            onSelect={show}
+            options={[['', '单张预览'], ...options.map((o) => [o.label, o.label + '对比'] as const)]}
+          />
+        )
+      }
+    >
       <div className={s.viewer}>
         <button
           type="button"
@@ -233,7 +240,9 @@ export function Viewer({
           </figure>
         )}
         <figure>
-          <figcaption>{selected.size ? '免费尺码信息图' : '成图'}</figcaption>
+          <figcaption>
+            {numberOf(selected.index)} · {selected.size ? '免费尺码信息图' : selected.label}
+          </figcaption>
           <PhotoView key={selected.id} gateway={gateway} item={selected} className={s.preview} />
         </figure>
         <button
@@ -246,24 +255,28 @@ export function Viewer({
           <ChevronRight size={19} />
         </button>
       </div>
-      <div className={s.film}>
-        {images.map((item) => (
-          <button
-            className={s.chooseRef}
-            key={item.id}
-            type="button"
-            aria-pressed={item === selected}
-            aria-label={'选择' + item.label}
-            onClick={() => set(item.id)}
-          >
-            <PhotoView item={item} gateway={gateway} className={s.thumb} />
-          </button>
-        ))}
-      </div>
-      <div className={s.footer}>
-        <small>
-          {index + 1} / {images.length}　方向键切换 · Esc 退出
-        </small>
+      <div className={s.viewerFoot}>
+        <div aria-live="polite" className={s.viewerInfo}>
+          <strong>
+            {selected.label}　{index + 1} / {images.length}
+          </strong>
+          <small>方向键切换 · Esc 退出</small>
+        </div>
+        <div className={s.film}>
+          {images.map((item) => (
+            <button
+              className={s.chooseRef}
+              key={item.id}
+              ref={item === selected ? activeThumb : undefined}
+              type="button"
+              aria-pressed={item === selected}
+              aria-label={'选择' + item.label}
+              onClick={() => set(item.id)}
+            >
+              <PhotoView item={item} gateway={gateway} className={s.thumb} />
+            </button>
+          ))}
+        </div>
         <div className={s.inline}>
           {reuse && selected.image && (
             <button type="button" className={s.secondary} disabled={busy} onClick={() => reuse(selected)}>

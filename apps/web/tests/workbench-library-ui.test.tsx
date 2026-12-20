@@ -43,6 +43,17 @@ afterEach(() => {
   sessionStorage.clear();
 });
 describe('V2.1 records and asset navigation', () => {
+  it('T12 directs an empty commerce library to the four tools and the free tab to image creation', async () => {
+    const { props } = setup(0);
+    render(<Library area="assets" {...props} />);
+    expect(await screen.findByRole('heading', { name: '还没有生成图片' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '去电商生图' })).toHaveAttribute('href', '/create');
+    click('自由生图会话');
+    expect(await screen.findByRole('link', { name: '去自由生图' })).toHaveAttribute(
+      'href',
+      '/workspace?view=image',
+    );
+  });
   it('T12 defers private signatures until a card approaches the viewport and refreshes a broken URL once', async () => {
     const observers: Array<ReturnType<typeof vi.fn>> = [];
     const disconnect = vi.fn();
@@ -151,6 +162,9 @@ describe('V2.1 records and asset navigation', () => {
     persistForm(props.owner, form);
     render(<Library area="tasks" {...props} />);
     await screen.findByText('优先处理');
+    expect(screen.getByText('01 待核对')).toBeVisible();
+    expect(screen.getByText('4 张已完成，可先下载。')).toBeVisible();
+    expect(screen.queryByText('01 生成失败')).toBeNull();
     click('定位异常');
     await waitFor(() => expect(screen.getByRole('article', { name: '商品1' })).toHaveFocus());
     change('任务状态', 'review');

@@ -103,6 +103,62 @@ afterEach(() => {
 });
 
 describe('V2.1 editor', () => {
+  it.each(['product-set', 'clone', 'detail', 'apparel-catalog'] as const)(
+    'T15 offers an adjustment instead of an inert submit action for an underfunded %s plan',
+    async (tool) => {
+      const { data, initial, ready, submit, create } = props(tool, 61);
+      ready();
+      initial.description = '保持银色外观';
+      render(<Editor {...data} />);
+      expect(await screen.findByText('积分不足')).toBeVisible();
+      expect(screen.getByRole('alert')).toHaveTextContent(/可用 0.61，还差/);
+      expect(screen.queryByRole('button', { name: /^确认生成/ })).toBeNull();
+      expect(screen.getByRole('link', { name: '积分明细' })).toHaveAttribute('href', '/account');
+      click('调整方案');
+      const focused = document.activeElement;
+      expect(focused?.closest('fieldset')).toBeTruthy();
+      expect(focused).toBeEnabled();
+      expect(screen.getByDisplayValue('保持银色外观')).toBeInTheDocument();
+      expect(create).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
+  it('T15 lets users fix missing inputs first and restores confirmation when the quote fits', async () => {
+    const { data, initial, submit, create } = props('product-set', 320);
+    render(<Editor {...data} />);
+    expect(button('确认生成 5 张')).toBeDisabled();
+    expect(screen.queryByText('积分不足')).toBeNull();
+    const picker = screen.getByLabelText('上传商品原图');
+    fireEvent.change(picker, { target: { files: [file('silver.png')] } });
+    await screen.findByText('积分不足');
+    click('调整方案');
+    expect(button('上架 5 张')).toHaveFocus();
+    click('精简 3 张');
+    expect(screen.queryByText('积分不足')).toBeNull();
+    expect(button('确认生成 3 张')).toBeEnabled();
+    expect(initial.tool).toBe('product-set');
+    expect(button('更换silver.png')).toBeEnabled();
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('T10 requests the missing A+ description without submitting and previews only the original product', async () => {
+    const { data, ready, initial, submit, create } = props('detail');
+    ready();
+    initial.photos[0]!.sourceScene = 'product-main';
+    initial.photos.push(refPhoto(id(), 'style'));
+    render(<Editor {...data} />);
+    expect(screen.getByText('来自套图自定义 · 1/6 张')).toBeVisible();
+    const panel = screen.getByRole('heading', { name: '模块清单' }).closest('section')!;
+    const photos = await within(panel).findAllByRole('img', { name: '商品原图 1' });
+    expect(photos).toHaveLength(4);
+    expect(within(panel).queryByRole('img', { name: '参考图 1' })).toBeNull();
+    click('补充商品描述');
+    expect(screen.getByLabelText('商品描述')).toHaveFocus();
+    set('商品描述', '银色耳机');
+    expect(button('确认生成 4 张')).toBeEnabled();
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T09 shares ratios, descriptions and main photo, and restores separate per-mode text', async () => {
     const { data, initial } = props();
     render(<Editor {...data} routeMode="listing" />);
@@ -153,6 +209,8 @@ describe('V2.1 editor', () => {
     click('柔光棚拍');
     click('4 张');
     expect(screen.getAllByText('示例')).toHaveLength(4);
+    expect(screen.getByRole('heading', { name: '单张画面要求' })).toBeVisible();
+    expect(within(screen.getByRole('group', { name: '构图示例' })).getAllByRole('img')).toHaveLength(4);
     click(/^编辑第4张/);
     set('本张要求', '保留左侧的商品标签');
     click('保存要求');
@@ -492,7 +550,9 @@ describe('V2.1 editor', () => {
     const modules = screen.getAllByRole('checkbox');
     expect(modules).toHaveLength(5);
     for (const box of modules.slice(0, 4)) fireEvent.click(box);
-    expect(button(/确认生成 0/)).toBeDisabled();
+    expect(button('确认生成')).toBeDisabled();
+    expect(screen.getByText('请至少选择一个模块。')).toBeVisible();
+    expect(screen.queryByText('待选择图片')).toBeNull();
     expect(modules[4]).toBeDisabled();
     fireEvent.change(screen.getByPlaceholderText('填写成分或面料说明'), { target: { value: '100% 棉' } });
     fireEvent.click(modules[4]!);

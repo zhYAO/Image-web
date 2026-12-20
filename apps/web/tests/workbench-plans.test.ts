@@ -93,6 +93,8 @@ describe('V2.1 form snapshots', () => {
     expect(() => transferDetail(task, [draft.photos[2]!.id!], 0)).toThrow();
     const next = transferDetail(task, [draft.photos[1]!.id!], 1);
     expect(next.photos).toHaveLength(1);
+    expect(next.photos[0]?.sourceScene).toBe('apparel-catalog');
+    expect(next.notice).toContain('已跳过 1 张过期图片');
     expect(next.description).toBe('杏色衬衫');
     expect(next.description).not.toContain('柔光');
     expect(transferDetail(task, [], 2).description).toBe('杏色衬衫');

@@ -45,11 +45,14 @@ function OrdinaryDraft({ tool, mode, draftId, capabilities, ...props }: NewProps
       }
       const form = restoreForm(existing, capabilities, locked);
       if (tool === 'product-set' && !locked && !draftId) form.set = { ...form.set, mode: mode ?? 'listing' };
-      if (!form.notice) form.notice = '已恢复本标签页的草稿。';
+      if (!form.notice && !form.photos.some((p) => p.sourceScene)) form.notice = '已恢复本标签页的草稿。';
       return form;
     }
     const draft = initialDraft(tool, commerceGenerationPreset(capabilities), mode);
-    if (draftId) draft.notice = '原草稿已到期或不在当前标签页，请重新选择图片。';
+    if (draftId) {
+      draft.notice = '原草稿已到期或不在当前标签页，请重新选择图片。';
+      draft.noticeLevel = 'warning';
+    }
     return draft;
   });
   return (

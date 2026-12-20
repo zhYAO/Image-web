@@ -4,6 +4,7 @@ import {
   APPAREL_MODULES,
   DETAIL_MODULES,
   commerceSettingsSchema,
+  commerceSceneSchema,
   sizingSchema,
   commercePlanSchema,
   filledSizeRows,
@@ -18,6 +19,7 @@ import type { CommerceGenerationSettings } from '../commerce-presets';
 
 export const photoSchema = z.object({
   key: z.uuid(),
+  sourceScene: commerceSceneSchema.optional(),
   role: z.enum(['product', 'style', 'background', 'logo']),
   name: z.string(),
   id: z.uuid().optional(),
@@ -47,6 +49,7 @@ export const formSchema = z.object({
   photos: z.array(photoSchema),
   description: z.string(),
   notice: z.string().optional(),
+  noticeLevel: z.enum(['success', 'warning']).optional(),
   reused: z.boolean().optional(),
   set: z.object({
     mode: modes,
@@ -306,7 +309,10 @@ export function transferDetail(task: CommerceTask, ids: string[], skipped: numbe
   if (ids.length) draft.sessionId = task.sessionId;
   draft.photos = task.brief.productReferenceIds
     .filter((id) => ids.includes(id))
-    .map((id, i) => refPhoto(id, 'product', i));
+    .map((id, i) => ({
+      ...refPhoto(id, 'product', i),
+      sourceScene: task.apparel ? ('apparel-catalog' as const) : task.scene,
+    }));
   // The apparel description holds shooting directions. Only product fields are A+ facts.
   const name = task.apparel?.productName?.trim() ?? '';
   const color = task.apparel?.color?.trim() ?? '';
@@ -315,8 +321,8 @@ export function transferDetail(task: CommerceTask, ids: string[], skipped: numbe
       ? name
       : color + name
     : (task.brief.description ?? '');
-  draft.notice = ids.length
-    ? `已带入 ${ids.length} 张商品原图${skipped ? '，已跳过 ' + skipped + ' 张过期图片' : ''}。确认生成前可修改，不扣费。`
-    : '原图已过期，请重新上传商品图。已保留确认过的描述。';
+  if (!ids.length || skipped) draft.noticeLevel = 'warning';
+  if (!ids.length) draft.notice = '原图已过期，请重新上传商品图。已保留确认过的描述。';
+  else if (skipped) draft.notice = `已带入 ${ids.length} 张商品原图，已跳过 ${skipped} 张过期图片。`;
   return draft;
 }

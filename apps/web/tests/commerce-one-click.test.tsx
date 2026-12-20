@@ -40,7 +40,8 @@ describe('commerce navigation and durable drafts', () => {
     expect(screen.getAllByText('未提交草稿')).toHaveLength(1);
     view.unmount();
     render(<UnifiedWorkspace {...props} ownerKey="other-owner" route={{ kind: 'home', view: 'tasks' }} />);
-    expect(await screen.findByText('还没有任务记录')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: '还没有创作任务' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '去选电商场景' })).toHaveAttribute('href', '/create');
     expect(screen.queryByRole('link', { name: '浅棕色亚麻外套' })).toBeNull();
   });
   it('ignores blank size rows but keeps a draft that only contains a custom measurement', async () => {
@@ -51,7 +52,8 @@ describe('commerce navigation and durable drafts', () => {
     fireEvent.click(await screen.findByText('尺码表（选填）'));
     fireEvent.click(screen.getByRole('button', { name: '添加尺码行' }));
     view.rerender(records);
-    expect(await screen.findByText('还没有任务记录')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: '还没有创作任务' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '去选电商场景' })).toHaveAttribute('href', '/create');
     view.rerender(editor);
     fireEvent.click(await screen.findByText('尺码表（选填）'));
     fireEvent.click(screen.getByRole('button', { name: '自定义列' }));

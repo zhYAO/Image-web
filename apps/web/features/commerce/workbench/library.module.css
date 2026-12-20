@@ -45,9 +45,14 @@
   font-size: 17px;
   overflow-wrap: anywhere;
 }
-.issue p {
-  margin-top: 6px;
+.issueDetail {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
   color: var(--muted);
+  font-size: 13px;
 }
 .issue .thumb {
   width: 82px;
@@ -384,6 +389,12 @@
   color: var(--ink);
 }
 .empty > svg {
+  background: var(--selected);
+  width: 58px;
+  height: 58px;
+  padding: 15px;
+  border-radius: 18px;
+  margin-bottom: 6px;
   color: var(--active);
 }
 .empty > :last-child {
@@ -500,7 +511,7 @@
   .issue button {
     width: 100%;
   }
-  .issue p,
+  .issueDetail,
   .foot {
     font-size: 12px;
   }

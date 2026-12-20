@@ -4,20 +4,23 @@ import { useState } from 'react';
 import { DETAIL_MODULES } from '@zimage/domain';
 import { Info, Layers, Plus } from 'lucide-react';
 import Image from '../PublicExampleImage';
-import { Arrows, Card, Choices, Description, Pictures, type EditorFields } from './Fields';
+import { Arrows, Card, Choices, Description, Pictures, Reference, type EditorFields } from './Fields';
 import { detailPreset, moved, type DetailModule } from './draft';
 import { outputCount, selectedModules } from './plans';
 import { uploadLimit } from './uploads';
 import { Modal } from './Shell';
-import { numberOf } from './tools';
+import { numberOf, toolFor } from './tools';
 import s from './workbench.module.css';
 
 const covers = ['hero', 'selling', 'product', 'scene', 'texture', 'angle', 'atmosphere'];
 
-export function DetailEditor({ form, change, uploads, total }: EditorFields) {
+export function DetailEditor({ form, change, uploads, total, packageOption }: EditorFields) {
   const { detail } = form;
   const { advanced, modules } = detail;
   const selected = selectedModules(form);
+  const originals = form.photos.filter((p) => p.role === 'product' && p.id && !p.error);
+  const source = originals.find((p) => p.sourceScene)?.sourceScene;
+  const origin = source === 'product-main' ? '套图自定义' : source && toolFor(source)?.title;
   const [adding, add] = useState(false);
   const [preset, confirm] = useState<number>();
   const update = (patch: Partial<typeof detail>) =>
@@ -47,6 +50,7 @@ export function DetailEditor({ form, change, uploads, total }: EditorFields) {
     <>
       <Card
         title="商品与规格"
+        actions={packageOption}
         foot={
           <>
             <Layers size={14} />
@@ -54,7 +58,14 @@ export function DetailEditor({ form, change, uploads, total }: EditorFields) {
           </>
         }
       >
-        <Pictures title="商品原图" role="product" form={form} uploads={uploads} compact />
+        <Pictures
+          title="商品原图"
+          role="product"
+          form={form}
+          uploads={uploads}
+          compact
+          hint={origin ? `来自${origin} · ${originals.length}/${uploadLimit(form, 'product')} 张` : undefined}
+        />
         <div className={s.group}>
           <details className={s.disclosure} open={form.photos.some((p) => p.role === 'style') || undefined}>
             <summary>风格参考图（选填，最多 {uploadLimit(form, 'style')} 张）</summary>
@@ -115,62 +126,76 @@ export function DetailEditor({ form, change, uploads, total }: EditorFields) {
           <small>
             已选 {selected.length} 项 · 每项 {advanced ? 2 : 1} 张
           </small>
-          <small>文案模式　　 调序</small>
+          <div className={s.columnHead}>
+            <small>文案模式</small>
+            <small>调序</small>
+          </div>
         </div>
         <div className={s.lines}>
-          {modules.map((m, i) => (
-            <div className={s.line} key={m.name} data-active={m.enabled}>
-              <div className={s.lineHead}>
-                <input
-                  type="checkbox"
-                  checked={m.enabled}
-                  aria-label={m.name}
-                  onChange={() => patch(i, { enabled: !m.enabled })}
-                />
-                <Image
-                  src={
-                    '/commerce/meitu-v1/detail-' +
-                    covers[DETAIL_MODULES.indexOf(m.name) % covers.length] +
-                    '.webp'
-                  }
-                  width={112}
-                  height={82}
-                  alt=""
-                />
-                <div className={s.grow}>
-                  <strong>{m.name}</strong>
-                  <small>{m.enabled ? numberOf(selected.indexOf(m)) : '未选'}</small>
+          {modules.map((m, i) => {
+            const position = DETAIL_MODULES.indexOf(m.name);
+            const product = originals.length ? originals[position % originals.length] : undefined;
+            return (
+              <div className={s.line} key={m.name} data-active={m.enabled}>
+                <div className={s.lineHead}>
+                  <input
+                    type="checkbox"
+                    checked={m.enabled}
+                    aria-label={m.name}
+                    data-adjust-price={m.enabled}
+                    onChange={() => patch(i, { enabled: !m.enabled })}
+                  />
+                  {product?.id ? (
+                    <Reference
+                      key={product.id}
+                      gateway={uploads.gateway}
+                      id={product.id}
+                      name={product.name}
+                      passive
+                    />
+                  ) : (
+                    <Image
+                      src={'/commerce/meitu-v1/detail-' + covers[position % covers.length] + '.webp'}
+                      width={112}
+                      height={82}
+                      alt=""
+                    />
+                  )}
+                  <div className={s.grow}>
+                    <strong>{m.name}</strong>
+                    <small>{m.enabled ? numberOf(selected.indexOf(m)) : '未选'}</small>
+                  </div>
+                  <Choices
+                    name={m.name + '文案模式'}
+                    small
+                    value={m.mode}
+                    options={[
+                      ['auto', '自动'],
+                      ['exact', '指定'],
+                      ['none', '无文字'],
+                    ]}
+                    onSelect={(mode) => patch(i, { mode })}
+                  />
+                  <Arrows
+                    at={i}
+                    length={modules.length}
+                    name={m.name}
+                    move={(to) => update({ modules: moved(modules, i, to) })}
+                  />
                 </div>
-                <Choices
-                  name={m.name + '文案模式'}
-                  small
-                  value={m.mode}
-                  options={[
-                    ['auto', '自动'],
-                    ['exact', '指定'],
-                    ['none', '无文字'],
-                  ]}
-                  onSelect={(mode) => patch(i, { mode })}
-                />
-                <Arrows
-                  at={i}
-                  length={modules.length}
-                  name={m.name}
-                  move={(to) => update({ modules: moved(modules, i, to) })}
-                />
+                {m.mode === 'exact' && (
+                  <textarea
+                    aria-label={m.name + '指定文案'}
+                    maxLength={1000}
+                    rows={2}
+                    placeholder="请填写画面中准确出现的文案"
+                    value={m.text}
+                    onChange={(e) => patch(i, { text: e.target.value })}
+                  />
+                )}
               </div>
-              {m.mode === 'exact' && (
-                <textarea
-                  aria-label={m.name + '指定文案'}
-                  maxLength={1000}
-                  rows={2}
-                  placeholder="请填写画面中准确出现的文案"
-                  value={m.text}
-                  onChange={(e) => patch(i, { text: e.target.value })}
-                />
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div className={s.row}>
           <button
