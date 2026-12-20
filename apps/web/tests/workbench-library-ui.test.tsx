@@ -56,6 +56,7 @@ describe('V2.1 records and asset navigation', () => {
   });
   it('T12 defers private signatures until a card approaches the viewport and refreshes a broken URL once', async () => {
     const observers: Array<ReturnType<typeof vi.fn>> = [];
+    const observed = vi.fn<(element: HTMLElement) => void>();
     const disconnect = vi.fn();
     vi.stubGlobal(
       'IntersectionObserver',
@@ -63,7 +64,7 @@ describe('V2.1 records and asset navigation', () => {
         constructor(callback: IntersectionObserverCallback) {
           observers.push(vi.fn(callback));
         }
-        observe() {}
+        observe = observed;
         disconnect = disconnect;
       },
     );
@@ -72,7 +73,11 @@ describe('V2.1 records and asset navigation', () => {
     for (const item of [...task.runs[0]!.items, ...task.selections]) Reflect.deleteProperty(item, 'url');
     const sign = props.gateway.commerce!.assetUrl!;
     render(<Library area="assets" {...props} />);
-    await screen.findByText('商品1');
+    const title = await screen.findByText('商品1');
+    const card = title.closest('article')!;
+    // React can commit the title before the thumbnail's passive effect runs.
+    await waitFor(() => expect(observed).toHaveBeenCalledOnce());
+    expect(card).toContainElement(observed.mock.calls[0]![0]);
     expect(sign).not.toHaveBeenCalled();
     await act(async () => {
       observers[0]!([{ isIntersecting: false }]);
@@ -81,12 +86,12 @@ describe('V2.1 records and asset navigation', () => {
     await act(async () => {
       observers[0]!([{ isIntersecting: true }]);
     });
-    const cover = within(screen.getByRole('article')).getByRole('img');
+    const cover = await within(card).findByRole('img');
     expect(sign).toHaveBeenCalledTimes(1);
     expect(disconnect).toHaveBeenCalledOnce();
     fireEvent.error(cover);
     await waitFor(() => expect(sign).toHaveBeenLastCalledWith(task.selections[0]!.generationId, true));
-    fireEvent.error(within(screen.getByRole('article')).getByRole('img'));
+    fireEvent.error(await within(card).findByRole('img'));
     expect(screen.getByText('预览暂不可用，请刷新')).toBeVisible();
     expect(sign).toHaveBeenCalledTimes(2);
   });
