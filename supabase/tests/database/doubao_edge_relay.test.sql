@@ -2,7 +2,14 @@ begin;select no_plan();
 select ok(not has_function_privilege('authenticated','public.doubao_text_relay(uuid,uuid,text,text,jsonb)','execute'),'browser cannot use stage relay');
 select ok(not has_table_privilege('service_role','private.doubao_stage_calls','select'),'stage receipts private');
 insert into auth.users(id,email,email_confirmed_at,is_anonymous)values('abababab-0000-4000-8000-000000000001','doubao@example.invalid',now(),false);
-update private.credit_settings set enabled=true;
+-- Exercise an existing legacy reservation with its own published prices.
+-- Fresh projects default to the GPT-only catalogue. This transaction rolls back.
+update private.credit_settings set enabled=true,version='2026-10-12.1' where singleton;
+select is((select count(distinct item->>'operation')::int
+  from private.credit_settings s join private.credit_price_versions p using(version),
+       jsonb_array_elements(p.prices) item
+  where s.singleton and item->>'model'='doubao' and item->>'operation' in ('chat','optimize')
+    and (item->>'unitMinor')::int>0),2,'legacy tariff covers both funded operations');
 update private.provider_runtime_config set enabled=true where provider='doubao';
 create function pg_temp.stage(a text,p jsonb default '{}')returns jsonb language sql as $$select public.doubao_text_relay('abababab-0000-4000-8000-000000000001','babababa-0000-4000-8000-000000000001','optimize',a,p)$$;
 select throws_ok($$select pg_temp.stage('claim')$$,'P0001','relay_not_authorized','unfunded cannot call Ark');
