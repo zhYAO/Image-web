@@ -61,8 +61,28 @@ export function assertPublicImportUrl(raw: string) {
   if (isIP(url.hostname.replace(/^\[|\]$/g, ''))) throw invalidLink('请使用公开商品域名。');
   return url;
 }
+// Some local proxies synthesize only RFC 2544 benchmark addresses. Never
+// connect to those. An operator can supply a public IPv4 for an exact host
+// in development only. Keep the URL, TLS name and all address checks intact.
+function developmentAddress(host: string, answers: { address: string; family: number }[]) {
+  if (
+    process.env.NODE_ENV !== 'development' ||
+    process.env.ZIMAGE_DEPLOYMENT_ENV !== 'development' ||
+    !process.env.ZIMAGE_DEV_IMPORT_ADDRESSES ||
+    !answers.length ||
+    !answers.every(({ address, family }) => family === 4 && /^198\.(18|19)\./.test(address))
+  )
+    return;
+  const pins: unknown = JSON.parse(process.env.ZIMAGE_DEV_IMPORT_ADDRESSES);
+  if (!pins || typeof pins !== 'object' || !Object.hasOwn(pins, host)) return;
+  const address = (pins as Record<string, unknown>)[host];
+  if (typeof address === 'string' && isIP(address) === 4) return { address, family: 4 };
+}
+
 async function publicAddress(host: string) {
-  const addresses = await lookup(host, { all: true, verbatim: true });
+  const answers = await lookup(host, { all: true, verbatim: true });
+  const pin = developmentAddress(host, answers);
+  const addresses = pin ? [pin] : answers;
   if (
     !addresses.length ||
     addresses.some((entry) =>

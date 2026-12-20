@@ -21,6 +21,12 @@ python3 -B -m unittest ops.aliyun.test_split_ingress
 - **制品**　[成对构建](../ops/aliyun/production/build.sh)记录源码、兼容描述和迁移树。跨机交接用 [Linux 交接工具](../ops/aliyun/linux-handoff.py)核验源身份，按[字体准备脚本](../ops/aliyun/prepare-candidate-fonts.mjs)和[回归脚本](../ops/aliyun/pr-checks.sh)准备字体。独立资源须保留许可和来源。框架升级分别检查依赖版本、[已审查源码](../ops/aliyun/backend/next-source-profiles.json)和实际加载版本。
 - **开发内存**　Linux 上运行 [reproduce.mjs](../scripts/dev-memory/reproduce.mjs) 需要仓库外全新的绝对输出路径。比较静态元素和渲染时创建的对照组，`retained` 表示观测到存留，`untracked` 表示未捕获目标。需断言回收时使用 `--assert-collected`。
 
+## 本地联调链接导入
+
+代理若将公开站点解析为 `198.18.0.0/15`，导入会按保留地址拒绝。首选让代理返回真实 DNS 结果。也可以先通过可信解析器核对目标公网 IPv4，仅在本机启动命令中设置 `ZIMAGE_DEV_IMPORT_ADDRESSES`。例如 `ZIMAGE_DEV_IMPORT_ADDRESSES='{"shop.example.com":"<已核实的公网 IPv4>"}' pnpm dev:split`，使用时替换域名和地址。
+
+此项只在 Node 和部署环境均为 `development`、系统返回的全部地址都在上述网段时生效。域名须逐一精确配置，包括跳转和提取到的图片域名。地址仍需经过公网检查和原域名 TLS 校验。不要把测试地址写进发布配置，测试结束后退出联调进程。
+
 ## 交付证据
 
 在 PR 或验收记录中注明提交、环境、时间、身份范围、操作、结果和未验证项。区分模拟、游客、登录和真实付费路径。已有标签页跨版本保留草稿、账号切换和未决请求恢复需单独核验。使用[浏览器只读核验工具](../ops/aliyun/backend/browser-readonly-verifier.mjs)前确认授权和允许访问的范围，只保存脱敏回执。

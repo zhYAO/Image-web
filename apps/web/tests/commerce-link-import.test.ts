@@ -33,6 +33,7 @@ function serve(type: string, bytes: Buffer, headers: Record<string, string> = {}
 }
 afterEach(() => {
   vi.resetAllMocks();
+  vi.unstubAllEnvs();
 });
 describe('T18 HTTPS import', () => {
   it('allows a public IPv4 image, including a direct link larger than the HTML parsing limit', async () => {
@@ -79,6 +80,57 @@ describe('T18 HTTPS import', () => {
       expect(network.request).not.toHaveBeenCalled();
     },
   );
+  describe('local development with synthetic DNS', () => {
+    const synthetic = { address: '198.19.0.5', family: 4 };
+    function local(pin = address.address) {
+      vi.stubEnv('NODE_ENV', 'development');
+      vi.stubEnv('ZIMAGE_DEPLOYMENT_ENV', 'development');
+      vi.stubEnv('ZIMAGE_DEV_IMPORT_ADDRESSES', JSON.stringify({ 'shop.example.com': pin }));
+      network.lookup.mockResolvedValue([synthetic]);
+    }
+    it('keeps the original HTTPS hostname and pins only the configured address', async () => {
+      local();
+      serve('image/webp', file);
+      expect(await importPublicProductImage(origin)).toMatchObject({ source: 'image' });
+      expect(network.request.mock.calls[0]?.[0]?.hostname).toBe('shop.example.com');
+    });
+    it('cannot override public, mixed, empty or private answers', async () => {
+      local('8.8.8.8');
+      network.lookup
+        .mockResolvedValueOnce([address])
+        .mockResolvedValueOnce([synthetic, address])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ family: 4, address: '10.0.0.2' }]);
+      serve('image/webp', file);
+      await importPublicProductImage(origin);
+      for (let i = 0; i < 3; i++)
+        await expect(importPublicProductImage(origin)).rejects.toMatchObject({ status: 400 });
+      expect(network.request).toHaveBeenCalledOnce();
+    });
+    it.each(['127.0.0.1', '198.18.0.5', '169.254.169.254', '::1', '8.8.8.8:8443', 'example.com'])(
+      'never connects to an invalid pin %s',
+      async (pin) => {
+        local(pin);
+        await expect(importPublicProductImage(origin)).rejects.toMatchObject({ status: 400 });
+        expect(network.request).not.toHaveBeenCalled();
+      },
+    );
+    it.each(['NODE_ENV', 'ZIMAGE_DEPLOYMENT_ENV'])('ignores pins when %s is production', async (key) => {
+      local();
+      vi.stubEnv(key, 'production');
+      await expect(importPublicProductImage(origin)).rejects.toMatchObject({ status: 400 });
+      expect(network.request).not.toHaveBeenCalled();
+    });
+    it('fails closed for bad configuration and revalidates every redirect host', async () => {
+      local();
+      serve('text/plain', Buffer.alloc(0), { location: 'https://cdn.shop.example.com/secret' }, 302);
+      await expect(importPublicProductImage(origin)).rejects.toMatchObject({ status: 400 });
+      expect(network.request).toHaveBeenCalledOnce();
+      vi.stubEnv('ZIMAGE_DEV_IMPORT_ADDRESSES', '{');
+      await expect(importPublicProductImage(origin)).rejects.toMatchObject({ status: 400 });
+      expect(network.request).toHaveBeenCalledOnce();
+    });
+  });
   it('retains the page limit and maps DNS failures to a safe, actionable error', async () => {
     network.lookup.mockResolvedValueOnce([address]).mockRejectedValueOnce(new Error('private DNS trace'));
     serve('text/html', Buffer.alloc(1_000_001));
