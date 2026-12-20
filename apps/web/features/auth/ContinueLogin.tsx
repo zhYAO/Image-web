@@ -83,8 +83,8 @@ export function ContinueLogin({ destination, pending, captchaPending, onSubmit, 
           <button type="submit" disabled={pending || captchaPending}>{pending ? '正在登录…' : '登录并继续'}<ArrowRight size={17} /></button>
         </form>
         <div className={s.signup}>还没有账号？<button type="button" onClick={onRegister} disabled={pending}>注册说明</button></div>
-        <button className={s.help} type="button" onClick={() => setHelp(true)}><CircleHelp size={17} />登录遇到问题</button>
       </div>
+      <button className={s.help} type="button" onClick={() => setHelp(true)}><CircleHelp size={17} />登录遇到问题</button>
     </section>
     <ContentDialog title="登录遇到问题" width={438} open={help} onClose={() => setHelp(false)} footer={null}>
       <p>请核对邮箱和密码。忘记密码时，可用注册邮箱接收重置验证码。</p>

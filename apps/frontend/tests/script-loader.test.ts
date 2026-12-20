@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadTurnstileScript } from '../src/platform/script-loader';
+import { loadTurnstileScript } from '../../web/features/auth/turnstile-script';
 
 afterEach(() => { document.querySelectorAll('script[data-zimage-turnstile]').forEach(node => node.remove()); delete window.turnstile; });
 describe('single Turnstile script lifecycle', () => {

@@ -4,7 +4,6 @@ import { AuthPanel } from '../features/auth/AuthPanel';
 import { VerifyPanel } from '../features/auth/VerifyPanel';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
-vi.mock('next/script', () => ({ default: ({ onReady, onError }: { onReady: () => void; onError: () => void }) => <><button type="button" onClick={onReady}>加载安全验证</button><button type="button" onClick={onError}>模拟脚本失败</button></> }));
 const renderChallenge = vi.fn();
 const removeChallenge = vi.fn();
 beforeEach(() => {
@@ -12,10 +11,9 @@ beforeEach(() => {
   renderChallenge.mockReturnValue('widget');
   Object.defineProperty(window, 'turnstile', { configurable: true, value: { render: renderChallenge, remove: removeChallenge } });
 });
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.clearAllMocks(); delete window.turnstile; });
+afterEach(() => { document.querySelectorAll('script[data-zimage-turnstile]').forEach(node => node.remove()); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.clearAllMocks(); delete window.turnstile; });
 async function solve() {
-  fireEvent.click(screen.getByRole('button', { name: '加载安全验证' }));
-  await waitFor(() => expect(renderChallenge).toHaveBeenCalled());
+  await waitFor(() => expect(renderChallenge.mock.calls.length).toBeGreaterThan(removeChallenge.mock.calls.length));
   const options = renderChallenge.mock.calls.at(-1)![1];
   act(() => options.callback('fresh-challenge'));
   return options;
@@ -51,15 +49,41 @@ describe('formal email authentication CAPTCHA', () => {
     expect(within(screen.getByLabelText('邮箱').closest('form')!).getByRole('button', { name: '登录' })).toBeDisabled();
   });
 
-  it('reports widget and script failures and keeps submission blocked', async () => {
+  it('reports widget failures and keeps submission blocked', async () => {
     render(<AuthPanel />);
     const options = await solve();
     act(() => options['error-callback']());
     expect(screen.getByRole('alert')).toHaveTextContent('安全验证未完成');
     expect(within(screen.getByLabelText('邮箱').closest('form')!).getByRole('button', { name: '登录' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: '模拟脚本失败' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('安全验证加载失败');
-    expect(screen.getByRole('button', { name: '刷新页面' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重新验证' })).toBeInTheDocument();
+  });
+
+  it('recovers a pending script across a login remount without losing input or enabling submission', async () => {
+    delete window.turnstile;
+    const fetcher = vi.fn();
+    vi.stubGlobal('fetch', fetcher);
+    const first = render(<AuthPanel />);
+    const script = document.querySelector('script[data-zimage-turnstile]');
+    expect(script).toBeInTheDocument();
+    first.unmount();
+    render(<AuthPanel />);
+    fireEvent.change(screen.getByLabelText('邮箱'), { target: { value: 'test@example.com' } });
+    expect(document.querySelectorAll('script[data-zimage-turnstile]')).toHaveLength(1);
+    fireEvent.error(script!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('安全验证加载失败');
+    const form = screen.getByLabelText('邮箱').closest('form')!;
+    fireEvent.submit(form);
+    expect(fetcher).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '重新验证' }));
+    const retry = document.querySelector('script[data-zimage-turnstile]');
+    expect(retry).not.toBe(script);
+    window.turnstile = { render: renderChallenge, remove: removeChallenge };
+    fireEvent.load(retry!);
+    await waitFor(() => expect(renderChallenge).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('邮箱')).toHaveValue('test@example.com');
+    expect(within(form).getByRole('button', { name: '登录' })).toBeDisabled();
+    await solve();
+    expect(within(form).getByRole('button', { name: '登录' })).toBeEnabled();
   });
 
   it.each(['login', 'register', 'recovery'] as const)('%s waits for a challenge and requires a new one after a failed attempt', async (mode) => {

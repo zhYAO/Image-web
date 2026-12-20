@@ -10,6 +10,24 @@
   width: 100%;
   min-height: 65px;
 }
+.challenge:has([role="alert"]) .widget:empty {
+  min-height: 0;
+}
+.challenge .widget:empty + .feedback:has([role="alert"]) {
+  margin-top: 0;
+}
+
+/* Leave the flexible verification widget at least 300px on a 320px login screen. */
+@container (max-width: 326px) {
+  .challenge {
+    padding-inline: 0;
+    border: 0;
+    box-shadow: 0 0 0 1px var(--z-border);
+  }
+  .feedback {
+    padding-inline: 10px;
+  }
+}
 .feedback {
   display: flex;
   flex-wrap: wrap;
