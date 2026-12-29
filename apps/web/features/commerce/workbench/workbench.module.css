@@ -2218,6 +2218,12 @@ button.garmentSource > svg {
   min-width: 116px;
   padding-inline: 12px;
 }
+.modal .modalToolbar > select {
+  width: min(240px, 100%);
+  justify-self: center;
+  color: var(--active);
+  font-size: 14px;
+}
 .modalToolbar .icon,
 .viewerFoot .inline {
   justify-self: end;
@@ -2343,9 +2349,11 @@ button.garmentSource > svg {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
   }
-  .modalToolbar .choices {
+  .modalToolbar .choices,
+  .modal .modalToolbar > select {
     grid-area: 2 / 1 / 3 / -1;
   }
+  .modal .modalToolbar > select { width: 100%; }
   .modalToolbar .choices button {
     min-width: 0;
     padding-inline: 2px;
@@ -2443,7 +2451,8 @@ button.garmentSource > svg {
   .modalToolbar {
     grid-template-columns: minmax(0, 1fr) auto 38px;
   }
-  .modalToolbar .choices {
+  .modalToolbar .choices,
+  .modal .modalToolbar > select {
     grid-area: auto;
   }
   .viewerFoot {
@@ -2510,6 +2519,66 @@ button.garmentSource > svg {
 .viewer:has(.detailControls) figure .preview {
   height: clamp(160px, 100dvh - 442px, 700px);
 }
+.viewer figure:has(.inspectPhoto) figcaption {
+  display: flex;
+  align-items: center;
+  position: static;
+  min-height: 36px;
+  min-width: 0;
+  padding: 4px 64px 4px 8px;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: transparent;
+  box-shadow: none;
+}
+.inspectPhoto,
+.inspectClip > div {
+  position: relative;
+}
+.inspectClip {
+  overflow: hidden;
+}
+.viewer .inspectToggle {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+  user-select: none;
+}
+.modal .viewer .inspectToggle:focus-visible { outline-offset: -3px; }
+.inspectToggle span {
+  display: flex;
+  position: absolute;
+  bottom: 100%;
+  right: 2px;
+  height: 36px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  color: var(--active);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.viewer .inspectToggle[aria-pressed='true'] {
+  cursor: grab;
+  touch-action: pinch-zoom;
+}
+.viewer .inspectToggle[aria-pressed='true']:active { cursor: grabbing; }
+.inspectToggle[aria-pressed='true'] span { background: var(--selected); }
+.inspectPhoto:not(:has(img)) .inspectToggle { display: none; }
+.viewer:has(.inspectPhoto):not(:has(.detailControls)) figure .preview {
+  height: clamp(148px, 100dvh - 375px, 700px);
+}
+.modal:has(.inspectPhoto) .film:has(> :only-child) { display: none; }
+@media (min-width: 931px) {
+  .modal:has(.inspectPhoto) .viewerFoot:has(.film > :only-child) > .inline { grid-column: -2 / -1; }
+}
+@media (min-width: 600px) and (max-width: 930px) {
+  .viewer[data-multi-compare]:has(.inspectPhoto) figure .preview {
+    height: clamp(128px, 100dvh - 459px, 620px);
+  }
+}
 @media (max-width: 930px) {
   .modal:has(.detailControls) .film:has(> :only-child) { display: none; }
 }
@@ -2521,6 +2590,18 @@ button.garmentSource > svg {
   }
 }
 @media (max-width: 599px) {
+  .viewer:has(.inspectPhoto):not(:has(.detailControls)) figure .preview {
+    height: clamp(116px, 50dvh - 215px, 295px);
+  }
+  .viewer:has(.inspectPhoto) .icon:disabled { display: none; }
+  .viewer figure:has(.inspectPhoto) figcaption {
+    padding: 2px 36px 2px 6px;
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .inspectToggle span { font-size: 0; gap: 0; }
+  .viewer[data-multi-compare] figure:first-of-type,
+  .viewer[data-multi-compare] figure + figure,
   .viewer:has(.detailControls) figure:first-of-type,
   .viewer:has(.detailControls) figure + figure {
     grid-row: 1;
@@ -2529,6 +2610,18 @@ button.garmentSource > svg {
   .viewer:has(.detailControls) figure .preview {
     height: clamp(120px, min(62vw, 100dvh - 493px), 340px);
   }
+  .viewer[data-multi-compare]:has(.inspectPhoto) figure .preview {
+    height: clamp(110px, min(68vw, 100dvh - 538px), 305px);
+  }
+  /* A mixed order has both the film strip and the source-region controls. */
+  .modal[open]:has(.viewer[data-multi-compare] .detailControls) {
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .viewer[data-multi-compare]:has(.detailControls) figure .preview {
+    height: clamp(108px, min(68vw, 100dvh - 562px), 305px);
+  }
+  .viewer[data-multi-compare] .icon,
   .viewer:has(.detailControls) .icon { grid-row: 2; }
   .viewer:has(.detailControls) .icon:disabled { display: none; }
   .viewer .detailControls {
@@ -2578,6 +2671,46 @@ button.garmentSource > svg {
   overflow:hidden;
   line-height:0;
 }
+.regionImage[data-move] { cursor: move; }
+.regionPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 10px;
+}
+.regionPair .regionOuter {
+  align-items: center;
+  min-width: 0;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.detailLoupe {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.detailLoupe canvas:not([hidden]) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  min-width: 0;
+  min-height: 0;
+}
+.detailLoupe canvas:not([hidden]) + small {
+  display: none;
+}
+.regionModes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.regionModes .choices { flex: 1; max-width: 230px; }
+.regionModes .link { min-width: 6em; min-height: 36px; padding: 0; }
 .regionControls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2604,17 +2737,28 @@ button.garmentSource > svg {
   padding-top: 10px;
 }
 .modal[open]:has(.regionControls) {
+  --region-preview-height: clamp(140px, 100dvh - 512px, 42dvh);
   gap: 12px;
 }
 .modal:has(.regionControls) .regionOuter { margin: 0; }
 .modal:has(.regionControls) .regionSource {
-  max-height: clamp(144px, 100dvh - 464px, 45dvh);
+  display: block;
+  max-height: var(--region-preview-height);
 }
+.regionPair {
+  height: var(--region-preview-height);
+  grid-template-rows: minmax(0, 1fr);
+}
+.regionPair .regionImage { max-width: 100%; }
 @media (max-width: 599px) {
   .modal[open]:has(.regionControls) {
     padding: 12px;
     gap: 8px;
     max-height: calc(100dvh - 24px);
+  }
+  .modal[open]:has(.regionTools .inline button:nth-child(3)) {
+    --region-preview-height: clamp(116px, 100dvh - 568px, 42dvh);
+    gap: 6px;
   }
   .regionControls {
     gap: 0 16px;
@@ -2628,7 +2772,8 @@ button.garmentSource > svg {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .regionTools button:only-child { grid-column: 1/-1; }
+  .regionTools button:only-child,
+  .regionTools .inline button:nth-child(3):last-child { grid-column: 1/-1; }
   .modal:has(.regionControls) .inline button {
     min-height: 42px;
     font-size: 13px;
@@ -2639,8 +2784,9 @@ button.garmentSource > svg {
     height: clamp(164px, 100dvh - 480px, 510px);
   }
 }
-.regionSource { max-height:45dvh; max-width:100%; width:auto; height:auto; pointer-events:none; }
-.regionImage > span:last-child {
+.regionSource { max-height:45dvh; max-width:100%; width:auto; height:auto; }
+img.regionSource { pointer-events:none; }
+.regionImage > span[aria-hidden='true'] {
   position:absolute;
   border:2px solid white;
   outline:1px solid var(--brand);

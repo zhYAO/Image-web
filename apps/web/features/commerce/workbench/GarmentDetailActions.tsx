@@ -27,6 +27,13 @@ export function GarmentDetailActions({ id, form, uploads, room, focus, box, size
   const duplicate = form.photos.some((p) => p.extract && garmentExtractKey(p.extract) === key);
   const whole = box.w === 1 && box.h === 1;
   const canAdd = photo?.garmentView !== 'detail' && !photo?.extract;
+  const current = form.apparel.fabricFocus;
+  // Adding the exact marked box automatically binds that macro. Only offer
+  // a separate reference when the upload really leaves the mark alone.
+  const separate =
+    focus &&
+    form.apparel.selected.some((id) => id !== 'fabric' && id !== 'size') &&
+    (!current || garmentExtractKey(current) !== key);
   let pixels: ReturnType<typeof detailPixels> | undefined;
   let reason = '';
   if (size) {
@@ -55,20 +62,20 @@ export function GarmentDetailActions({ id, form, uploads, room, focus, box, size
     },
     [],
   );
-  async function handleDetail(add: boolean) {
-    if (active.current || !pixels || (add && (!canAdd || blocked))) return;
+  async function handleDetail(action: 'download' | 'reference' | 'focus') {
+    if (active.current || !pixels || (action !== 'download' && (!canAdd || blocked))) return;
     active.current = true;
     fail('');
     setBusy(true);
     try {
       const copy = await garmentDetail(uploads.gateway, id, box);
       if (!active.current) return;
-      if (!add) {
+      if (action === 'download') {
         saveFile(copy, '实拍局部.png');
         return;
       }
       if (copy.size > MAX_UPLOAD_BYTES) throw Error('局部图超过 10 MB，请缩小选区，或直接下载实拍局部。');
-      if (!uploads.addDetail(copy, { id, box }, focus))
+      if (!uploads.addDetail(copy, { id, box }, action === 'focus'))
         throw Error('参考图已变化，请返回核对原图与剩余名额。');
       close();
     } catch (e) {
@@ -85,7 +92,8 @@ export function GarmentDetailActions({ id, form, uploads, room, focus, box, size
       <small>
         {pixels ? '选区 ' + pixels.w + ' × ' + pixels.h + ' px。' : reason || '等待读取原图尺寸。'}
         下载实拍免费，保留上传图像素。
-        {canAdd ? (focus ? '添加局部可帮助对准选区。' : '') + '添加占 1 张名额，全部 AI 图重新报价。' : ''}
+        {canAdd && !blocked && '添加局部占 1 张名额，受影响的图将重新报价。'}
+        {canAdd && !blocked && separate && '仅补充参考会保留当前微距位置。'}
       </small>
       {canAdd && blocked && <small>{blocked}</small>}
       <div className={s.inline}>
@@ -93,16 +101,26 @@ export function GarmentDetailActions({ id, form, uploads, room, focus, box, size
           type="button"
           className={s.secondary}
           disabled={!pixels || busy}
-          onClick={() => void handleDetail(false)}
+          onClick={() => void handleDetail('download')}
         >
           下载实拍局部
         </button>
+        {canAdd && separate && !blocked && (
+          <button
+            type="button"
+            className={s.secondary}
+            disabled={!pixels || busy}
+            onClick={() => void handleDetail('reference')}
+          >
+            仅补充参考
+          </button>
+        )}
         {canAdd && (
           <button
             type="button"
             className={s.primary}
             disabled={!pixels || busy || !!blocked}
-            onClick={() => void handleDetail(true)}
+            onClick={() => void handleDetail(focus ? 'focus' : 'reference')}
           >
             {focus ? '添加局部并定位微距' : '添加为局部参考'}
           </button>

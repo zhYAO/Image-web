@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { CommerceGateway, ProductRegion } from '@zimage/domain';
 import { garmentDetail } from './garment-detail';
+import { GarmentZoom } from './GarmentZoom';
 import { messageOf } from './uploads';
 import s from './workbench.module.css';
 
@@ -66,9 +67,10 @@ export function GarmentDetailPreview({
       {preview ? (
         <>
           <figcaption>实拍选区</figcaption>
-          {/* Local PNG with the same pixels as the download. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className={s.preview} src={preview} alt="实拍选区" />
+          <GarmentZoom label="实拍">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className={s.preview} src={preview} alt="实拍选区" />
+          </GarmentZoom>
         </>
       ) : (
         children

@@ -2,9 +2,19 @@ import type { CommerceFrame } from '@zimage/domain';
 import type { RasterPixels } from '../images/raster-codecs.mjs';
 import { fitCoverRaster, fitInsideRaster, whiteRaster } from '../images/raster-engine';
 
+// A rendering choice for the current apparel macro, never a request field.
+export type RenderFrame = CommerceFrame & { protectDetailEdges?: boolean };
+
 /** Extend only the edge tones. Increasing the blur toward the outside avoids
  * mirroring a label, inventing a second product, or stretching the source. */
-function extendEdge(canvas: RasterPixels, image: RasterPixels, left: number, top: number, side: -1 | 1) {
+function extendEdge(
+  canvas: RasterPixels,
+  image: RasterPixels,
+  left: number,
+  top: number,
+  side: -1 | 1,
+  protectDetailEdges: boolean,
+) {
   const vertical = canvas.width !== image.width;
   const length = vertical ? image.height : image.width;
   const offset = vertical ? left : top;
@@ -14,8 +24,21 @@ function extendEdge(canvas: RasterPixels, image: RasterPixels, left: number, top
   if (gap <= 0) return;
   const address = (a: number, b: number) => 4 * (vertical ? b * canvas.width + a : a * canvas.width + b);
   const sums = new Uint32Array((length + 1) * 4);
+  // A hard change over a few pixels can be a thread, weave or silhouette.
+  // Blurring it outward grows a visible wedge. Keep this one margin white
+  // instead, leaving the entire fitted source and the opposite side intact.
+  const edgeWindow = 4;
+  const maxToneChange = 24;
   for (let i = 0; i < length; ++i) {
     const src = address(start, i);
+    if (protectDetailEdges) {
+      for (let j = Math.max(0, i - edgeWindow); j < i; ++j) {
+        const neighbor = address(start, j);
+        for (let c = 0; c < 3; ++c) {
+          if (Math.abs(canvas.data[src + c]! - canvas.data[neighbor + c]!) > maxToneChange) return;
+        }
+      }
+    }
     for (let c = 0; c < 4; ++c) {
       sums[4 * (i + 1) + c] = sums[4 * i + c]! + canvas.data[src + c]!;
     }
@@ -36,7 +59,7 @@ function extendEdge(canvas: RasterPixels, image: RasterPixels, left: number, top
 export function frameCommerceRaster(
   source: RasterPixels,
   target: { width: number; height: number },
-  frame: CommerceFrame,
+  frame: RenderFrame,
 ) {
   const { width, height } = target;
   if (frame.fit === 'cover') return fitCoverRaster(source, width, height, frame);
@@ -71,7 +94,8 @@ export function frameCommerceRaster(
     );
   }
   if (transparent) return canvas;
-  extendEdge(canvas, image, left, top, -1);
-  extendEdge(canvas, image, left, top, 1);
+  const protect = frame.fit === 'contain' && !!frame.protectDetailEdges;
+  extendEdge(canvas, image, left, top, -1, protect);
+  extendEdge(canvas, image, left, top, 1, protect);
   return canvas;
 }

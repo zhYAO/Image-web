@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from '@testing-library/react';
 import { commerceDownloadSchema } from '@zimage/domain';
 import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
 import { comparisons } from '@/features/commerce/workbench/Viewer';
+import { inspectionOffset } from '@/features/commerce/workbench/GarmentZoom';
 import { outputsOf } from '@/features/commerce/workbench/delivery';
 import { refPhoto } from '@/features/commerce/workbench/draft';
 import { useProofs } from '@/features/commerce/workbench/useProofs';
@@ -10,6 +11,20 @@ import { completed, draft, id } from './workbench-fixtures';
 
 afterEach(() => sessionStorage.clear());
 describe('workbench final-size proofs', () => {
+  it.each([
+    [600, 600, 1, 600, 600],
+    [600, 300, 1.5, 375, 300],
+    [300, 600, 1.5, 300, 0],
+    [260, 420, 0.1, 0, 420],
+    [424, 116, 5, 424, 69.2],
+    [260, 118.5, 1, 47.75, 118.5],
+  ])('limits the comparison to painted pixels in a %i × %i viewport, ratio %s', (w, h, ratio, x, y) => {
+    for (const sign of [-1, 1]) {
+      const point = inspectionOffset(w, h, ratio, { x: sign * 2000, y: sign * 2000 });
+      expect(point.x).toBeCloseTo(sign * x);
+      expect(point.y).toBeCloseTo(sign * y);
+    }
+  });
   it('does not silently substitute a different primary or lose style or background sources', () => {
     for (const tool of ['detail', 'product-set'] as const) {
       const d = draft(tool);
@@ -189,4 +204,34 @@ it('opts only new, unbranded fabric proofs into bounded detail framing and keeps
   rerender({ task: t });
   act(() => result.current.setFrame(result.current.items[2]!, { fit: 'contain' }));
   expect(fit()).not.toContain('detail');
+});
+it('keeps the ends of a marked macro by default with a reversible per-asset detail fit', async () => {
+  const d = draft('apparel-catalog', 1);
+  d.apparel.selected = ['fabric'];
+  d.apparel.fabricFocus = { id: d.photos[0]!.id!, box: { x: 0.33, y: 0.34, w: 0.33, h: 0.36 } };
+  const t = completed(d),
+    owner = id();
+  const mock = new HttpCommerceGateway(vi.fn());
+  vi.spyOn(mock, 'downloadFile').mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+  const usePanelProofs = (task: typeof t) => useProofs(owner, mock, task, outputsOf(task), 'png');
+  const open = () => renderHook(usePanelProofs, { initialProps: t });
+  const panel = open();
+  expect(panel.result.current.items[0]?.frame?.fit).toBe('contain');
+  act(() => panel.result.current.setFrame(panel.result.current.items[0]!, { fit: 'detail' }));
+  expect(panel.result.current.items[0]?.frame?.fit).toBe('detail');
+  panel.unmount();
+  const again = open();
+  expect(again.result.current.items[0]?.frame?.fit).toBe('detail');
+  const logo = structuredClone(t);
+  logo.apparel!.logoReferenceId = id();
+  again.rerender(logo);
+  expect(again.result.current.items[0]?.frame?.fit).toBe('contain');
+  again.rerender(t);
+  act(() => again.result.current.setFrame(again.result.current.items[0]!, { fit: 'contain' }));
+  expect(again.result.current.items[0]?.frame?.fit).toBe('contain');
+  const was = structuredClone(t);
+  was.apparel!.presentation!.version = 12;
+  was.id = id();
+  again.rerender(was);
+  expect(again.result.current.items[0]?.frame?.fit).toBe('detail');
 });

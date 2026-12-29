@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   commerceFrameSchema,
   garmentDefaultFrame,
+  garmentAllowsDetail,
   type CommerceFrame,
   type CommerceGateway,
   type CommerceTask,
@@ -13,8 +14,7 @@ function readFrame(key: string, fallback: CommerceFrame): CommerceFrame {
   try {
     const value = sessionStorage.getItem(key);
     if (!value) return fallback;
-    const stored = commerceFrameSchema.parse(JSON.parse(value));
-    return stored.fit === 'detail' ? fallback : stored;
+    return commerceFrameSchema.parse(JSON.parse(value));
   } catch {
     return fallback;
   }
@@ -60,7 +60,12 @@ export function useProofs(
       const key = frameKey(root, o);
       const fallback = garmentDefaultFrame(task.apparel, o.slot, task.brief.description);
       const currentFrame = frames[key] ?? readFrame(key, fallback);
-      const frame = currentFrame.fit === 'detail' ? fallback : currentFrame;
+      const frame =
+        currentFrame.fit === 'detail' &&
+        fallback.fit !== 'detail' &&
+        !garmentAllowsDetail(task.apparel, o.slot, task.brief.description)
+          ? fallback
+          : currentFrame;
       const identifier = proofKey(key, format, frame);
       requests.push({ key: identifier, slotId: o.id, generationId: o.image.generationId, frame });
       return { ...o, frame, proof: proofs[identifier] ?? {} };

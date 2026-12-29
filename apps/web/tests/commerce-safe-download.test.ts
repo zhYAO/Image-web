@@ -114,6 +114,128 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     assertNoExternalWritesOrGeneration();
   });
 
+  it('shares the verified apparel photo across proof, ZIP, long and single while authorizing each export', async () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero'];
+    task = { ...completed(d), id: ids.task };
+    const row = {
+      storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01',
+    };
+    boundary.generation.mockResolvedValue({ error: null, data: row });
+    const read = (mode: string) => POST(request({ mode, safeExport: undefined, selections: task.selections }), context());
+    const proof = await read('proof');
+    expect(proof.status).toBe(200);
+    const bytes = Buffer.from(await proof.arrayBuffer());
+    for (const mode of ['zip', 'long', 'single']) {
+      const next = await read(mode);
+      expect(next.status).toBe(200);
+      const payload = Buffer.from(await next.arrayBuffer());
+      if (mode === 'single') expect(payload).toEqual(bytes);
+    }
+    expect(boundary.generation).toHaveBeenCalledTimes(4);
+    expect(boundary.verified).toHaveBeenCalledTimes(4);
+    expect(boundary.rpc.mock.calls.map(([, args]) => args.p_operation))
+      .toEqual(['get', 'get', 'export', 'get', 'export', 'get', 'export']);
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+
+    for (const invalid of [{ asset_expires_at: '2001-01-01' }, { asset_status: 'deleted' }, { status: 'failed' }]) {
+      boundary.generation.mockResolvedValueOnce({ error: null, data: { ...row, ...invalid } });
+      expect((await read('single')).status).toBe(410);
+    }
+    boundary.verified.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'unauthorized' } });
+    expect((await read('zip')).status).toBe(401);
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+    row.storage_path = crypto.randomUUID() + '.png';
+    expect((await read('single')).status).toBe(200);
+    expect(boundary.direct).toHaveBeenCalledTimes(2);
+    expect(boundary.invoke).not.toHaveBeenCalled();
+  });
+  it('keeps authorized older apparel exports separate from current proofs and ignores expired cache entries', async () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero'];
+    task = { ...completed(d), id: ids.task };
+    task.apparel!.presentation!.version = 15;
+    const old = task.selections.map(({ slotId, generationId }) => ({ slotId, generationId }));
+    const row = {
+      storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01',
+    };
+    boundary.generation.mockResolvedValue({ error: null, data: row });
+    const read = (mode: string, revision = 1) =>
+      POST(request({ mode, safeExport: undefined, selections: old, revision }), context());
+    expect((await read('proof')).status).toBe(200);
+    expect((await read('single', 2)).status).toBe(409);
+    task.selections[0]!.generationId = crypto.randomUUID();
+    expect((await read('proof')).status).toBe(409);
+    task.archived = true;
+    expect((await read('single')).status).toBe(200);
+    expect(boundary.direct).toHaveBeenCalledTimes(2);
+    expect(boundary.rpc.mock.calls.filter(([, args]) => args.p_operation === 'export')).toHaveLength(1);
+    row.asset_expires_at = '2020-01-01';
+    expect((await read('single')).status).toBe(410);
+    expect(boundary.direct).toHaveBeenCalledTimes(2);
+  });
+  it('evicts a garment image that expired during a slow storage read', async () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero'];
+    task = { ...completed(d), id: ids.task };
+    const row = { storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: new Date(Date.now() + 5_000).toISOString() };
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      boundary.generation.mockResolvedValue({ error: null, data: row });
+      boundary.direct.mockImplementationOnce(async () => {
+        clock.mockReturnValue(Date.parse(row.asset_expires_at));
+        return { data: new Response(Buffer.from(source)).body, error: null };
+      });
+      const proof = () => POST(request({ mode: 'proof', safeExport: undefined, selections: task.selections }), context());
+      expect((await proof()).status).toBe(410);
+      row.asset_expires_at = '2099-01-01';
+      expect((await proof()).status).toBe(200);
+      expect(boundary.direct).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it('protects white margins only on new marked apparel macros in proofs, single and long exports', async () => {
+    const d = draft('apparel-catalog', 2);
+    d.apparel.selected = ['fabric'];
+    d.description = '蕾丝袖口';
+    boundary.generation.mockResolvedValue({ error: null, data: {
+      storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01',
+    } });
+    d.settings = { ...d.settings, aspectRatio: '3:4' };
+    d.photos[0]!.garmentView = 'front';
+    d.photos[1]!.garmentView = 'detail';
+    d.photos[1]!.extract = { id: d.photos[0]!.id!, box: { x: 0.2, y: 0.3, w: 0.3, h: 0.4 } };
+    source = await solid(240, 360, '#ffffff', [[238, 178, 2, 3, '#000000']]);
+    const render = async (mode: string) => {
+      const result = await POST(request({
+        safeExport: undefined, mode, selections: task.selections,
+        frames: { [task.slots[0]!.id]: { fit: 'contain' } },
+      }), context());
+      expect(result.status).toBe(200);
+      const { data, info } = await rgb(new Uint8Array(await result.arrayBuffer()));
+      expect([info.width, info.height]).toEqual([240, 320]);
+      const column = (x: number) => Math.min(...Array.from({ length: info.height }, (_, y) => data[(y * info.width + x) * 3]!));
+      expect(column(225)).toBeLessThan(100);
+      return column(226);
+    };
+    task = { ...completed(d), id: ids.task };
+    expect(await render('proof')).toBeLessThan(255);
+    d.apparel.fabricFocus = d.photos[1]!.extract;
+    const crop = d.photos.pop()!;
+    task = { ...completed(d), id: ids.task };
+    expect(await render('proof')).toBe(255);
+    d.photos.push(crop);
+    task = { ...completed(d), id: ids.task };
+    for (const mode of ['proof', 'single', 'long']) expect(await render(mode)).toBe(255);
+    task.apparel!.presentation!.version = 15;
+    task.slots[0]!.referenceIds = [...task.brief.productReferenceIds];
+    expect(await render('single')).toBeLessThan(255);
+  });
   it('restricts detail fitting to unlocked new fabric shots before fetching assets or recording exports', async () => {
     const check = (mode: string) =>
       POST(
@@ -130,6 +252,7 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     const d = draft('apparel-catalog');
     d.description = '';
     d.apparel.productName = '针织开衫';
+    d.settings = { ...d.settings, aspectRatio: '3:4' };
     d.apparel.selected = ['hero'];
     task = { ...completed(d), id: ids.task };
     expect((await check('single')).status).toBe(400);
@@ -157,6 +280,33 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     const implicitExport = await POST(request({ ...implicit, mode: 'single' }), context());
     expect(await implicitProof.arrayBuffer()).toEqual(rendered);
     expect(await implicitExport.arrayBuffer()).toEqual(rendered);
+    // A belt tip within the 6% edge must survive every default export of a marked shot.
+    d.apparel.fabricFocus = { id:d.photos[0]!.id!,box:{x:0.3,y:0.36,w:0.3,h:0.42} };
+    task = { ...completed(d), id: ids.task };
+    delete task.editor;
+    const marked = { safeExport:undefined, selections:task.selections };
+    const full = await POST(request({ ...marked, mode:'proof',frames:{[task.slots[0]!.id]:{fit:'contain'}} }),context());
+    const expected = await full.arrayBuffer();
+    expect(full.status).toBe(200);
+    expect(Buffer.compare(Buffer.from(expected), Buffer.from(rendered))).not.toBe(0);
+    const topPixel = async (bytes: ArrayBuffer) => {
+      const { data, info } = await rgb(new Uint8Array(bytes));
+      const start = 3 * Math.floor(info.width / 2);
+      return Array.from(data.subarray(start, start + 3));
+    };
+    expect(await topPixel(expected)).toEqual([0,255,0]);
+    expect(await topPixel(rendered)).toEqual([18,52,86]);
+    for (const mode of ['proof','single']) {
+      const response = await POST(request({...marked,mode}),context());
+      expect(response.status).toBe(200);
+      expect(Buffer.compare(Buffer.from(await response.arrayBuffer()), Buffer.from(expected))).toBe(0);
+    }
+    const optIn = await check('proof');
+    expect(optIn.status).toBe(200);
+    expect(await optIn.arrayBuffer()).toEqual(rendered);
+    task.apparel!.presentation!.version = 12;
+    const prior = await POST(request({ ...marked,mode:'proof' }),context());
+    expect(await prior.arrayBuffer()).toEqual(rendered);
     assertNoExternalWritesOrGeneration();
   });
 

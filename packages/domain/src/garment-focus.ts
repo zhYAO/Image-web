@@ -64,6 +64,30 @@ export function detailDirections(
     const position = half
       ? '从观看者角度只取原画面' + side + '，画面中轴与' + opposite + '区域留在框外。'
       : '按画面' + side + '的实际选区取景，不因部件靠边而移动选区。';
+    if (version >= 11 && !linked) {
+      const scale = (n: number) => Math.round(10 / n) / 10;
+      const center = '选区中心在原片横向' + pct(box.x + box.w / 2) + '、纵向' + pct(box.y + box.h / 2) + '。';
+      return {
+        photo:
+          boundaries +
+          position +
+          center +
+          '取景范围相对原片横向放大约' +
+          scale(box.w) +
+          '倍、竖向放大约' +
+          scale(box.h) +
+          '倍。倍率只表示范围，面料保持等比。' +
+          (closeFlap
+            ? version >= 12
+              ? '微距镜头正对单个胸袋，袋盖两端靠近画幅两边。' +
+                (side === '左侧' ? '右边停在' : '左边停在') +
+                '袋边与衣身中线之间，只见少量相邻织物。另一边保留袋旁原有窄边，上边从袋盖上方的布面开始，下边以框内可见的袋身为止。原有斜边、袋角和袋盖扣件按原样保留，衣领和中线排扣完全在画面之外。'
+              : '单个胸袋近摄，袋盖两端靠近画幅两边。以袋盖和扣位为准，原有斜边和切角逐一保留。画面内侧在袋边外一小段布面处结束，不越过相邻开合线。'
+            : pocket
+              ? '只拍选区内单个胸袋的可见部分，保留原有袋角。'
+              : ''),
+      };
+    }
     return {
       photo:
         boundaries +

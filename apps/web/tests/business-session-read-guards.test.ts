@@ -27,7 +27,7 @@ const createdAt = '2026-10-08T00:00:00Z';
 // Supabase DB/Auth/Storage boundaries are mocked, not the guards or handlers.
 // Child rows intentionally remain visible after the business parent deletes;
 // PostgreSQL policy enforcement is separately covered by database fixtures.
-function fixture(options: { status?: string; owner?: string; verified?: boolean; failSessionRead?: boolean } = {}) {
+function fixture(options: { status?: string; owner?: string; verified?: boolean; failSessionRead?: boolean; failReferenceRead?: boolean; expires?: string } = {}) {
   const brief = { name: '历史商品', facts: '', sellingPoints: '', platform: 'taobao' as const,
     placement: '商品展示', productReferenceIds: [referenceId], styleReferenceIds: [] };
   const settings = { provider: 'openai', model: 'gpt-image-2.6-flare', aspectRatio: '1:1' as const, resolution: '1K' as const };
@@ -47,7 +47,7 @@ function fixture(options: { status?: string; owner?: string; verified?: boolean;
     generations: [{ id: generationId, batch_id: batchId, status: 'succeeded', asset_status: 'active',
       asset_expires_at: '2099-01-01T00:00:00Z', storage_bucket: 'generated', storage_path: 'synthetic/generated.png' }],
     reference_uploads: [{ id: referenceId, user_id: userId, session_id: sessionId, status: 'active',
-      upload_expires_at: '2099-01-01T00:00:00Z', storage_bucket: 'uploads', storage_path: 'synthetic/reference.png' }],
+      upload_expires_at: options.expires ?? '2099-01-01T00:00:00Z', storage_bucket: 'uploads', storage_path: 'synthetic/reference.png' }],
   };
   const progress = { id: batchId, createdAt, updatedAt: createdAt,
     items: [{ id: batch.items[0]!.id, status: 'submitted', total: 1, succeeded: 1, failed: 0, processing: 0, review: 0 }] };
@@ -58,7 +58,8 @@ function fixture(options: { status?: string; owner?: string; verified?: boolean;
     const filters: Record<string, unknown> = {};
     const result = () => ({
       data: (rows[table] ?? []).filter(row => Object.entries(filters).every(([key, value]) => row[key] === value)),
-      error: table === 'sessions' && options.failSessionRead ? { message: 'read unavailable' } : null,
+      error: (table === 'sessions' && options.failSessionRead) ||
+        (table === 'reference_uploads' && options.failReferenceRead) ? { message: 'read unavailable' } : null,
     });
     const query = {
       select: () => query,
@@ -117,5 +118,30 @@ describe.each([
   });
   it('fails closed when parent verification cannot complete', async () => {
     await expect(read(fixture({ failSessionRead: true }).client)).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('original reference access', () => {
+  const read = (id = referenceId) =>
+    referenceUrl(new Request('https://example.test'), { params: Promise.resolve({ id }) });
+  it.each(['failReferenceRead', 'failSessionRead'] as const)('does not mark an unavailable lookup as missing for %s', async (option) => {
+    boundary.client = fixture({ [option]: true }).client;
+    const result = await read();
+    expect(result.status).toBe(503);
+    expect(await result.json()).toMatchObject({ code: 'service_not_ready', retryable: true });
+    expect(boundary.sign).not.toHaveBeenCalled();
+  });
+  it('keeps an absent photo inaccessible without suggesting an automatic retry', async () => {
+    const result = await read(crypto.randomUUID());
+    expect(result.status).toBe(404);
+    expect(await result.json()).toMatchObject({ code: 'not_found', retryable: false });
+    expect(boundary.sign).not.toHaveBeenCalled();
+  });
+  it.each(['2000-01-01T00:00:00Z', 'invalid'])('never signs an expired or unverifiable date %s', async (expires) => {
+    boundary.client = fixture({ expires }).client;
+    const result = await read();
+    expect(result.status).toBe(410);
+    expect(await result.json()).toMatchObject({ code: 'asset_expired', retryable: false });
+    expect(boundary.sign).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GARMENT_PHOTO_VERSION,
   commercePlanSchema,
   compileCommerceSlot,
   garmentSlotFrame,
@@ -43,7 +44,7 @@ describe('evidence for new garment shots', () => {
     const knit = sample('米色镂空针织开衫');
     const p = buildPlan(knit),
       [cover, turn, detail, look] = prompts(p);
-    expect(p.apparel?.presentation?.version).toBe(10);
+    expect(p.apparel?.presentation?.version).toBe(17);
     expect(cover).toContain('垂直俯拍');
     for (const shot of [cover, turn]) {
       expect(shot).toContain('组内');
@@ -197,7 +198,7 @@ describe('optional true detail references', () => {
     expect(prompts(p)[0]).not.toContain('组内');
     expect(chargeableSlots(again, p)).toEqual([]);
     again.apparel.latestCamera = true;
-    expect(buildPlan(again).apparel!.presentation!.version).toBe(10);
+    expect(buildPlan(again).apparel!.presentation!.version).toBe(GARMENT_PHOTO_VERSION);
     expect(chargeableSlots(again, buildPlan(again))).toContain(v7.slots[0]!.id);
     again.apparel.latestCamera = false;
     expect(chargeableSlots(again, buildPlan(again))).toEqual([]);
@@ -466,5 +467,670 @@ describe('obscured sleeves and tight framing', () => {
     old.apparel.latestCamera = true;
     expect(prompts(buildPlan(old))[0]).toContain('只露可见的内袖面');
     expect(chargeableSlots(old, buildPlan(old))).toEqual(t.slots.map((s) => s.id));
+  });
+});
+
+describe('using the right field of view for each garment photograph', () => {
+  it('separates a marked close-up from the full-garment checklist, including when the name is ambiguous', () => {
+    const d = sample('米白色短袖针织衫');
+    d.apparel.fabricFocus = { id: d.photos[0]!.id!, box: { x: 0.4, y: 0.38, w: 0.26, h: 0.31 } };
+    const p = buildPlan(d);
+    const [cover, , macro] = prompts(p);
+    expect(macro).toContain('选区中心在原片横向53%、纵向53.5%');
+    expect(macro).toContain('竖向放大约3.2倍');
+    expect(macro).toContain('上下端点');
+    expect(macro).not.toMatch(/逐一对照可见裁片|干净中性背景|版型比例|纽扣数量|穿着姿态/);
+    expect(cover).toContain('版型比例');
+    d.apparel.edits.fabric = '拍袖口和接缝，黑色背景，保留边缘';
+    expect(shots(d)[2]).toContain('拍袖口和接缝，黑色背景');
+    expect(shots(d)[2]).not.toMatch(/上下端点|填满四边/);
+  });
+
+  it('sends only the exact attached crop to a macro, followed by the optional logo', () => {
+    const d = withCrop();
+    d.photos[0]!.garmentView = 'back';
+    const target = d.photos[1]!.extract!;
+    d.photos.unshift({
+      ...refPhoto(id(), 'product'),
+      garmentView: 'detail',
+      extract: { ...target, box: { ...box, y: 0 } },
+    });
+    d.photos.push(refPhoto(id(), 'logo'));
+    d.apparel.fabricFocus = target;
+    const p = buildPlan(d),
+      [cover, , macro] = prompts(p);
+    expect(macro).toMatch(/^.*以第1张实拍裁片/);
+    expect(macro).toContain('背面');
+    expect(macro).toContain('第2张仅为透明');
+    expect(macro).not.toMatch(/第[34]张|相对原片横向放大|多图是同款|不增加件数|只核实原件/);
+    expect(cover).toContain('以第2张');
+    expect(cover).toContain('第1张是第2张');
+    const ids = d.photos.map((ph) => ph.id!);
+    expect(p.brief.productReferenceIds).toEqual(ids.slice(0, 3));
+    expect(p.slots.map((s) => s.referenceIds)).toEqual([ids, ids, ids.slice(2), ids]);
+    expect(commercePlanSchema.safeParse(p).success).toBe(true);
+    for (const wrong of [ids, [ids[0]!, ids[3]!], [ids[2]!], [id(), ids[3]!], ids.slice(2).reverse()]) {
+      const forged = structuredClone(p);
+      forged.slots[2]!.referenceIds = wrong;
+      expect(commercePlanSchema.safeParse(forged).success).toBe(false);
+    }
+    const older = structuredClone(p);
+    older.apparel!.presentation!.version = 15;
+    expect(commercePlanSchema.safeParse(older).success).toBe(false);
+    older.slots[2]!.referenceIds = ids;
+    expect(commercePlanSchema.safeParse(older).success).toBe(true);
+    expect(prompts(older)[2]).toContain('以第3张实拍裁片');
+    expect(prompts(older)[2]).toContain('第2张只核实原件');
+    expect(prompts(older)[2]).toContain('第4张仅为透明');
+    expect(prompts(older)[0]).toBe(cover);
+    d.apparel.fabricFocus = { id: d.photos[2]!.id!, box };
+    expect(buildPlan(d).slots[2]!.referenceIds).toEqual(ids);
+    const subregion = shots(d)[2]!;
+    expect(subregion).toContain('第3张实拍校正旋转后');
+    expect(subregion).not.toContain('以第3张实拍裁片');
+    d.apparel.edits.fabric = '禁止背面';
+    expect(() => buildPlan(d)).toThrow(/选区|背面/);
+  });
+
+  it('keeps the full brief at ten photos and restricts only the selected shot, even when reordered', () => {
+    const d = withCrop();
+    d.apparel.order = ['fabric', 'hero', 'outfit', 'angles', 'size'];
+    for (let i = 2; i < 10; i++) d.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'front' });
+    const parent = d.photos[0]!.id!;
+    d.apparel.fabricFocus = { id: parent, box: { ...box, x: box.x + 1e-10 } };
+    const task = completed(d);
+    expect(task.brief.productReferenceIds).toHaveLength(10);
+    expect(task.slots[0]!.referenceIds).toEqual([d.photos[1]!.id]);
+    expect(task.slots[1]!.referenceIds).toEqual(task.brief.productReferenceIds);
+    const forged = buildPlan(d);
+    expect(commercePlanSchema.safeParse(forged).success).toBe(true);
+    forged.slots[1]!.referenceIds = [d.photos[1]!.id!];
+    expect(commercePlanSchema.safeParse(forged).success).toBe(false);
+    const same = fromTask(task, 'adjust');
+    expect(chargeableSlots(same, buildPlan(same))).toEqual([]);
+    for (const mark of [
+      undefined,
+      { id: parent, box: { ...box, y: box.y + 0.01 } },
+      { id: d.photos[2]!.id!, box },
+    ]) {
+      same.apparel.fabricFocus = mark;
+      const moved = buildPlan(same);
+      expect(moved.slots[0]!.referenceIds).toEqual(task.brief.productReferenceIds);
+      expect(chargeableSlots(same, moved)).toEqual([task.slots[0]!.id]);
+    }
+    const old = structuredClone(task);
+    old.apparel!.presentation!.version = 15;
+    old.slots[0]!.referenceIds = [...task.brief.productReferenceIds];
+    const replay = fromTask(old, 'adjust');
+    expect(buildPlan(replay).slots[0]!.referenceIds).toEqual(old.slots[0]!.referenceIds);
+    expect(chargeableSlots(replay, buildPlan(replay))).toEqual([]);
+    replay.apparel.latestCamera = true;
+    expect(buildPlan(replay).slots[0]!.referenceIds).toEqual([d.photos[1]!.id]);
+    expect(chargeableSlots(replay, buildPlan(replay))).toEqual(task.slots.map((s) => s.id));
+  });
+
+  it('keeps the visible seam and occlusion when presenting a profile, a tied coat and a hanging skirt', () => {
+    const side = sample('直筒牛仔裤', 'side');
+    expect(shots(side)[1]).toContain('侧缝两边');
+    expect(shots(sample('牛仔半裙', 'side'))[1]).not.toContain('侧缝两边');
+    expect(shots(sample('直筒裤', 'front'))[1]).not.toContain('侧缝两边');
+    const belt = sample('系带短外套');
+    expect(shots(belt)[1]).toContain('带尾相对下摆');
+    expect(shots(belt)[2]).not.toContain('带尾相对下摆');
+    expect(shots(sample('连衣裙'))[1]).toContain('对应层的透光');
+    expect(shots(sample('网纱拖尾长裙'))[0]).not.toContain('对应层的透光');
+    const coat = sample('格纹外套');
+    coat.description = '去掉围巾和包';
+    expect(shots(coat)[3]).toContain('原片被围巾遮住');
+    expect(shots(coat)[2]).not.toContain('原片被围巾遮住');
+    coat.description = '保留围巾';
+    expect(shots(coat)[3]).not.toContain('原片被围巾遮住');
+  });
+
+  it('retains a paid matching macro when adding a different swatch for the whole garment', () => {
+    const form = withCrop();
+    form.apparel.fabricFocus = form.photos[1]!.extract;
+    form.apparel.selected = ['hero', 'fabric', 'outfit'];
+    const old = completed(form);
+    const edit = fromTask(old, 'adjust');
+    edit.photos.push({
+      ...refPhoto(id(), 'product'),
+      garmentView: 'detail',
+      extract: { id: edit.photos[0]!.id!, box: { ...box, x: 0.58 } },
+    });
+    const plan = buildPlan(edit);
+    expect(plan.slots[1]).toEqual(old.slots[1]);
+    expect(prompts(plan)[1]).toEqual(prompts(old)[1]);
+    expect(chargeableSlots(edit, plan)).toEqual([old.slots[0]!.id, old.slots[2]!.id]);
+    expect(plan.slots[0]!.referenceIds).toEqual(edit.photos.map((p) => p.id));
+    expect(plan.slots[2]!.referenceIds).toEqual(edit.photos.map((p) => p.id));
+    edit.apparel.fabricFocus = edit.photos[2]!.extract;
+    expect(chargeableSlots(edit, buildPlan(edit))).toEqual(old.slots.map((s) => s.id));
+  });
+  it('does not change the v10 quote on replay, or change an unrelated module when moving a mark', () => {
+    const d = withCrop();
+    d.apparel.fabricFocus = d.photos[1]!.extract;
+    const task = completed(d);
+    expect(task.apparel!.presentation!.version).toBe(GARMENT_PHOTO_VERSION);
+    const move = fromTask(task, 'adjust');
+    move.apparel.fabricFocus = { id: d.photos[0]!.id!, box: { ...box, x: 0.32 } };
+    expect(chargeableSlots(move, buildPlan(move))).toEqual([task.slots[2]!.id]);
+    task.apparel!.presentation!.version = 10;
+    task.slots[2]!.referenceIds = [...task.brief.productReferenceIds];
+    const before = fromTask(task, 'adjust');
+    expect(prompts(buildPlan(before))).toEqual(prompts(task));
+    expect(prompts(task)[2]).toContain('逐一对照可见裁片');
+    expect(chargeableSlots(before, buildPlan(before))).toEqual([]);
+    before.apparel.latestCamera = true;
+    const switched = buildPlan(before);
+    expect(switched.apparel!.presentation!.version).toBe(GARMENT_PHOTO_VERSION);
+    expect(chargeableSlots(before, switched)).toEqual(task.slots.map((s) => s.id));
+    before.apparel.latestCamera = false;
+    expect(prompts(buildPlan(before))).toEqual(prompts(task));
+  });
+});
+
+describe('visible side and local boundaries', () => {
+  it('keeps a profile tied to its own input on reorder, replays the other view and never promotes it to a full back', () => {
+    const d = sample('直筒长裤', 'side');
+    d.photos[0]!.sideFacing = 'back';
+    d.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'side', sideFacing: 'front' });
+    const p = buildPlan(d);
+    expect(p.apparel!.presentation!.inputs.map((v) => v.sideFacing)).toEqual(['back', 'front']);
+    const [cover, angle] = prompts(p);
+    expect(cover).toContain('依据实拍侧后方');
+    expect(cover).not.toContain('依据实拍侧前方');
+    expect(angle).toContain('依据实拍侧前方');
+    expect(angle).toContain('以第2张');
+    const old = completed(d),
+      next = fromTask(old, 'adjust');
+    expect(overlay(next)).toEqual(['back', 'front']);
+    expect(chargeableSlots(next, buildPlan(next))).toEqual([]);
+    next.photos.reverse();
+    expect(shots(next)[0]).toContain('依据实拍侧前方');
+    next.apparel.edits.angles = '主拍背面';
+    expect(() => buildPlan(next)).toThrow(/背面/);
+    expect(fromTask(old, 'reuse').photos.every((q) => !q.sideFacing)).toBe(true);
+    function overlay(f: Form) {
+      return formSchema.parse(f).photos.map((q) => q.sideFacing);
+    }
+  });
+  it('uses an expressly requested profile across multiple sources and refuses an opposite-only reference', () => {
+    const d = sample('棕色短外套', 'side');
+    d.photos[0]!.sideFacing = 'back';
+    d.apparel.edits.angles = '只拍侧前方';
+    expect(() => buildPlan(d)).toThrow(/侧前方/);
+    d.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'side', sideFacing: 'front' });
+    expect(shots(d)[1]).toContain('以第2张');
+    d.apparel.edits.angles = '主拍侧后方';
+    expect(shots(d)[1]).toContain('以第1张');
+    d.apparel.edits.angles = '不要侧后方';
+    expect(shots(d)[1]).toContain('以第2张');
+    d.apparel.edits.fabric = '主拍侧前方';
+    d.apparel.fabricFocus = { id: d.photos[0]!.id!, box };
+    expect(() => buildPlan(d)).toThrow(/选区/);
+  });
+  it('validates profile labels at the API and falls back to an available view for an excluded angle', () => {
+    const d = sample('夹克', 'side');
+    d.photos[0]!.sideFacing = 'back';
+    const p = buildPlan(d);
+    p.apparel!.presentation!.inputs[0]!.view = 'front';
+    expect(commercePlanSchema.safeParse(p).success).toBe(false);
+    const legacy = buildPlan(d);
+    legacy.apparel!.presentation!.version = 11;
+    expect(commercePlanSchema.safeParse(legacy).success).toBe(false);
+    d.apparel.edits.hero = '不要背面';
+    expect(() => buildPlan(d)).toThrow(/侧后方|侧面/);
+    d.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'side', sideFacing: 'front' });
+    expect(shots(d)[0]).toContain('依据实拍侧前方');
+    d.apparel.fabricFocus = { id: d.photos[0]!.id!, box };
+    d.apparel.edits.fabric = '禁止背面';
+    expect(() => buildPlan(d)).toThrow(/选区/);
+    d.apparel.edits.fabric = '';
+    expect(shots(d)[2]).toContain('依据实拍侧后方');
+  });
+  it('handles the direction of a side detail through its parent and respects locked shots', () => {
+    const d = withCrop();
+    d.photos[0]!.garmentView = 'side';
+    d.photos[0]!.sideFacing = 'front';
+    d.apparel.edits.fabric = '只拍侧面';
+    expect(shots(d)[2]).toContain('依据实拍侧前方');
+    d.apparel.edits.angles = '保持原视角';
+    expect(shots(d)[1]).not.toContain('裤管从膝下');
+    d.apparel.edits.fabric = '不要正面';
+    expect(() => buildPlan(d)).toThrow(/侧前方|侧面|排除/);
+  });
+  it('derives the four edges from the requested pocket, not a fixed product or the other garment modules', () => {
+    const d = sample('工装上衣', 'front');
+    d.apparel.fabricFocus = { id: d.photos[0]!.id!, box: { x: 0.59, y: 0.33, w: 0.2, h: 0.29 } };
+    d.apparel.edits.fabric = '画面右侧胸袋袋盖';
+    expect(shots(d)[2]).toContain('左边停在');
+    expect(shots(d)[2]).not.toMatch(/只收一颗|右边停在/);
+    expect(shots(d)[0]).not.toContain('左边停在');
+    d.apparel.fabricFocus.box.x = 0.13;
+    d.apparel.edits.fabric = '画面左侧胸袋袋盖';
+    expect(shots(d)[2]).toContain('右边停在');
+    d.apparel.edits.fabric = '胸袋袋盖连同门襟';
+    expect(shots(d)[2]).not.toContain('右边停在');
+    d.apparel.edits.fabric = '两个胸袋袋盖';
+    expect(shots(d)[2]).not.toContain('右边停在');
+  });
+  it('borrows pattern only from unoccluded matching panels of a checked garment, when a distinct scarf is excluded', () => {
+    const d = sample('格纹大衣');
+    d.description = '去掉围巾和帽子';
+    expect(shots(d)[3]).toContain('未遮挡的同料衣片');
+    d.description = '保留围巾';
+    expect(shots(d)[3]).not.toContain('未遮挡的同料衣片');
+    d.apparel.productName = '围巾领格纹外套';
+    d.description = '去掉围巾';
+    expect(shots(d)[3]).not.toContain('未遮挡的同料衣片');
+  });
+});
+describe('verified garment surfaces, camera 13', () => {
+  it('keeps the texture on the garment instead of reciting the excluded pattern as part of an outfit', () => {
+    const d = sample('灰白大格纹外套');
+    d.description = '敞开穿着，保留可见黑扣，去掉围巾和包';
+    const now = shots(d);
+    expect(now[3]).toContain('一一对应');
+    expect(now[3]).toContain('两条原有衣边');
+    expect(now[3]).toContain('未遮挡的同料衣片');
+    expect(now[3]).not.toContain('格纹、细长条');
+    expect(now[3]).not.toMatch(/只有一枚|只留一颗|仅一粒/);
+    expect(now[3]).toContain('包带');
+    expect(now[0]).toContain('格纹、细长条');
+    const old = completed(d);
+    old.apparel!.presentation!.version = 12;
+    const replay = fromTask(old, 'adjust');
+    expect(prompts(buildPlan(replay))).toEqual(prompts(old));
+    expect(prompts(old)[3]).toContain('格纹、细长条');
+    expect(prompts(old).slice(0, 3)).toEqual(now.slice(0, 3));
+    expect(chargeableSlots(replay, buildPlan(replay))).toEqual([]);
+  });
+  it.each(['格纹大衣', '条纹夹克', 'checked coat', 'striped jacket'])(
+    'only uses the pattern of %s when there is an explicit removable layer',
+    (name) => {
+      const d = sample(name);
+      d.description = 'remove the scarf';
+      expect(shots(d)[3]).toContain('一一对应');
+      expect(shots(d)[3]).not.toContain('两条原有衣边');
+      d.apparel.edits.outfit = '保留围巾，扣起来';
+      expect(shots(d)[3]).not.toContain('一一对应');
+      d.apparel.edits.outfit = '去掉包，围巾保留';
+      expect(shots(d)[3]).not.toContain('一一对应');
+      d.apparel.edits.outfit = '保持原视角';
+      expect(shots(d)[3]).not.toContain('一一对应');
+    },
+  );
+  it('never opens a closed placket or projects the styling of an excluded layer onto a sewn panel', () => {
+    const d = sample('格纹外套');
+    d.description = '去掉围巾，保持敞开';
+    d.apparel.edits.outfit = '不要敞开，扣好外套';
+    expect(shots(d)[3]).not.toContain('两条原有衣边');
+    d.apparel.edits.outfit = '扣好外套';
+    expect(shots(d)[3]).not.toContain('两条原有衣边');
+    d.apparel.edits.outfit = '';
+    d.description = '不要敞开，去掉围巾';
+    expect(shots(d)[3]).not.toContain('两条原有衣边');
+    for (const other of ['拼接围巾领格纹夹克', '纯色大衣', '披肩式条纹外套']) {
+      d.apparel.productName = other;
+      d.description = '去掉围巾和披肩，保留大衣本身的异料拼接';
+      expect(shots(d)[3]).not.toContain('一一对应');
+    }
+  });
+  it('keeps button coordinates separate from styling instructions, including on replay', () => {
+    const d = sample('灰白格纹外套');
+    d.description = '去掉围巾，敞开穿着';
+    const edges = '两条原有衣边';
+    const originals = shots(d);
+    for (const location of [
+      '以这枚扣上下的主料核对整件衣物的颜色和格纹大小。',
+      '黑扣上方是大格纹',
+      '第一枚扣上边有撞色缝线',
+      '保留纽扣上的雕花',
+      '明扣上印有字母',
+      '扣上面是浅色的格纹',
+    ]) {
+      d.apparel.edits.outfit = location;
+      const current = shots(d);
+      expect(current[3], location).toContain(edges);
+      expect(current[3]).toContain(location);
+      expect(current.slice(0, 3)).toEqual(originals.slice(0, 3));
+    }
+    const old = completed(d);
+    old.apparel!.presentation!.version = 16;
+    expect(prompts(old)[3]).not.toContain(edges);
+    const replay = fromTask(old, 'adjust');
+    expect(prompts(buildPlan(replay))).toEqual(prompts(old));
+    expect(chargeableSlots(replay, buildPlan(replay))).toEqual([]);
+    d.apparel.edits.outfit = '';
+    d.description = '去掉围巾，敞开穿着，保留纽扣上的花纹';
+    expect(shots(d)[3]).toContain(edges);
+    d.description = '去掉围巾，黑扣上方是浅色格纹';
+    expect(shots(d)[3]).not.toContain(edges);
+    d.description = '去掉围巾，扣好外套';
+    d.apparel.edits.outfit = '敞开前襟，不要扣上';
+    expect(shots(d)[3]).toContain(edges);
+    d.photos[0]!.garmentView = 'back';
+    d.apparel.edits.outfit = '保留黑扣上方的缝线';
+    d.description = '去掉围巾，敞开穿着';
+    expect(shots(d)[3]).not.toContain(edges);
+  });
+  it('still respects genuine closure requests even next to a button position', () => {
+    const d = sample('条纹夹克');
+    d.description = '去掉围巾，敞开穿着';
+    for (const instruction of [
+      '请扣上',
+      '扣上外套',
+      '扣上第一颗',
+      '扣上下一颗',
+      '扣上下面的扣子',
+      '扣上左边的暗扣',
+      '只扣上面一颗',
+      '只扣上面的纽扣',
+      '扣上方形纽扣',
+      '扣上最上面那枚，保留衣扣上的花纹',
+      '扣上方有条纹，扣上衣服',
+      '扣紧',
+      '扣好',
+      '拉上拉链',
+      '不要敞开',
+      '不要打开门襟',
+      '不要敞开，也不要扣上最上面的扣子',
+      'worn closed',
+    ]) {
+      d.apparel.edits.outfit = instruction;
+      expect(shots(d)[3], instruction).not.toContain('两条原有衣边');
+    }
+  });
+  it('levels the hanger and translates both matching cuffs sideways, keeping a real high-low edge', () => {
+    const d = sample('直筒长裤', 'side');
+    d.photos[0]!.sideFacing = 'back';
+    const [cover, angle, macro, look] = shots(d);
+    expect(angle).toContain('裤脚最低点');
+    expect(angle).toContain('侧缝两边');
+    expect(angle).toContain('依据实拍侧后方');
+    expect(angle).not.toContain('从膝下逐渐');
+    for (const other of [cover, macro, look]) expect(other).not.toContain('裤脚最低点');
+    d.apparel.edits.angles = '左边裤脚高于右边，保留原有不等长设计';
+    expect(shots(d)[1]).not.toMatch(/裤脚最低点|同一高度|从膝下逐渐/);
+    d.apparel.edits.angles = '保持原视角';
+    expect(shots(d)[1]).not.toContain('裤脚最低点');
+    d.apparel.edits.angles = '';
+    d.apparel.productName = '高低摆长裙';
+    expect(shots(d)[1]).not.toContain('裤脚最低点');
+    d.apparel.productName = '直筒长裤';
+    const legacy = buildPlan(d);
+    legacy.apparel!.presentation!.version = 12;
+    expect(prompts(legacy)[1]).toContain('从膝下逐渐');
+  });
+});
+describe('the excluded part of the photograph', () => {
+  it.each([
+    '去掉围巾上的标签',
+    '去掉围巾的流苏',
+    '去掉围巾领上的污点',
+    'remove the tag on the scarf',
+    'remove the scarf print',
+    '去掉包上的贴纸',
+  ])('does not strip the whole accessory for %s', (text) => {
+    const d = sample('格纹外套');
+    d.description = text;
+    for (const shot of shots(d)) expect(shot).not.toMatch(/原片被围巾遮住|包带、扣环|一一对应/);
+  });
+  it('separates items in a list in either language without treating sewn edges as separate garments', () => {
+    const d = sample('格纹外套');
+    d.description = '围巾和挎包都去掉';
+    expect(shots(d)[3]).toContain('一一对应');
+    expect(shots(d)[3]).toContain('包带');
+    d.description = 'remove the scarf and bag';
+    expect(shots(d)[3]).toContain('一一对应');
+    expect(shots(d)[3]).toContain('包带');
+    d.description = '只去掉包带上的贴纸，保留这个包';
+    expect(shots(d)[3]).not.toContain('包带、扣环');
+  });
+});
+describe('the item inside an attached detail', () => {
+  it('maps the field to the actual fabric, not the wearer, shoes or road in the sample', () => {
+    const d = withCrop();
+    d.photos[0]!.garmentView = 'back';
+    d.apparel.productName = '九分牛仔裤';
+    d.apparel.fabricFocus = d.photos[1]!.extract;
+    d.apparel.fabricFocus!.box = { x: 0.39, y: 0.69, w: 0.2, h: 0.14 };
+    d.apparel.selected = ['fabric'];
+    const plan = buildPlan(d);
+    const detail = prompts(plan)[0]!;
+    expect(detail).toContain('以第1张实拍裁片');
+    expect(detail).toContain('空裤管');
+    expect(detail).toContain('画面中只有商品');
+    expect(detail).not.toContain('四边所见物');
+    plan.apparel!.presentation!.version = 12;
+    expect(prompts(plan)[0]).toContain('四边所见物');
+    const top = withCrop();
+    top.apparel.fabricFocus = top.photos[1]!.extract;
+    expect(shots(top)[2]).not.toContain('空裤管');
+    expect(shots(top)[2]).toContain('画面中只有商品');
+    expect(shots(top)[0]).not.toContain('画面中只有商品');
+    top.apparel.edits.fabric = '保持原机位';
+    expect(shots(top)[2]).toContain('沿用原片机位');
+    expect(shots(top)[2]).not.toContain('平放');
+  });
+});
+
+describe('separating overlapping surfaces and trouser legs', () => {
+  it('traces an outer layer to visible seams without copying its styling accessory', () => {
+    const d = sample('格纹外套');
+    d.description = '保留原有明扣，敞开穿着，去掉围巾、帽子和包';
+    const p = buildPlan(d);
+    const now = prompts(p);
+    expect(now[3]).toContain('袖窿');
+    expect(now[3]).toContain('衣扣');
+    expect(now[3]).toContain('独立垂挂');
+    expect(now[3]).not.toMatch(/灰白|单个扣|只保留一|所有衣片都/);
+    p.apparel!.presentation!.version = 13;
+    expect(prompts(p)[3]).not.toContain('独立垂挂');
+    expect(prompts(p).slice(0, 3)).toEqual(now.slice(0, 3));
+    for (const name of ['撞色拼接格纹外套', '条纹背心', '无袖格纹连衣裙', 'striped sleeveless jacket']) {
+      d.apparel.productName = name;
+      expect(shots(d)[3]).not.toContain('独立垂挂');
+    }
+    d.apparel.productName = '条纹西装';
+    d.apparel.garment = 'top';
+    d.description = '去掉围巾';
+    expect(shots(d)[3]).toContain('独立垂挂');
+    d.apparel.edits.outfit = '保留围巾';
+    expect(shots(d)[3]).not.toContain('独立垂挂');
+    d.apparel.edits.outfit = '固定机位';
+    expect(shots(d)[3]).not.toContain('独立垂挂');
+  });
+
+  it.each([
+    '去掉包但保留围巾',
+    '去掉帽子并留下围巾',
+    '去掉围巾扣上的吊牌',
+    '不要去掉围巾',
+    '去掉外套的围巾图案',
+    'remove the bag and keep the scarf',
+    'remove the scarf buckle',
+  ])('keeps excluded neighbours and subparts local in %s', (text) => {
+    const d = sample('格纹外套');
+    d.description = text;
+    expect(shots(d)[3]).not.toMatch(/独立垂挂|整条移除|一一对应/);
+  });
+  it.each([
+    '去掉围巾，保留包',
+    '围巾和包都去掉',
+    '保留包并移除围巾',
+    'keep the bag and remove the scarf',
+    '不保留围巾',
+  ])('still removes explicitly rejected accessories in %s', (text) => {
+    const d = sample('格纹外套');
+    d.description = text;
+    expect(shots(d)[3]).toContain('独立垂挂');
+  });
+  it('organises the two openings of a side view without inferring a complete rear or a shorter leg', () => {
+    const d = sample('直筒长裤', 'side');
+    const current = buildPlan(d);
+    const now = prompts(current);
+    expect(now[1]).toContain('背景缝隙');
+    expect(now[1]).toContain('侧缝两边');
+    expect(now[1]).not.toMatch(/腿向画面左|腿向画面右|同一竖直平面/);
+    expect(now.filter((s) => s.includes('背景缝隙'))).toHaveLength(1);
+    current.apparel!.presentation!.version = 13;
+    expect(prompts(current)[1]).toContain('同一竖直平面');
+    expect(prompts(current).filter((_, i) => i !== 1)).toEqual(now.filter((_, i) => i !== 1));
+    d.apparel.edits.angles = '原款一高一低，保留高低差';
+    expect(shots(d)[1]).not.toContain('同一高度');
+    d.apparel.edits.angles = '按实物平铺';
+    expect(shots(d)[1]).not.toContain('横杆');
+    d.apparel.edits.angles = '保留裤管重叠，禁止分开两条裤腿';
+    expect(shots(d)[1]).not.toMatch(/背景缝隙|横向移开|平行错开/);
+    d.apparel.edits.angles = '只露一只裤脚';
+    expect(shots(d)[1]).not.toMatch(/背景缝隙|横向移开|两道原有/);
+    d.apparel.edits.angles = '';
+    for (const name of ['半身裙', '假两件裤裙', '连衣裙', '背带裤套装']) {
+      d.apparel.productName = name;
+      expect(shots(d)[1]).not.toContain('背景缝隙');
+    }
+  });
+  it('lets a single side trouser shot use a table without overriding a request or duplicating a flat cover', () => {
+    const d = sample('棉质七分裤', 'side');
+    d.apparel.selected = ['angles'];
+    d.photos[0]!.sideFacing = 'front';
+    const plan = buildPlan(d);
+    expect(prompts(plan)[0]).toContain('依据实拍侧前方');
+    expect(prompts(plan)[0]).toContain('近侧外缝朝上');
+    expect(prompts(plan)[0]).not.toMatch(/挂钩|横杆|垂坠/);
+    plan.apparel!.presentation!.version = 13;
+    expect(prompts(plan)[0]).toContain('横杆');
+    d.apparel.selected = ['hero', 'angles'];
+    expect(shots(d)[1]).toContain('横杆');
+    d.apparel.selected = ['angles'];
+    for (const request of [
+      '平视',
+      '挂拍',
+      '隐形人台',
+      '不允许平铺',
+      '保持原角度',
+      '按原机位拍',
+      '只露一只裤脚',
+      'eye-level',
+      'no overhead',
+    ]) {
+      d.apparel.edits.angles = request;
+      expect(shots(d)[0], request).not.toContain('近侧外缝朝上');
+    }
+    d.apparel.edits.angles = '平铺，保持裤管重叠';
+    expect(shots(d)[0]).not.toMatch(/背景缝隙|错开少许/);
+    d.apparel.productName = '百褶裙';
+    d.apparel.edits.angles = '';
+    expect(shots(d)[0]).not.toContain('近侧外缝朝上');
+  });
+  it('settles the local trouser fabric only on eligible, unlocked and static views', () => {
+    const d = withCrop();
+    d.photos[0]!.garmentView = 'back';
+    d.apparel.productName = '浅蓝牛仔裤';
+    d.apparel.fabricFocus = d.photos[1]!.extract;
+    const p = buildPlan(d);
+    const now = prompts(p);
+    expect(now[2]).toContain('接触台面');
+    expect(now[2]).not.toContain('四边所见物');
+    p.apparel!.presentation!.version = 13;
+    expect(prompts(p)[2]).not.toContain('接触台面');
+    expect(prompts(p).filter((_, i) => i !== 2)).toEqual(now.filter((_, i) => i !== 2));
+    for (const restriction of [
+      '禁止平铺',
+      '不要俯拍',
+      '按原机位',
+      '挂拍',
+      '保持原视角',
+      'no flat lay',
+      'eye level',
+      '保留卷边开口的弧度',
+    ]) {
+      d.apparel.edits.fabric = restriction;
+      expect(shots(d)[2], restriction).not.toContain('接触台面');
+    }
+    d.apparel.edits.fabric = '';
+    d.apparel.productName = '长裙';
+    expect(shots(d)[2]).not.toContain('接触台面');
+  });
+});
+
+describe('trouser framing across the table and the real detail field', () => {
+  it('keeps the photographed panel and the space between leg hems independent of left or right', () => {
+    for (const sideFacing of [undefined, 'back', 'front'] as const) {
+      const d = sample('牛仔直筒裤', 'side');
+      d.photos[0]!.sideFacing = sideFacing;
+      d.apparel.selected = ['angles'];
+      const plan = buildPlan(d);
+      const current = prompts(plan)[0]!;
+      expect(current).toContain('三角形台面');
+      expect(current).toContain('侧缝两边');
+      expect(current).not.toMatch(/画面左|画面右|裤口朝左|裤口朝右|横杆/);
+      if (sideFacing) expect(current).toContain(sideFacing === 'back' ? '依据实拍侧后方' : '依据实拍侧前方');
+      plan.apparel!.presentation!.version = 14;
+      expect(prompts(plan)[0]).toContain('腰头按原侧向叠放');
+      expect(prompts(plan)[0]).not.toContain('三角形台面');
+    }
+  });
+  it('does not add a leg, separate a fold, level an asymmetric hem or move a locked view', () => {
+    const d = sample('休闲裤', 'side');
+    d.apparel.selected = ['angles'];
+    for (const request of [
+      '平铺，只看一条裤管',
+      '保持原有重叠',
+      '按原机位',
+      '不要分开',
+      'keep the cuffs together',
+      '仅展示左裤脚',
+      '平铺，保留裤腿自然交叉',
+    ]) {
+      d.apparel.edits.angles = request;
+      expect(shots(d)[0], request).not.toMatch(/三角形台面|背景缝隙|两道裤脚|两个独立裤脚/);
+    }
+    d.apparel.edits.angles = '单边卷起，保留原长';
+    expect(shots(d)[0]).toContain('不拉齐');
+    expect(shots(d)[0]).not.toContain('同一高度');
+    d.apparel.edits.angles = '';
+    for (const name of ['单腿运动裤', 'single-leg trousers', '连脚打底裤', '裤裙', '半身裙']) {
+      d.apparel.productName = name;
+      expect(shots(d)[0], name).not.toMatch(/三角形台面|背景缝隙/);
+    }
+    d.apparel.productName = '七分裤';
+    d.apparel.selected = ['hero', 'angles'];
+    expect(shots(d).join('')).not.toContain('三角形台面');
+  });
+  it('uses a one-sided or a wide real crop as-is without prescribing a cuff count', () => {
+    for (const crop of [
+      { x: 0.4, y: 0.69, w: 0.16, h: 0.14 },
+      { x: 0.43, y: 0.74, w: 0.05, h: 0.08 },
+    ]) {
+      const d = withCrop();
+      d.apparel.productName = '浅蓝牛仔裤';
+      d.photos[0]!.garmentView = 'back';
+      d.photos[1]!.extract!.box = crop;
+      d.apparel.fabricFocus = d.photos[1]!.extract;
+      const p = buildPlan(d);
+      const now = prompts(p);
+      expect(now[2]).toContain('横向不能只取其中一边');
+      expect(now[2]).toContain('不补另一边');
+      expect(now[2]).not.toMatch(/两个裤口|两只裤脚|三角形台面/);
+      p.apparel!.presentation!.version = 14;
+      expect(prompts(p)[2]).toContain('若选区含裤脚');
+      expect(prompts(p).filter((_, i) => i !== 2)).toEqual(now.filter((_, i) => i !== 2));
+      d.apparel.edits.fabric = '只展示后腰的皮标与暗线';
+      expect(shots(d)[2]).not.toMatch(/裤脚|裤管|翻边|裤口/);
+      d.apparel.edits.fabric = '按原机位';
+      expect(shots(d)[2]).not.toContain('横向不能只取其中一边');
+    }
+  });
+  it('does not infer a hem from a high pocket crop or an unrelated garment', () => {
+    const d = withCrop();
+    d.apparel.productName = '水洗宽腿裤';
+    d.photos[1]!.extract!.box = { x: 0.38, y: 0.12, w: 0.3, h: 0.17 };
+    d.apparel.fabricFocus = d.photos[1]!.extract;
+    expect(shots(d)[2]).not.toMatch(/裤脚|裤管|翻边|裤口/);
+    d.apparel.productName = '水洗牛仔裙';
+    expect(shots(d)[2]).not.toContain('横向不能只取其中一边');
   });
 });

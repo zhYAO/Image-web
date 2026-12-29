@@ -1,10 +1,10 @@
 import assets from '../../build/commerce-type-assets.json';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { captionLines, captionUnits, type CommerceCaption, type CommerceFrame } from '@zimage/domain';
+import { captionLines, captionUnits, type CommerceCaption } from '@zimage/domain';
 import { compositeOnWhite, whiteRaster } from '../images/raster-engine';
 import type { RasterPixels } from '../images/raster-codecs.mjs';
-import { frameCommerceRaster } from './commerce-framing';
+import { frameCommerceRaster, type RenderFrame } from './commerce-framing';
 
 // The standalone server and web tests both start in apps/web. Reuse the
 // exact files Next traces, without looking outside the packaged release.
@@ -84,7 +84,7 @@ async function renderTitle(text: string, width: number, height: number, ink: str
 export async function renderPanel(
   source: RasterPixels,
   target: { width: number; height: number },
-  frame: CommerceFrame,
+  frame: RenderFrame,
   caption?: CommerceCaption,
 ) {
   if (!caption) return frameCommerceRaster(source, target, frame);

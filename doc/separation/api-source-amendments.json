@@ -46,8 +46,8 @@
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "7d42f0e638fbaffbbb1bac9069f88e9ee8a1876b0aa62a3d28bc84bd12509519",
-      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals. Restrict detail to eligible apparel fabric shots and use the same default fit for proof and export on version 8 or newer."
+      "afterSha256": "5b8981538a1878c5a88ae59efb9d01ecf4cdc456657736c5f7a6125f54c5ee80",
+      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals. Use the same framing for proof and download. Only unlocked apparel fabric slots without a logo allow detail fit from version 8. Marked regions default to contain from version 13 while still allowing an explicit detail fit on eligible slots. For marked apparel macros from version 16, extend only smooth tones and leave high-contrast margins white on contain exports. The private rendering flag is never a request field. Recheck authorization and expiry on every apparel request. Reuse source bytes only for the current selected result. Keep separately authorized older exports on fresh reads. Bound active apparel transfers to 90s per request and stop after 20s without progress."
     },
     {
       "path": "/api/creative-batches/[id]/download",
@@ -62,6 +62,13 @@
       "beforeSha256": "62151088c961bc2026d1216d161b555dccf70674a4efa9d270d6decb228aed89",
       "afterSha256": "135edee8b426a5640abeef34279c850e50de409e33446e326f836d3499868fff",
       "reason": "V2.1 adds X-Import-Source to distinguish direct images from product-page extractions. The existing origin, verified owner, private no-store and binary content requirements still apply."
+    },
+    {
+      "path": "/api/references/[id]/asset-url",
+      "source": "apps/web/app/api/references/[id]/asset-url/route.ts",
+      "beforeSha256": "9e53d57ffe1e09d6eb3761d78387c55fa5a6bf69e628fd001b27189d29365a6e",
+      "afterSha256": "38f6393ebc3f6591f1d2b880d03020a99c904fc4added41cf6aa686819d7187d",
+      "reason": "Return the documented 503 on failed reference or session lookups. Keep missing and inaccessible rows indistinguishable, and reject invalid expiry before signing."
     }
   ]
 }

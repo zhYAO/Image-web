@@ -67,7 +67,7 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
       '/api/creative-tasks/mock-apparel-render', '/api/creative-tasks/mock-apparel-render/download',
     ]);
     expect(amendments.routes.map(route => route.path).sort()).toEqual([
-      '/api/chat', '/api/commerce/import-url', '/api/creative-batches/[id]/download', '/api/creative-tasks/[id]/download', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/uploads',
+      '/api/chat', '/api/commerce/import-url', '/api/creative-batches/[id]/download', '/api/creative-tasks/[id]/download', '/api/creative-tasks/mock-apparel-render', '/api/creative-text/optimize', '/api/health/providers', '/api/references/[id]/asset-url', '/api/uploads',
     ]);
     for (const route of retainedRoutes) {
       // The reviewed hashes use Git's LF source, including on CRLF checkouts.

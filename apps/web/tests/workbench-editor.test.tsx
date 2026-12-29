@@ -155,6 +155,8 @@ describe('V2.1 editor', () => {
     expect(submit).not.toHaveBeenCalled();
   });
   async function seeRegion(action: string) {
+    if (!vi.isMockFunction(HTMLCanvasElement.prototype.getContext))
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     click(action);
     const dialog = await screen.findByRole('dialog');
     const img = await within(dialog).findByRole('img', { name: '选区原图' });
@@ -162,6 +164,76 @@ describe('V2.1 editor', () => {
     fireEvent.load(img);
     return within(dialog);
   }
+  it('previews the measured selection and lets the user fit, undo and nudge without creating an order', async () => {
+    const { data, ready, upload, submit, create } = props('apparel-catalog');
+    ready();
+    const draw = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage: draw,
+    } as unknown as CanvasRenderingContext2D);
+    const collect = vi.spyOn(details, 'garmentDetail');
+    render(<Editor {...data} />);
+    const region = await seeRegion('框选微距位置');
+    const original = region.getByRole('img', { name: '选区原图' });
+    expect(region.getByRole('img', { name: '实拍选区预览' })).toBeVisible();
+    expect(draw).toHaveBeenLastCalledWith(
+      original,
+      150,
+      225,
+      700,
+      1050,
+      0,
+      0,
+      expect.any(Number),
+      expect.any(Number),
+    );
+    const move = region.getByRole('button', { name: '移框' });
+    fireEvent.click(move);
+    expect(move).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.keyDown(move, { key: 'ArrowRight' });
+    fireEvent.keyDown(move, { key: 'ArrowUp', shiftKey: true });
+    expect(draw).toHaveBeenLastCalledWith(
+      original,
+      151,
+      215,
+      700,
+      1050,
+      0,
+      0,
+      expect.any(Number),
+      expect.any(Number),
+    );
+    fireEvent.click(region.getByRole('button', { name: '扩至 3:4' }));
+    expect(region.getByText(/789 × 1052/)).toBeVisible();
+    expect(draw).toHaveBeenLastCalledWith(
+      original,
+      107,
+      214,
+      789,
+      1052,
+      0,
+      0,
+      expect.any(Number),
+      expect.any(Number),
+    );
+    fireEvent.click(region.getByRole('button', { name: '撤销扩框' }));
+    expect(region.getByText(/700 × 1050/)).toBeVisible();
+    expect(draw).toHaveBeenLastCalledWith(
+      original,
+      151,
+      215,
+      700,
+      1050,
+      0,
+      0,
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(collect).not.toHaveBeenCalled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
   it('keeps a real detail download local and adds a bound reference only by explicit request', async () => {
     const { data, ready, upload, submit, create, initial } = props('apparel-catalog');
     ready();
@@ -182,7 +254,7 @@ describe('V2.1 editor', () => {
       expect.objectContaining({ w: 0.26 }),
     );
     await screen.findByText(/已框选.*左侧/);
-    expect(await screen.findByText(/已附选区实拍/)).toBeVisible();
+    expect(await screen.findByText(/已附选区实拍.*微距只参考该局部/)).toBeVisible();
     expect(screen.queryByText(/可能拍到框外/)).toBeNull();
     expect(screen.getByText('微距 · 图 2 局部，取自图 1')).toBeVisible();
     click('查看面料与工艺微距的参考图 2');
@@ -207,6 +279,50 @@ describe('V2.1 editor', () => {
     expect(screen.getByRole('button', { name: '查看面料与工艺微距的参考图 1' })).toBeVisible();
     expect(screen.queryByRole('button', { name: '查看面料与工艺微距的参考图 2' })).toBeNull();
     expect(upload).toHaveBeenCalledOnce();
+  });
+  it('adds other garment evidence without replacing the macro or creating an order', async () => {
+    const { initial, data, ready, upload, create, submit } = props('apparel-catalog');
+    ready();
+    const area = { id: initial.photos[0]!.id!, box: { x: 0.32, y: 0.14, w: 0.28, h: 0.22 } };
+    initial.apparel.selected = ['outfit', 'fabric'];
+    initial.apparel.productName = '格纹大衣';
+    initial.photos[0]!.garmentView = 'worn';
+    initial.description = '去掉围巾';
+    initial.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'detail', extract: area });
+    initial.apparel.fabricFocus = area;
+    vi.spyOn(details, 'garmentDetail').mockResolvedValue(file('外套扣位.png'));
+    render(<Editor {...data} />);
+    const dialog = await seeRegion('调整微距选区');
+    expect(dialog.queryByRole('button', { name: '仅补充参考' })).toBeNull();
+    fireEvent.change(dialog.getByLabelText(/宽度/), { target: { value: '17' } });
+    fireEvent.click(dialog.getByRole('button', { name: '仅补充参考' }));
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('button', { name: /选择第 3 张服装照片/ })).toBeVisible();
+    expect(await screen.findByText('微距 · 图 2 局部，取自图 1')).toBeVisible();
+    expect(screen.getByText(/已框选图/)).toHaveTextContent('微距只参考该局部');
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('only offers a separate upload when useful and distinct from the current macro', async () => {
+    const { initial, data, ready, upload } = props('apparel-catalog');
+    ready();
+    initial.apparel.fabricFocus = { id: initial.photos[0]!.id!, box: { x: 0.21, y: 0.21, w: 0.18, h: 0.32 } };
+    render(<Editor {...data} />);
+    const dialog = await seeRegion('调整微距选区');
+    expect(dialog.queryByRole('button', { name: '仅补充参考' })).toBeNull();
+    fireEvent.change(dialog.getByLabelText(/高度/), { target: { value: '25' } });
+    expect(dialog.getByRole('button', { name: '仅补充参考' })).toBeEnabled();
+    expect(upload).not.toHaveBeenCalled();
+  });
+  it('keeps a macro-only editor free of unrelated reference choices', async () => {
+    const { initial, data, ready, upload } = props('apparel-catalog');
+    ready();
+    initial.apparel.selected = ['fabric'];
+    render(<Editor {...data} />);
+    const dialog = await seeRegion('框选微距位置');
+    expect(dialog.queryByRole('button', { name: '仅补充参考' })).toBeNull();
+    expect(dialog.getByRole('button', { name: '添加局部并定位微距' })).toBeEnabled();
+    expect(upload).not.toHaveBeenCalled();
   });
   it('can add a detail without requesting a macro but never from a closed dialog or replaced source', async () => {
     const { initial, data, ready, upload, submit } = props('apparel-catalog');
@@ -244,6 +360,7 @@ describe('V2.1 editor', () => {
     expect(dialog.getByRole('button', { name: '添加局部并定位微距' })).toBeDisabled();
     expect(dialog.getByRole('button', { name: '下载实拍局部' })).toBeEnabled();
     expect(dialog.getByText(/已满/)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: '仅补充参考' })).toBeNull();
     fireEvent.click(dialog.getByRole('button', { name: '仅标位置' }));
     expect(await screen.findByText(/已框选图/)).toHaveTextContent(/可能拍到框外/);
     expect(screen.getByText(/已框选图/)).not.toHaveTextContent(/添加局部/);
@@ -270,6 +387,7 @@ describe('V2.1 editor', () => {
     initial.description = '去掉围巾和包';
     render(<Editor {...data} />);
     expect(await screen.findByText(/会分开处理.*围巾.*包.*请补/)).toBeVisible();
+    expect(screen.getByText(/避开围巾或披肩的边缘/)).toBeVisible();
     expect(submit).not.toHaveBeenCalled();
   });
   it('shows the rail before charging and warns about requesting the same hanger view twice', async () => {
@@ -284,6 +402,29 @@ describe('V2.1 editor', () => {
     expect(await screen.findByText(/两张都.*挂拍/)).toBeVisible();
     set('首屏展示方式', 'flat');
     await waitFor(() => expect(screen.queryByText(/两张都.*挂拍/)).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('labels the visible side without carrying a direction to a front photo or charging', async () => {
+    const { data, ready, create, submit } = props('apparel-catalog');
+    ready();
+    render(<Editor {...data} />);
+    const view = '第 1 张服装照片的视图';
+    set(view, 'side');
+    expect(screen.getByLabelText(view)).toHaveAccessibleDescription(/前袋.*侧前方.*后袋.*侧后方/);
+    expect(screen.getByText(/拿不准时保留/)).toBeVisible();
+    set(view, 'side-back');
+    expect(screen.queryByText(/拿不准时保留/)).toBeNull();
+    expect(screen.getByLabelText(view)).toHaveValue('side-back');
+    expect((await screen.findAllByText(/侧后方.*图 1/)).length).toBeGreaterThan(0);
+    set(view, 'front');
+    expect(screen.queryAllByText(/侧后方.*图 1/)).toHaveLength(0);
+    set(view, 'side');
+    expect(screen.getByLabelText(view)).toHaveValue('side');
+    expect(screen.getByLabelText(view)).toHaveAccessibleDescription(/核对方向/);
+    set(view, 'side-front');
+    expect(screen.queryByText(/拿不准时保留/)).toBeNull();
+    expect(screen.getByLabelText(view)).not.toHaveAttribute('aria-describedby');
+    expect(create).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
   });
   it('previews the actual garment view, blocks unsupported views and does not carry a detail label to a replacement', async () => {

@@ -2,7 +2,8 @@ import {zipEntryHeaders,zipDirectory} from '@zimage/domain';
 import { crc32 } from 'node:zlib';
 import { renderPanel } from './commerce-caption';
 import { pictureSketch } from './commerce-inspection';
-import type { CommerceSlot, CommerceFrame, CommerceCaption, CommerceInspection } from '@zimage/domain';
+import type { RenderFrame } from './commerce-framing';
+import type { CommerceSlot, CommerceCaption, CommerceInspection } from '@zimage/domain';
 import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle';
 import { compositeOnWhite, decodeRaster, RASTER_LIMITS, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
 import { inspectRaster } from '../images/raster-header';
@@ -10,7 +11,7 @@ import { ApiRouteError } from '@/server/api-error';
 import { renderCommerceSafePng } from './commerce-safe-export';
 
 export type ExportFormat = 'jpg' | 'png';
-export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number; target?: { width: number; height: number }; focus?: { x:number; y:number }; frame?: CommerceFrame; caption?:CommerceCaption }
+export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number; target?: { width: number; height: number }; focus?: { x:number; y:number }; frame?: RenderFrame; caption?:CommerceCaption }
 
 // GPT's portrait / landscape canvases are 2:3 and 3:2. Use the largest
 // integer crop with the requested ratio and never upscale the original.
@@ -25,7 +26,7 @@ export function commerceCropTarget(source: Uint8Array, ratio: CommerceSlot['aspe
   return { width: x * units, height: y * units };
 }
 
-export async function renderCommerceImage(source: Uint8Array, format: ExportFormat, target?: { width: number; height: number }, focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8', frame?: CommerceFrame, caption?:CommerceCaption, inspect=false): Promise<{ bytes: Uint8Array; width: number; height: number; inspection?:CommerceInspection }> {
+export async function renderCommerceImage(source: Uint8Array, format: ExportFormat, target?: { width: number; height: number }, focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8', frame?: RenderFrame, caption?:CommerceCaption, inspect=false): Promise<{ bytes: Uint8Array; width: number; height: number; inspection?:CommerceInspection }> {
   if (safeExport) {
     if (format !== 'png' || target) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '安全导出只支持无裁切的单张 PNG。' });
     return renderCommerceSafePng(source);
@@ -45,7 +46,7 @@ export async function renderCommerceImage(source: Uint8Array, format: ExportForm
   });
 }
 
-export function prepareStitchSource(bytes: Uint8Array, target?: ExportImage['target'], focus?: ExportImage['focus'], frame?: CommerceFrame,caption?:CommerceCaption) {
+export function prepareStitchSource(bytes: Uint8Array, target?: ExportImage['target'], focus?: ExportImage['focus'], frame?: RenderFrame,caption?:CommerceCaption) {
   const meta = inspectRaster(bytes, RASTER_LIMITS);
   const width = target?.width ?? (meta.orientation >= 5 ? meta.height : meta.width);
   const height = target?.height ?? (meta.orientation >= 5 ? meta.width : meta.height);

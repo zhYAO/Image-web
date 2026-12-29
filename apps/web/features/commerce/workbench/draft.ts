@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   directionSchema,
   garmentViewSchema,
+  sideFacingSchema,
   garmentFocusSchema,
   GARMENT_PHOTO_VERSION,
   garmentCoverId,
@@ -38,6 +39,7 @@ export const photoSchema = z.object({
   region: productRegionSchema.optional(),
   view: photoViewSchema.optional(),
   garmentView: garmentViewSchema.optional(),
+  sideFacing: sideFacingSchema.optional(),
   extract: garmentFocusSchema.optional(),
   report: sampleReportSchema.optional(),
   // Public camera choices only, never the source receipt or its prices.
@@ -165,7 +167,16 @@ export const garmentVersion = (form: Form) =>
 export const garmentInputs = (form: Form) =>
   form.photos.flatMap((p) =>
     p.role === 'product' && p.purpose !== 'excluded' && p.id
-      ? [{ id: p.id, view: p.garmentView ?? ('auto' as const), ...(p.extract && { extract: p.extract }) }]
+      ? [
+          {
+            id: p.id,
+            view: p.garmentView ?? ('auto' as const),
+            ...(p.garmentView === 'side' &&
+              p.sideFacing &&
+              garmentVersion(form) >= 12 && { sideFacing: p.sideFacing }),
+            ...(p.extract && { extract: p.extract }),
+          },
+        ]
       : [],
   );
 export const sizePhotoId = (form: Form) =>
@@ -490,6 +501,7 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
       for (const photo of draft.photos) {
         const input = apparel.presentation?.inputs.find((input) => input.id === photo.id);
         photo.garmentView = input?.view;
+        photo.sideFacing = input?.sideFacing;
         if (input?.extract) photo.extract = input.extract;
       }
       Object.assign(draft.apparel, {

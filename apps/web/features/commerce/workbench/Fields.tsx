@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -16,7 +16,7 @@ import { garmentViews, garmentViewSchema, type CommerceGateway, type CommercePla
 import { CreativeTextField } from '../CreativeTextField';
 import { Modal } from './Shell';
 import { countRole, uploadLimit, type Uploads } from './uploads';
-import type { Change, Form, Photo } from './draft';
+import { garmentVersion, type Change, type Form, type Photo } from './draft';
 import s from './workbench.module.css';
 
 export type EditorFields = {
@@ -183,7 +183,7 @@ export function Reference({
   name: string;
   onExpired?: () => void;
   passive?: boolean;
-  onDimensions?: (width: number, height: number) => void;
+  onDimensions?: (width: number, height: number, image: HTMLImageElement) => void;
   className?: string;
 }) {
   const [state, set] = useState<{ url?: string; error?: string }>({});
@@ -231,7 +231,7 @@ export function Reference({
       alt={name}
       onLoad={
         onDimensions
-          ? (e) => onDimensions(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+          ? (e) => onDimensions(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight, e.currentTarget)
           : undefined
       }
       onError={() => {
@@ -271,6 +271,11 @@ export function Pictures({
   const index = Math.max(0, Math.min(selected, list.length - 1));
   const current = list[index];
   const linked = current?.id && list.some((p) => p.extract?.id === current.id);
+  const sideHintId = useId();
+  const labelView =
+    role === 'product' && form.tool === 'apparel-catalog' && !form.apparel.legacyCamera && !current?.error;
+  const canFace = labelView && garmentVersion(form) >= 12;
+  const plainSide = canFace && current?.garmentView === 'side' && !current.sideFacing && !current.extract;
   const multiple = list.length > 1;
   const queued = list.filter((p) => !p.id && !p.error).length;
   const otherError = list.findIndex((p, i) => i !== index && !!p.error);
@@ -497,28 +502,47 @@ export function Pictures({
               </div>
             </div>
           </div>
-          {role === 'product' &&
-            form.tool === 'apparel-catalog' &&
-            !form.apparel.legacyCamera &&
-            !current.error && (
-              <label className={s.inlineChoice}>
-                <span>第 {index + 1} 张视图</span>
-                <select
-                  aria-label={`第 ${index + 1} 张服装照片的视图`}
-                  value={current.garmentView ?? 'auto'}
-                  disabled={!!current.extract}
-                  onChange={(e) =>
-                    uploads.setPhoto(current.key, { garmentView: garmentViewSchema.parse(e.target.value) })
-                  }
-                >
-                  {garmentViewSchema.options.map((view) => (
-                    <option key={view} value={view} disabled={!!linked && view === 'detail'}>
-                      {garmentViews[view]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+          {labelView && (
+            <label className={s.inlineChoice}>
+              <span>第 {index + 1} 张视图</span>
+              <select
+                aria-label={`第 ${index + 1} 张服装照片的视图`}
+                aria-describedby={plainSide ? sideHintId : undefined}
+                value={
+                  current.garmentView === 'side' && current.sideFacing && canFace
+                    ? 'side-' + current.sideFacing
+                    : (current.garmentView ?? 'auto')
+                }
+                disabled={!!current.extract}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  const sideFacing =
+                    value === 'side-back' ? 'back' : value === 'side-front' ? 'front' : undefined;
+                  uploads.setPhoto(current.key, {
+                    garmentView: sideFacing ? 'side' : garmentViewSchema.parse(value),
+                    sideFacing,
+                  });
+                }}
+              >
+                {garmentViewSchema.options.map((view) => (
+                  <option key={view} value={view} disabled={!!linked && view === 'detail'}>
+                    {garmentViews[view]}
+                  </option>
+                ))}
+                {canFace && (
+                  <optgroup label="侧面朝向">
+                    <option value="side-front">侧前方</option>
+                    <option value="side-back">侧后方</option>
+                  </optgroup>
+                )}
+              </select>
+            </label>
+          )}
+          {plainSide && (
+            <small id={sideHintId} role="status">
+              主要露出前襟或前袋，选“侧前方”。主要露出后片或后袋，选“侧后方”。拿不准时保留“侧面”，出图后核对方向。
+            </small>
+          )}
           {current.extract && (
             <small>
               实拍局部，取自图 {list.findIndex((p) => p.id === current.extract?.id) + 1}，随原图一起移除。

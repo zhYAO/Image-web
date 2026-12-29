@@ -45,8 +45,15 @@ export function garmentConstraints(
   checkSupport = false,
 ) {
   text = text.normalize('NFKC').replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/gu, '$1');
-  const denies = (view: GarmentView) =>
-    view === 'auto' || view === 'worn' || view === 'detail' ? false : disallows(text, excludeFace[view]);
+  const denies = (view: GarmentView, facing?: 'front' | 'back') => {
+    if (view === 'auto' || view === 'worn' || view === 'detail') return false;
+    if (disallows(text, excludeFace[view])) return true;
+    return (
+      !!facing &&
+      (disallows(text, excludeFace[facing]) ||
+        disallows(text, facing === 'back' ? /侧后(?:方|视图)?/giu : /侧前(?:方|视图)?/giu))
+    );
+  };
   const blockedStyles = (Object.keys(excludes) as Style[]).filter((s) => disallows(text, excludes[s]));
   if (
     checkSupport &&

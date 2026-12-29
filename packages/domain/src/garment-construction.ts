@@ -19,6 +19,7 @@ type Construction = {
   trousers?: boolean;
   strapless?: boolean;
   openNeck?: boolean;
+  belt?: boolean;
 };
 
 // Only the target noun selects a construction. A styling brief may mention
@@ -91,6 +92,7 @@ export function garmentConstruction(
   }
   if ((kind === 'top' || kind === 'dress') && coat) {
     return {
+      belt,
       check: '核对领口、拉链、暗门襟、袋口与袖袢。' + (belt ? '检查腰带的两端和穿绕顺序。' : ''),
       photo:
         '分开核对领部扣袢、衣身开合、袋口和袖口。按实拍保留拉链止点、露出的扣位和原有拼缝，暗门襟不增明扣，不把反光当成新接缝。' +
@@ -134,6 +136,7 @@ export function garmentConstruction(
 
 type Capture = {
   subject?: Construction;
+  preserveLegs?: boolean;
   support?: Support;
   locked: boolean;
   version: GarmentPresentation['version'];
@@ -152,8 +155,61 @@ function positionSleeves(text: string) {
     return '';
   return '如果一侧外袖的装饰能看清、另一侧被遮挡或转向背后，把未核实的外袖面轻轻转向衣身后侧，只露可见的内袖面，完整保留袖长和真实袖口。两袖的外沿不要为构图对称而同时翻向镜头。两侧装饰都确有依据时照实保留。';
 }
+export function keepLegOverlap(text: string) {
+  return /(?:保持|保留|维持|按原图|折叠|沿用|贴合).{0,7}(?:重合|重叠|交叠|并拢|合拢|遮挡|叠放)|(?:只|仅).{0,4}一(?:边|侧|条|只|个)?裤(?:脚|腿|管|口)|(?:不|禁止|避免|请勿).{0,6}(?:分开|展开|错开|分离|摊开|露出远)|\b(?:keep .{0,24}(?:overlap\w*|together|folded)|only one (?:leg|cuff)|(?:never|not|avoid) separat\w*)\b/iu.test(
+    text,
+  );
+}
+// A single visible leg or a footed garment is not evidence of two open hems.
+// This also applies when a flat lay or a hanger has explicitly been selected.
+export function preserveLegLayout(text: string) {
+  return (
+    keepLegOverlap(text) ||
+    /(?:只|仅).{0,5}(?:左|右|近|远)(?:侧|边)?裤(?:脚|管|腿|口)|(?:保持|保留|维持|沿用).{0,8}交叉|(?:单腿|独腿|单裤腿|单裤管|连脚|包脚|踩脚|连袜).{0,8}裤|裤.{0,6}(?:连脚|包脚|连袜)|\b(?:single[- ]leg|one[- ]legged|footed|stirrup|only (?:the )?(?:left|right) (?:leg|cuff)|keep .{0,20}crossed)\b/iu.test(
+      text,
+    )
+  );
+}
+function sideCuffs(text: string, support: Support, version: GarmentPresentation['version']) {
+  const staggered =
+    (version >= 15 &&
+      /(?:单边|一边|左(?:边|侧)?|右(?:边|侧)?).{0,4}(?:卷起|卷边|翻起|翻边|折起)|\bone (?:leg|cuff) (?:rolled|turned) up\b/iu.test(
+        text,
+      )) ||
+    /不(?:等长|齐|对称)|高低|前短后长|前长后短|一长一短|一高一低|长短腿|裤(?:脚|口).{0,8}(?:高于|低于|错落|错层|长短|高差|斜切)|单(?:腿|侧).{0,6}(?:卷|翻|折)|只(?:卷|翻|折).{0,4}一|\b(?:uneven|asymmetr\w*|high.low|staggered)\b/iu.test(
+      text,
+    );
+  if (version >= 14) {
+    const flat = support === 'flat';
+    const length = staggered
+      ? '按实拍各自的长短和翻折摆放，不拉齐。'
+      : '同长款两只裤脚最低点落在同一高度。高低差或单边卷起依实物保留。';
+    if (version >= 15 && flat)
+      return (
+        '裤装侧展平铺，先确定外轮廓。一条裤腰连着两条完整的空裤腿，呈窄人字展开。两道裤脚各自保留原宽，之间留出约半个裤口宽的空白。' +
+        '两条裤腿之间是看得见的三角形台面，尖端朝上，底边在裤脚。近侧外缝朝上，远侧裤管沿台面向旁边摊开，不折叠。' +
+        '腰头保留实拍的侧向，按侧缝两边袋形露出的面积保持前后片原有遮挡，不露出未证实的袋口或五金。' +
+        length
+      );
+    return (
+      (flat ? '裤装侧展平铺，腰头按原侧向叠放，近侧外缝朝上。' : '裤装侧挂，横杆水平。') +
+      '按照侧缝两边袋形露出的面积保留实拍前后片方向，腰头与被遮住的袋口不转向镜头。' +
+      (flat ? '远侧裤管沿台面向旁边摊开。' : '远侧裤管从分裆处向旁边错开，顺重力单独垂下。') +
+      '下段呈窄倒V形，两个空裤口之间露出一条向上逐渐收窄的背景缝隙。两道裤脚原宽展开，两处独立接缝清楚可见。' +
+      length
+    );
+  }
+  return (
+    '裤装侧挂，横杆与腰夹左右水平。以侧缝两边袋形露出的面积确定前后片朝向，保持原来的遮挡。' +
+    '在同一竖直平面内整理空裤管，远侧裤管只横向移开约半个裤口，两道原有裤脚收边都清楚可见，两处独立接缝不互相覆盖。' +
+    (staggered
+      ? '按原有高低差和各自的翻折状态悬垂，不拉齐。'
+      : '同长款两只裤脚最低点严格落在同一水平线上，离地留白相等。原有不等长或单边卷起时照实保留。')
+  );
+}
 export function constructionNotes({
   subject,
+  preserveLegs,
   support,
   locked,
   id,
@@ -165,6 +221,15 @@ export function constructionNotes({
   if (id === 'fabric') return;
   const staticShot = id !== 'outfit' && !locked && !subject?.motion;
   const precise = version >= 9;
+  const hangingProfile =
+    !preserveLegs && staticShot && subject?.trousers && view === 'side' && support === 'hanger';
+  const anchorCuffs =
+    version >= 13 &&
+    id === 'angles' &&
+    staticShot &&
+    subject?.trousers &&
+    view === 'side' &&
+    (support === 'hanger' || (version >= 14 && support === 'flat'));
   return [
     staticShot &&
       precise &&
@@ -177,14 +242,36 @@ export function constructionNotes({
             ? positionSleeves(instructions)
             : ''),
     staticShot &&
+      preserveLegs &&
+      '按原片保留可见裤管的数量、位置与遮挡，只整理原有外侧缝和下缘，不增加或分开被遮住的结构。',
+    anchorCuffs &&
+      !preserveLegs &&
+      (version >= 14 && keepLegOverlap(instructions)
+        ? '裤管按实拍指定的遮挡关系叠放，原外侧缝和可见收边保持原长。'
+        : sideCuffs(instructions, support, version)),
+    !anchorCuffs &&
       precise &&
-      subject?.trousers &&
-      view === 'side' &&
-      support === 'hanger' &&
+      hangingProfile &&
       '以近侧裤管的外缝定位，远侧裤脚平行错开，不能只露细线。同长款两道下沿在同一高度，各见一段完整收边，两处独立接缝都清楚可辨，裤脚离地。',
+    !anchorCuffs &&
+      version >= 11 &&
+      hangingProfile &&
+      (version >= 12
+        ? '固定侧缝两边前后片的可见比例，先看腰部哪一面的袋形露得更多，另一面仍由近侧裤管遮挡，不显露未拍到的袋口和门襟。保持腰头朝向，让远腿从近腿后面向旁边露出约半条裤管，两只空裤脚分别露出独立的边角和收边，不相互包裹。'
+        : '以原片的腰头和侧袋附近为准，固定侧缝两边前后片各自露出的宽度。保留原来能看到的局部袋形和遮挡，另一裤脚的错开只在膝下完成，腰头不随之转到另一面。'),
+    staticShot &&
+      version >= 11 &&
+      subject?.belt &&
+      '以系结、衣摆和袖口为定位点，核对每条带尾相对下摆的落点和超出量。偏转只缩短横向投影，不能一同加长垂下的带尾。',
+    staticShot &&
+      version >= 11 &&
+      subject?.hem === 'natural' &&
+      support === 'hanger' &&
+      '顺着前片原有的交叠连续到下缘，按实拍对应层的透光和叠色布光。不能把扬起时单层的透光铺到叠合处，也不增加衬里。',
     staticShot && subject?.hem && restingHem(subject.hem, support),
     staticShot &&
       subject?.rearPants &&
+      !preserveLegs &&
       support === 'flat' &&
       '整条裤子脱下平放。后腰到大腿铺成一张薄而宽的平整布片，可见的后袋与育克线共面。两条裤腿同样平顺，后膝处不留屈腿堆褶。只保留实拍的磨白和永久压纹。',
     staticShot &&
@@ -232,14 +319,14 @@ export function extractNotes(
   p: GarmentPresentation,
   shot: GarmentShot,
   source: number,
-  allowed?: (view: GarmentView) => boolean,
+  allowed?: (photo: GarmentPresentation['inputs'][number]) => boolean,
 ) {
   const focus = shot === 'fabric' ? p.fabricFocus : undefined;
   const photos = p.inputs;
   const lines = photos.flatMap(({ extract }, i) => {
     if (!extract) return [];
     const parent = photos.findIndex((v) => v.id === extract.id);
-    if (parent < 0 || (allowed && !allowed(photos[parent]!.view))) return [];
+    if (parent < 0 || (allowed && !allowed(photos[parent]!))) return [];
     const { x, y, w, h } = extract.box;
     const pct = (a: number) => Math.round(1000 * a) / 10 + '%';
     const primary =

@@ -22,6 +22,15 @@ type JsonRequest = <T>(
   init?: RequestInit,
 ) => Promise<T>;
 const temporaryRead = (code?: string) => code === 'service_not_ready' || code === 'network';
+// Only for an allow-listed reference read. Sharing the promise also shares
+// its one recheck. Never replay an upload, export or paid action.
+function readReferenceOnceMore<T>(read: () => Promise<T>) {
+  return read().catch((error: unknown) => {
+    if (!(error instanceof WorkspaceError && error.safe.retryable && temporaryRead(error.safe.apiCode)))
+      throw error;
+    return read();
+  });
+}
 export class HttpCommerceGateway implements CommerceGateway {
   private readonly signAsset = assetUrlBatcher((path, schema, init) => this.json(path, schema, init));
   private readonly assetCache = new Map<
@@ -94,11 +103,7 @@ export class HttpCommerceGateway implements CommerceGateway {
     };
     // This endpoint only reads the original. Never replay the upload,
     // task write, analysis purchase or image order.
-    const value = await read().catch((error: unknown) => {
-      if (!(error instanceof WorkspaceError && error.safe.retryable && temporaryRead(error.safe.apiCode)))
-        throw error;
-      return read();
-    });
+    const value = await readReferenceOnceMore(read);
     this.assertOwnerCurrent();
     return value;
   }
@@ -155,22 +160,34 @@ export class HttpCommerceGateway implements CommerceGateway {
   }
   assetUrl(generationId: string, refresh = false) { return this.asset(generationId, !refresh); }
   async referenceUrl(referenceId: string, refresh = false): Promise<{ url?: string; expired: boolean }> {
-    if (!refresh) {
+    this.assertOwnerCurrent();
+    // A failed image or a revoked upload must not be served to a concurrent
+    // preview while its replacement URL is being checked.
+    if (refresh) this.referenceCache.delete(referenceId);
+    else {
       const cached = this.referenceCache.get(referenceId);
       if (cached && cached.validUntil > Date.now()) return { url: cached.url, expired: false };
     }
     const pending = this.referenceRequests.get(referenceId);
     if (pending) return pending;
     const epoch = this.assetEpoch;
-    const request = this.json(`/api/references/${referenceId}/asset-url`,
-      z.object({ url: z.url(), expiresAt: z.string() }))
+    const active = () => {
+      this.assertOwnerCurrent();
+      if (epoch !== this.assetEpoch) throw new Error('Asset owner changed');
+    };
+    const request = readReferenceOnceMore(() => {
+      active();
+      return this.json(`/api/references/${referenceId}/asset-url`,
+        z.object({ url: z.url(), expiresAt: z.string() }), { cache: 'no-store' });
+    })
       .then(result => {
-        if (epoch !== this.assetEpoch) throw new Error('Asset owner changed');
+        active();
         this.referenceCache.set(referenceId, { url: result.url,
           validUntil: Date.parse(result.expiresAt) - 30_000 });
         if (this.referenceCache.size > 512) this.referenceCache.delete(this.referenceCache.keys().next().value!);
         return { url: result.url, expired: false };
       }).catch(error => {
+        active();
         if (error instanceof WorkspaceError && error.safe.code === 'ASSET_EXPIRED') return { expired: true };
         throw error;
       }).finally(() => {

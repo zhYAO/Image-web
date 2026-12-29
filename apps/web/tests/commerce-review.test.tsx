@@ -183,3 +183,16 @@ it.each([
   expect(screen.getByText(new RegExp(expected))).toBeVisible();
   expect(screen.getByText(/前后方向.*裤脚/)).toBeVisible();
 });
+
+it('checks the visible trouser count against the actual field, without assuming a pair', () => {
+  const d = draft('apparel-catalog', 1);
+  d.apparel.productName = '九分牛仔裤';
+  d.apparel.fabricFocus = { id: d.photos[0]!.id!, box: { x: 0.41, y: 0.69, w: 0.24, h: 0.19 } };
+  d.apparel.selected = ['fabric'];
+  const task = completed(d);
+  const item = { ...outputsOf(task)[0]!, proof: { blob: new Blob(), inspection } };
+  render(<Review owner="owner" task={task} item={item} format="png" notes={[]} />);
+  fireEvent.click(screen.getByText('核对实物与成品'));
+  expect(screen.getByText(/框内.*裤管数量/)).toBeVisible();
+  expect(screen.queryByText(/两只裤脚/)).toBeNull();
+});

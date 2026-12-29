@@ -9,7 +9,7 @@ import {
   garmentKindSchema,
   garmentHeroSchema,
   garmentSlotFrame,
-  garmentViews,
+  garmentViewLabel,
   garmentFocusLabel,
   garmentExtractKey,
   hasSizing,
@@ -282,8 +282,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
     const macro = id === 'fabric' && frame?.focus && presentation && presentation.version >= 8;
     const origin = frame && '图 ' + (frame.index + 1);
     if (macro && attached && inputs) {
-      const index = inputs.findIndex((p) => p.id === attached.id);
-      if (index >= 0) {
+      const index = frame.detailIndex;
+      if (index >= 0 && inputs[index]?.id === attached.id) {
         const photo = '图 ' + (index + 1);
         return {
           frame,
@@ -298,7 +298,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
     const index =
       id === 'size' ? plan?.brief.productReferenceIds.indexOf(sizePhotoId(form) ?? '') : frame?.index;
     const input = index === undefined ? undefined : inputs?.[index];
-    const label = index !== undefined && input ? '图 ' + (index + 1) + ' · ' + garmentViews[input.view] : '';
+    const label = index !== undefined && input ? '图 ' + (index + 1) + ' · ' + garmentViewLabel(input) : '';
     const hint = frame && (macro ? '微距 · 仅标位置' : frame.title) + ' · ' + origin;
     return { frame, slotId, input, index, label, hint };
   };
@@ -359,6 +359,9 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
               {form.photos.filter((p) => p.role === 'product').findIndex((p) => p.id === area.id) + 1} ·{' '}
               {garmentFocusLabel(area.box)}
               {canExtract && (attached ? ' · 已附选区实拍' : ' · 仅标位置，可能拍到框外。')}
+              {version >= 16 &&
+                attached &&
+                '，微距只参考该局部' + (plan?.apparel?.logoReferenceId ? '和 Logo。' : '。')}
             </small>
             <button type="button" className={s.link} onClick={() => update({ fabricFocus: undefined })}>
               清除微距选区
@@ -370,6 +373,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
             key={focusId}
             fabric
             detailOnly={!canFocus}
+            ratio={canFocus ? form.settings.aspectRatio : undefined}
             hasDetail={(box) => !!attachedTo(focusId, box)}
             actions={
               canExtract
@@ -555,6 +559,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
           <p className={s.muted} role="status">
             按拍摄要求会分开处理{excluded.join('、')}
             和衣物。被挡住的领口、扣件或袋型可能画错，请补充无遮挡的实拍。
+            {canExtract && room > 0 && excluded.includes('围巾或披肩') &&
+              '框选衣料或扣位时，请避开围巾或披肩的边缘。'}
           </p>
         )}
         {sameSetup && (

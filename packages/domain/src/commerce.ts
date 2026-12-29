@@ -8,7 +8,7 @@ import {
   sampleReportSchema,
   sampleRequestSchema,
 } from './commerce-direction';
-import { commerceApparelSchema, type CommerceApparel } from './commerce-apparel';
+import { commerceApparelSchema, garmentShotReferences, type CommerceApparel } from './commerce-apparel';
 import {
   MAX_APPAREL_REFERENCES,
   MAX_PRODUCT_REFERENCES,
@@ -177,12 +177,16 @@ export const commercePlanSchema = z
         )
           issue('服装摄影不接受额外文案或其他场景的版式。');
       }
-      const ids = [...brief.productReferenceIds, ...brief.styleReferenceIds];
       if (
         apparel?.logoReferenceId !== brief.styleReferenceIds[0] ||
-        slots.some((s) => s.referenceIds.join() !== ids.join() || s.aspectRatio !== slots[0]?.aspectRatio)
+        slots.some((s, index) => {
+          const expected = garmentShotReferences(
+            presentation, ai?.[index]?.id, brief.productReferenceIds, brief.styleReferenceIds,
+          );
+          return s.referenceIds.join() !== expected.join() || s.aspectRatio !== slots[0]?.aspectRatio;
+        })
       )
-        issue('请按顺序使用相同的商品照片、透明 Logo 与画面比例。');
+        issue('请核对各镜头的服装照片、微距选区、透明 Logo 顺序与画面比例。');
     } else if (apparel) issue('仅服装商品图使用服装模块。', 'apparel');
     if (editor?.direction) {
       const direction = editor.direction;

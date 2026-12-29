@@ -6,7 +6,7 @@ import {
   stitchCommerceImages,
 } from '@/server/commerce/commerce-export';
 import { solid, exifJpeg } from './raster-fixture';
-import { commerceDownloadSchema } from '@zimage/domain';
+import { commerceDownloadSchema, commerceFrameSchema } from '@zimage/domain';
 
 describe('original canvas protection', () => {
   it.each([
@@ -112,4 +112,88 @@ it('fills a small fabric gutter without blurring a second edge, never trims an e
     const safe = await render(bytes, target, { fit: 'contain' });
     expect(Buffer.compare((await render(bytes, target, detail)).bytes, safe.bytes)).toBe(0);
   }
+});
+
+describe('white apparel macro margins', () => {
+  const inspect = async (bytes: Uint8Array, width: number, height: number) => {
+    const target = { width, height };
+    const guarded = { fit: 'contain', protectDetailEdges: true } as const;
+    const plain = await renderCommerceImage(bytes, 'png', target, undefined, undefined, { fit: 'contain' });
+    const next = await renderCommerceImage(bytes, 'png', target, undefined, undefined, guarded);
+    const stitched = await stitchCommerceImages(
+      [{ name: 'detail.png', ...prepareStitchSource(bytes, target, undefined, guarded) }],
+      'png',
+    );
+    const data = async (image: Uint8Array) => (await decodeRaster(image)).pixels.data;
+    const current = await data(next.bytes);
+    if (!current.some((v, i) => i % 4 === 3 && v < 255))
+      expect(Buffer.compare(Buffer.from(await data(stitched)), Buffer.from(current))).toBe(0);
+    return { old: await data(plain.bytes), current };
+  };
+
+  it.each([true, false])(
+    'keeps a stray thread without spreading it into a white triangle, vertical gap %s',
+    async (vertical) => {
+      const src = await solid(200, 200, '#ffffff', [
+        [99, 0, 1, 200, '#000000'],
+        [0, 99, 200, 1, '#000000'],
+      ]);
+      const width = vertical ? 223 : 200,
+        height = vertical ? 200 : 223;
+      const { old, current } = await inspect(src, width, height);
+      for (let y = 0; y < height; y++)
+        for (let x = 0; x < width; x++) {
+          const i = 4 * (y * width + x);
+          const pos = vertical ? x : y;
+          if (pos < 11 || pos >= 211) expect(current[i]).toBe(255);
+          else if (current[i] !== old[i]) throw Error('the garment itself changed');
+        }
+      expect(old[4 * (vertical ? 99 * width + 211 : 211 * width + 99)]).toBeLessThan(255);
+      expect(current[4 * (vertical ? 99 * width + 210 : 210 * width + 99)]).toBe(0);
+    },
+  );
+
+  it.each(['#f1f1f1', '#fff2fe', '#121212'])(
+    'does not turn a garment boundary on %s into a second sleeve',
+    async (tone) => {
+      const source = await solid(100, 200, tone, [[50, 90, 50, 110, '#814926']]);
+      const { old, current } = await inspect(source, 126, 200);
+      const at = (x: number, y: number) => 4 * (126 * y + x);
+      expect(current[at(112, 92)]).toBe(129);
+      expect(old[at(113, 92)]).toBe(129);
+      expect(current[at(113, 92)]).toBe(255);
+      expect(current[at(125, 88)]).toBe(255);
+      expect(current[at(0, 90)]).toBe(old[at(0, 90)]);
+    },
+  );
+  it('looks across a short antialiasing ramp and avoids blurring repetitive detail', async () => {
+    const bytes = await solid(100, 200, '#ffffff', [
+      [0, 99, 100, 1, '#f6f6f6'],
+      [0, 100, 100, 1, '#ededed'],
+      [0, 101, 100, 1, '#e4e4e4'],
+      [0, 102, 100, 98, '#dbdbdb'],
+    ]);
+    const { current } = await inspect(bytes, 126, 200);
+    expect(current[4 * (126 * 105 + 2)]).toBe(255);
+    expect(current[4 * (126 * 105 + 13)]).toBe(219);
+    const weave = await solid(
+      100,
+      200,
+      '#ab9066',
+      Array.from({ length: 50 }, (_, i) => [0, i * 4, 100, 1, '#dfceba']),
+    );
+    expect((await inspect(weave, 126, 200)).current[0]).toBe(255);
+  });
+  it('retains smooth, tinted and transparent surfaces and keeps the flag off the wire', async () => {
+    const sources = [
+      await solid(100, 200, '#555555', [[0, 90, 100, 5, '#575757']]),
+      await solid(100, 200, '#fff2fe', [[0, 90, 100, 1, '#fff3fe']]),
+      await solid(100, 200, '#ffffff', [[0, 90, 100, 1, '#110000']], 0),
+    ];
+    for (const bytes of sources) {
+      const { old, current } = await inspect(bytes, 126, 200);
+      expect(Buffer.compare(Buffer.from(old), Buffer.from(current))).toBe(0);
+    }
+    expect(commerceFrameSchema.safeParse({ fit: 'contain', protectDetailEdges: true }).success).toBe(false);
+  });
 });

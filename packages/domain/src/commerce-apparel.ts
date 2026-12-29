@@ -56,6 +56,7 @@ export function hasSizing(data: Sizing) {
 // Input labels describe the uploaded garment, never a generated view or a logo.
 // No projection defaults here. Older paid tasks must remain byte-compatible.
 export const garmentViewSchema = z.enum(['auto', 'front', 'back', 'side', 'worn', 'detail']);
+export const sideFacingSchema = z.enum(['front', 'back']);
 export const garmentKindSchema = z.enum(['auto', 'top', 'bottom', 'dress', 'set']);
 export const garmentHeroSchema = z.enum(['auto', 'flat', 'volume', 'hanger']);
 export const garmentFocusSchema = z.strictObject({ id: z.uuid(), box: productRegionSchema });
@@ -69,20 +70,54 @@ export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema
 // 8 binds optional detail extracts to their original and separates garment construction from pose.
 // 9 separates posing from garment cuts, and respects the visible face of each extract.
 // 10 positions unverified sleeves and frames tight details independently from full shots.
-export const GARMENT_PHOTO_VERSION = 10;
+// 11 separates a marked field of view from whole-garment composition.
+// 12 distinguishes which panel a profile exposes. It remains a side view.
+// 13 isolates patterned panels and anchors hanging trouser hems to the photographed plane.
+// 14 separates the visible face from the arrangement of empty legs and checks clothing beneath overlays.
+// 15 frames separate hems on side flat lays and preserves the visible width of the detail field.
+// 16 sends only a bound extract and the optional logo to its focused macro.
+// 17 disambiguates button placement and fastening on patterned outfits.
+export const GARMENT_PHOTO_VERSION = 17;
 export const garmentPresentationSchema = z.strictObject({
-  version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, GARMENT_PHOTO_VERSION]),
+  version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, GARMENT_PHOTO_VERSION]),
   fabricFocus: garmentFocusSchema.optional(),
   garment: garmentKindSchema,
   heroStyle: garmentHeroSchema,
   inputs: z
-    .array(z.strictObject({ id: z.uuid(), view: garmentViewSchema, extract: garmentFocusSchema.optional() }))
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        view: garmentViewSchema,
+        sideFacing: sideFacingSchema.optional(),
+        extract: garmentFocusSchema.optional(),
+      }),
+    )
     .min(1)
     .max(10),
 });
 export type GarmentPresentation = z.infer<typeof garmentPresentationSchema>;
 export type GarmentView = z.infer<typeof garmentViewSchema>;
 export type GarmentShot = (typeof APPAREL_AI)[number];
+
+// The full brief stays ordered for ownership, re-editing and comparison.
+// Only a matching, explicitly uploaded detail changes the provider input.
+export function garmentFocusedDetail(p: GarmentPresentation | undefined) {
+  if (!p?.fabricFocus) return;
+  const key = garmentExtractKey(p.fabricFocus);
+  return p.inputs.find(
+    (photo) => photo.view === 'detail' && photo.extract && garmentExtractKey(photo.extract) === key,
+  );
+}
+
+export function garmentShotReferences(
+  p: GarmentPresentation | undefined,
+  shot: GarmentShot | undefined,
+  products: string[],
+  styles: string[],
+) {
+  const detail = p && p.version >= 16 && shot === 'fabric' ? garmentFocusedDetail(p) : undefined;
+  return detail ? [detail.id, ...styles] : [...products, ...styles];
+}
 
 export const commerceApparelSchema = sizingSchema
   .extend({
@@ -106,6 +141,8 @@ export const commerceApparelSchema = sizingSchema
     const presentation = data.presentation;
     const seen = new Set<string>();
     for (const photo of presentation?.inputs ?? []) {
+      if (photo.sideFacing && (presentation!.version < 12 || photo.view !== 'side'))
+        ctx.addIssue({ code: 'custom', message: '仅新版侧面照片可标注偏前或偏后方向。' });
       if (!photo.extract) continue;
       const { id, box } = photo.extract;
       const parent = presentation!.inputs.find((p) => p.id === id);

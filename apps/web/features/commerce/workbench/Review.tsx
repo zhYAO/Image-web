@@ -316,17 +316,26 @@ function GarmentCheck({ task, item }: { task: CommerceTask; item: Output }) {
           : frame.oblique
             ? '检查近侧和远侧是否有自然的透视变化，留意悬空投影和多出的结构。'
             : '请对照标注的实拍视图，核对朝向、接缝和结构。',
-        fabric: '允许局部出框，核对纹理、接缝、花型和工艺，不凭放大图推断成分。',
+        fabric:
+          frame.focus && frame.trousers
+            ? '按框内实拍核对裤管数量、外缝位置与翻折宽度。留意漏掉一侧或多画一侧。'
+            : '允许局部出框，核对纹理、接缝、花型和工艺，不凭放大图推断成分。',
         outfit: '核对真实比例、衣摆与松量，检查遮挡或拉扯变形。',
       }[frame.id];
   return (
     <p>
-      对照图 {frame.index + 1} · {frame.title}。{check}
+      {frame.detailIndex >= 0
+        ? '对照实拍局部图 ' + (frame.detailIndex + 1) + '，取自图 ' + (frame.index + 1)
+        : '对照图 ' + (frame.index + 1)}{' '}
+      · {frame.title}。{check}
       {placement}
       {frame.check}
       {frame.layers && '检查' + frame.layers.labels.join('、') + '的纹理和边缘是否误画在衣物上。'}
       {bottom && frame.view === 'side' && '请对照前后方向和侧缝，检查裤脚是否重合或裙摆是否变形。'}
-      {frame.focus && '请核对原图' + garmentFocusLabel(frame.focus) + '的选区，尤其是相邻缝线和左右位置。'}
+      {frame.focus &&
+        '请核对原图' +
+          garmentFocusLabel(frame.focus) +
+          '的选区，尤其是相邻缝线和左右位置。针脚和扣位以实拍为准。'}
       {!frame.cutout && (frame.caution ?? '原图遮挡或模糊的部位需补图核实。')}
     </p>
   );

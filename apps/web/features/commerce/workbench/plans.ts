@@ -11,6 +11,7 @@ import {
   APPAREL_SHOTS,
   aPlusAspectRatio,
   commercePlanSchema,
+  garmentShotReferences,
   hasSizing,
   productSetPlan,
   validateCommercePlan,
@@ -436,29 +437,34 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     }
     case 'apparel-catalog': {
       brief.facts = [apparel.productName, apparel.color, apparel.fabric].filter(Boolean).join('，');
-      const modules: CommerceApparel['modules'] = selectedApparel(draft).map((id) => {
+      const selected = selectedApparel(draft);
+      const presentation: CommerceApparel['presentation'] = apparel.legacyCamera
+        ? undefined
+        : {
+            version: garmentVersion(draft),
+            fabricFocus:
+              selected.includes('fabric') &&
+              apparel.fabricFocus &&
+              products.includes(apparel.fabricFocus.id)
+                ? apparel.fabricFocus
+                : undefined,
+            garment: apparel.garment ?? 'auto',
+            heroStyle: apparel.heroStyle ?? 'auto',
+            inputs: garmentInputs(draft),
+          };
+      const modules: CommerceApparel['modules'] = selected.map((id) => {
         if (id === 'size') return { id, kind: 'rendered' };
-        const child = slot(APPAREL_SHOTS[id].name, { instruction: apparel.edits[id] ?? '' });
+        const child = slot(APPAREL_SHOTS[id].name, {
+          instruction: apparel.edits[id] ?? '',
+          referenceIds: garmentShotReferences(presentation, id, products, style),
+        });
         plan.slots.push(child);
         return { id, kind: 'ai', slotId: child.id };
       });
       const { sizeColumns, sizeRows, productName, color, sku, fabric, care } = apparel;
       plan.apparel = {
         renderVersion: 1,
-        presentation: apparel.legacyCamera
-          ? undefined
-          : {
-              version: garmentVersion(draft),
-              fabricFocus:
-                modules.some((m) => m.id === 'fabric') &&
-                apparel.fabricFocus &&
-                products.includes(apparel.fabricFocus.id)
-                  ? apparel.fabricFocus
-                  : undefined,
-              garment: apparel.garment ?? 'auto',
-              heroStyle: apparel.heroStyle ?? 'auto',
-              inputs: garmentInputs(draft),
-            },
+        presentation,
         logoReferenceId: style[0],
         modules,
         sizeColumns,

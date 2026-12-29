@@ -53,3 +53,114 @@ describe('quick set delivery source cache', () => {
     expect(asStream).toHaveBeenCalledTimes(18);
   });
 });
+
+describe('bounded apparel photo transfers', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  function transfer(interval: number, count: number) {
+    vi.useFakeTimers();
+    const stream = vi.fn((_: string, _options: unknown, { signal }: { signal: AbortSignal }) => ({
+      asStream: async () => ({
+        data: new ReadableStream<Uint8Array>({
+          start(controller) {
+            const timer = setInterval(() => {
+              controller.enqueue(new Uint8Array([count]));
+              if (!--count) { clearInterval(timer); controller.close(); }
+            }, interval);
+            signal.addEventListener('abort', () => {
+              clearInterval(timer);
+              controller.error(signal.reason);
+            }, { once: true });
+          },
+        }),
+        error: null,
+      }),
+    }));
+    const admin = { storage: { from: () => ({ download: stream }) } } as unknown as SupabaseClient;
+    const owner = crypto.randomUUID();
+    return {
+      read: (ttl: number) => readDeliverySource(admin, 'photo', owner, 'task', 'image', Date.now() + ttl),
+      stream,
+    };
+  }
+
+  it('allows a progressing photo to cross 20 seconds without starting another transfer', async () => {
+    const { read, stream } = transfer(15_000, 3);
+    const first = read(90_000);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect([...await first]).toEqual([3, 2, 1]);
+    expect(await read(90_000)).toBe(await first);
+    expect(stream).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('bounds a later ZIP read without aborting another request for the same image', async () => {
+    const { read, stream } = transfer(15_000, 3);
+    const original = read(90_000);
+    await vi.advanceTimersByTimeAsync(12_000);
+    const expired = vi.fn();
+    const waiting = read(6_000).catch(expired);
+    await vi.advanceTimersByTimeAsync(5_999);
+    expect(expired).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(expired).toHaveBeenCalledWith(expect.objectContaining({
+      status: 503, code: 'network', retryable: true,
+    }));
+    await waiting;
+    expect(stream.mock.calls[0]![2].signal.aborted).toBe(false);
+    const joined = read(80_000);
+    await vi.advanceTimersByTimeAsync(27_000);
+    expect(await joined).toBe(await original);
+    expect(await read(1_000)).toBe(await original);
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1); // Only cache eviction remains.
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('rejects an expired request even when a sibling is already reading the image', async () => {
+    const { read, stream } = transfer(10, 1);
+    const original = read(90_000);
+    const result = read(0).catch(e => e);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(await result).toMatchObject({ status: 503, retryable: true });
+    await expect(read(0)).rejects.toMatchObject({ status: 503 });
+    expect([...await original]).toEqual([1]);
+    expect(stream).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears waiters on a shared failure and lets a fresh request recover', async () => {
+    const { read, stream } = transfer(10_000, 2);
+    const original = read(5_000).catch(e => e);
+    const waiter = read(90_000).catch(e => e);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await original).toMatchObject({ status: 503 });
+    expect(await waiter).toBe(await original);
+    expect(vi.getTimerCount()).toBe(0);
+    const fresh = read(90_000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([...await fresh]).toEqual([2, 1]);
+    expect(stream).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([[21_000, 90_000, 20_000], [10_000, 26_000, 26_000]])(
+    'aborts on a stall or the remaining shared deadline (%i ms between chunks)',
+    async (interval, ttl, limit) => {
+      const { read, stream } = transfer(interval, 3);
+      const first = read(ttl).catch(e => e);
+      await vi.advanceTimersByTimeAsync(limit - 1);
+      expect(stream.mock.calls[0]![2].signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stream.mock.calls[0]![2].signal.aborted).toBe(true);
+      expect(await first).toMatchObject({ status: 503, code: 'network', retryable: true });
+      expect(vi.getTimerCount()).toBe(0);
+      await expect(read(0)).rejects.toMatchObject({ status: 503 });
+      expect(stream).toHaveBeenCalledTimes(1);
+    },
+  );
+});

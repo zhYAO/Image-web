@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { captionFor, garmentDefaultFrame, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
+import { captionFor, garmentDefaultFrame, garmentAllowsDetail, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
@@ -27,6 +27,8 @@ const requestSchema = commerceDownloadSchema.superRefine((input, context) => {
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   return executeRoute(async correlationId => {
+    // All slow apparel reads share one budget, leaving time for rendering.
+    const readUntil = Date.now() + 90_000;
     assertTrustedOrigin(request);
     const userId = await requireVerifiedUserId(await createSupabaseServerClient());
     const { id } = await context.params;
@@ -49,13 +51,19 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const task = await service.dispatch(userId, 'get', id, {}, correlationId) as CommerceTask;
     const framing = (slotId: string) =>
       garmentDefaultFrame(task.apparel, task.slots.find(slot => slot.id === slotId), task.brief.description);
-    if (Object.entries(input.frames ?? {}).some(([key, frame]) => frame.fit === 'detail' && framing(key).fit !== 'detail')) {
+    if (Object.entries(input.frames ?? {}).some(([key, frame]) =>
+      frame.fit === 'detail' && !garmentAllowsDetail(task.apparel, task.slots.find(slot => slot.id === key), task.brief.description)
+    )) {
       throw new ApiRouteError({
         code: 'bad_request', status: 400, retryable: false,
         message: '微距适配仅支持未锁定构图且不含 Logo 的新版服装微距图。',
       });
     }
     const listing = isListingSet(task);
+    const apparel = task.scene === 'apparel-catalog' && !!task.apparel;
+    if (apparel && (task.id !== id || task.revision !== input.revision)) {
+      throw new ApiRouteError({ code: 'conflict', status: 409, retryable: false, message: '服装选图已变化，请刷新后重试。' });
+    }
     const proof = input.mode === 'proof';
     if (input.mode === 'preview' || proof) {
       const selected = input.selections[0]!;
@@ -85,9 +93,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (!item || !slot || item.generationId !== selection.generationId) throw new Error('commerce_generation_unavailable');
       const generation = byId.get(item.generationId);
       if (generation?.storage_bucket !== 'generated' || !generation.storage_path || generation.asset_status !== 'active' ||
-        ((listing || proof) && generation.status !== 'succeeded') || (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now()))) {
+        ((listing || proof || apparel) && generation.status !== 'succeeded') || (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now()))) {
         throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
       }
+      // The export RPC can authorize a previous result. Share bytes with
+      // previews only for a current selection, never for historical exports.
+      const currentApparel = apparel && selectedSetImage(task, slot.id)?.generationId === item.generationId;
       let source: Uint8Array;
       if (input.safeExport && origin) {
         const signed = await admin.storage.from('generated').createSignedUrl(generation.storage_path, 60);
@@ -97,10 +108,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
         source = await readCommerceSafeSource(response);
-      } else if (proof || (listing && (input.mode === 'preview' || input.mode === 'zip'))) {
-        source = await readDeliverySource(admin, generation.storage_path, userId, task.id, item.generationId);
+      } else if (proof || currentApparel || (listing && (input.mode === 'preview' || input.mode === 'zip'))) {
+        source = await readDeliverySource(admin, generation.storage_path, userId, task.id, item.generationId, apparel ? readUntil : undefined);
       } else {
-        source = await downloadExportSource(admin,generation.storage_path);
+        source = await downloadExportSource(admin, generation.storage_path, apparel ? readUntil : undefined);
+      }
+      if (apparel && generation.asset_expires_at && Date.parse(generation.asset_expires_at) <= Date.now()) {
+        discardDeliverySource(source);
+        throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
       }
       if (source.length > 20 * 1024 * 1024) throw new Error('export_source_too_large');
       return { source, slot };
@@ -124,8 +139,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       try {
         const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
           : !input.safeExport && slot.model.startsWith('gpt-image-') ? commerceCropTarget(source, slot.aspectRatio) : undefined;
-        const frame = input.frames?.[slot.id] ?? (!input.focus && (proof || task.editor || (task.apparel?.presentation?.version ?? 0) >= 8)
+        const requested = input.frames?.[slot.id] ?? (!input.focus && (proof || task.editor || (task.apparel?.presentation?.version ?? 0) >= 8)
           ? framing(slot.id) : undefined);
+        const presentation = task.apparel?.presentation;
+        const protectDetailEdges = requested?.fit === 'contain' && presentation && presentation.version >= 16 &&
+          !!presentation.fabricFocus && task.apparel?.modules.some(m =>
+            m.kind === 'ai' && m.slotId === slot.id && m.id === 'fabric');
+        const frame = protectDetailEdges ? { ...requested, protectDetailEdges } : requested;
         const caption=captionFor(slot);
         const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus,frame,caption) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport,frame,caption,proof);
         const index = task.apparel

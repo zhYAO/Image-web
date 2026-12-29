@@ -3,15 +3,16 @@ import { ChevronLeft, ChevronRight, Download, ImagePlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   garmentSlotFrame,
-  garmentDefaultFrame,
+  garmentAllowsDetail,
   garmentFocusLabel,
   garmentExtractKey,
-  garmentViews,
+  garmentViewLabel,
   type CommerceFrame,
   type CommerceGateway,
   type CommerceTask,
 } from '@zimage/domain';
 import { GarmentDetailPreview } from './GarmentDetailPreview';
+import { GarmentZoom } from './GarmentZoom';
 import { Modal } from './Shell';
 import { Choices, Reference } from './Fields';
 import { deadlinePassed } from './useTask';
@@ -158,26 +159,39 @@ export function Originals({
     </Modal>
   );
 }
-export const comparisons = (task: CommerceTask, item: Output) => {
+export const comparisons = (task: CommerceTask, item: Output, expired: string[] = []) => {
   if (!item.image) return [];
   const ids = item.slot?.referenceIds ?? [];
   const { productReferenceIds: products, styleReferenceIds: styles } = task.brief;
-  const inputs = task.apparel?.presentation?.inputs;
-  const anchor = garmentSlotFrame(task.apparel, item.slot, task.brief.description)?.index;
-  const first = anchor === undefined ? undefined : inputs?.[anchor]?.id;
-  const ordered = first && ids.includes(first) ? [first, ...ids.filter((id) => id !== first)] : ids;
-  return ordered.flatMap((id) => {
-    if (deadlinePassed(task.referenceExpiresAt?.[id])) return [];
+  const presentation = task.apparel?.presentation;
+  const inputs = presentation?.inputs;
+  const frame = garmentSlotFrame(task.apparel, item.slot, task.brief.description);
+  const first = frame && inputs?.[frame.index]?.id;
+  // The upload that owns a focused crop remains available for comparison.
+  // It is not sent to the provider with that macro.
+  const detail = frame && inputs?.[frame.detailIndex];
+  const compareParent =
+    presentation &&
+    presentation.version >= 16 &&
+    frame?.macro &&
+    detail?.extract &&
+    detail.extract.id === first &&
+    detail.id === ids[0] &&
+    products.includes(detail.id);
+  const ordered =
+    first && products.includes(first) && (ids.includes(first) || compareParent)
+      ? [first, ...ids.filter((id) => id !== first)]
+      : ids;
+  const available = ordered.filter(
+    (id) => !expired.includes(id) && !deadlinePassed(task.referenceExpiresAt?.[id]),
+  );
+  return available.flatMap((id) => {
     const product = products.indexOf(id),
       style = styles.indexOf(id);
     const photo = inputs?.[product];
-    if (photo) return [{ id, label: `图 ${product + 1} · ${garmentViews[photo.view]}` }];
+    if (photo) return [{ id, label: `图 ${product + 1} · ${garmentViewLabel(photo)}` }];
     if (product >= 0) return [{ id, label: product === 0 ? '商品原图' : '补充原图 ' + (product + 1) }];
-    if (
-      style < 0 ||
-      (inputs && !ordered.some((k) => products.includes(k) && !deadlinePassed(task.referenceExpiresAt?.[k])))
-    )
-      return [];
+    if (style < 0 || (inputs && !available.some((k) => products.includes(k)))) return [];
     const label = task.apparel
       ? 'Logo'
       : task.scene === 'clone'
@@ -243,14 +257,15 @@ export function Viewer({
       </Modal>
     );
   const step = (delta: number) => set(images[(index + delta + images.length) % images.length]!.id);
-  const options = comparisons(task, selected).filter((o) => !expired.includes(o.id));
+  const options = comparisons(task, selected, expired);
   const source =
     side &&
     (options.find((o) => o.label === side) ??
       options.find((o) => !task.apparel?.presentation || task.brief.productReferenceIds.includes(o.id)));
   const frame = garmentSlotFrame(task.apparel, selected.slot, task.brief.description);
-  const canFitDetail =
-    garmentDefaultFrame(task.apparel, selected.slot, task.brief.description).fit === 'detail';
+  const canFitDetail = garmentAllowsDetail(task.apparel, selected.slot, task.brief.description);
+  const inspect = frame && source && task.brief.productReferenceIds.includes(source.id) ? source.id : '';
+  const manyPhotos = frame && options.filter((o) => task.brief.productReferenceIds.includes(o.id)).length > 2;
   const area =
     frame?.focus && source && source.id === task.apparel?.presentation?.fabricFocus?.id
       ? frame.focus
@@ -262,7 +277,18 @@ export function Viewer({
       onArrow={step}
       wide
       toolbar={
-        options.length > 0 && (
+        manyPhotos ? (
+          <select
+            aria-label="预览模式"
+            value={source ? source.label : ''}
+            onChange={(event) => show(event.target.value)}
+          >
+            <option value="">单张预览</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.label}>{o.label}对比</option>
+            ))}
+          </select>
+        ) : options.length > 0 && (
           <Choices
             name="预览模式"
             value={source ? source.label : ''}
@@ -272,7 +298,7 @@ export function Viewer({
         )
       }
     >
-      <div className={s.viewer}>
+      <div className={s.viewer} data-multi-compare={inspect && images.length > 1 ? true : undefined}>
         <button
           type="button"
           className={s.icon}
@@ -291,35 +317,37 @@ export function Viewer({
               key={area ? garmentExtractKey({ id: source.id, box: area }) : source.id}
             >
               <figcaption>{source.label}</figcaption>
-              <Reference
-                key={source.id}
-                gateway={gateway}
-                id={source.id}
-                name={source.label}
-                className={s.preview}
-                onDimensions={frame ? (width, height) => scale({ id: source.id, width, height }) : undefined}
-                onExpired={() => mark((ids) => [...ids, source.id])}
-              />
-              {area && referenceSize?.id === source.id && (
-                <svg
-                  className={s.garmentMarker}
-                  role="img"
-                  aria-label={'微距选区 · ' + garmentFocusLabel(area)}
-                  viewBox={'0 0 ' + referenceSize.width + ' ' + referenceSize.height}
-                  preserveAspectRatio="xMidYMid meet"
-                >
-                  <rect
-                    x={area.x * referenceSize.width}
-                    y={area.y * referenceSize.height}
-                    width={area.w * referenceSize.width}
-                    height={area.h * referenceSize.height}
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                </svg>
-              )}
+              <GarmentZoom key={selected.id} label={inspect ? '实拍' : undefined}>
+                <Reference
+                  key={source.id}
+                  gateway={gateway}
+                  id={source.id}
+                  name={source.label}
+                  className={s.preview}
+                  onDimensions={frame ? (width, height) => scale({ id: source.id, width, height }) : undefined}
+                  onExpired={() => mark((ids) => [...ids, source.id])}
+                />
+                {area && referenceSize?.id === source.id && (
+                  <svg
+                    className={s.garmentMarker}
+                    role="img"
+                    aria-label={'微距选区 · ' + garmentFocusLabel(area)}
+                    viewBox={'0 0 ' + referenceSize.width + ' ' + referenceSize.height}
+                    preserveAspectRatio="xMidYMid meet"
+                  >
+                    <rect
+                      x={area.x * referenceSize.width}
+                      y={area.y * referenceSize.height}
+                      width={area.w * referenceSize.width}
+                      height={area.h * referenceSize.height}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </svg>
+                )}
+              </GarmentZoom>
             </GarmentDetailPreview>
           </figure>
         )}
@@ -327,13 +355,12 @@ export function Viewer({
           <figcaption>
             {numberOf(selected.index)} · {selected.size ? '免费尺码信息图' : selected.label}
           </figcaption>
-          <PhotoView
-            key={selected.id + String(raw) + JSON.stringify(selected.frame)}
-            raw={raw}
-            gateway={gateway}
-            item={selected}
-            className={s.preview}
-          />
+          <GarmentZoom
+            key={JSON.stringify([selected.id, raw, selected.frame, inspect, inspect && selected.image?.generationId])}
+            label={inspect ? '成图' : undefined}
+          >
+            <PhotoView raw={raw} gateway={gateway} item={selected} className={s.preview} />
+          </GarmentZoom>
         </figure>
         <button
           type="button"
@@ -384,6 +411,14 @@ export function Viewer({
               </button>
             )}
           </div>
+          {!raw && canFitDetail && frame?.focus && selected.frame.fit === 'contain' && (
+            <small className={s.detailFit}>
+              {(task.apparel?.presentation?.version ?? 0) >= 16
+                ? '保留成图四边。比例不同时延展平滑底色，遇到轮廓或纹理时留白。'
+                : '保留成图四边，比例不同时延展边缘。'}
+              若要铺满，可选微距适配并核对边缘。
+            </small>
+          )}
           {!raw && selected.frame.fit === 'detail' && (
             <small className={s.detailFit}>
               两端各裁至多 6%，请核对边缘。比例差较大或有透明像素时保留全图。
@@ -419,7 +454,7 @@ export function Viewer({
           <strong>
             {selected.label}　{index + 1} / {images.length}
           </strong>
-          <small>方向键切换 · Esc 退出</small>
+          <small>{inspect ? '点按放大或还原，拖动查看细节' : '方向键切换 · Esc 退出'}</small>
         </div>
         <div className={s.film}>
           {images.map((item) => (

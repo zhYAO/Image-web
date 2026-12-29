@@ -395,3 +395,64 @@ describe('recover only read-only samples and proofs after a transient server err
     }
   });
 });
+
+describe('private original preview', () => {
+  const id = crypto.randomUUID();
+  const fail = (code = 'service_not_ready', retryable = true, status = 503) =>
+    Response.json({ code, retryable, message: '暂时无法读取', correlationId: crypto.randomUUID() }, { status });
+  const success = () => Response.json({
+    url: 'https://cdn.example/original.png', expiresAt: new Date(Date.now() + 600_000).toISOString(),
+  });
+  it.each(['service_not_ready', 'network'])('shares one retry of an explicit %s read across previews', async (code) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fail(code)).mockResolvedValueOnce(success());
+    const gw = new HttpWorkspaceGateway({ fetcher });
+    const open = () => gw.commerce.referenceUrl!(id);
+    await expect(Promise.all([open(), open()])).resolves.toEqual(Array(2).fill({url:'https://cdn.example/original.png',expired:false}));
+    await open();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    for (const [path,init] of fetcher.mock.calls) {
+      expect(path).toBe('/api/references/'+id+'/asset-url');
+      expect(init?.method).toBe('GET');
+      expect(init?.body).toBeUndefined();
+    }
+  });
+  it('stops after one repeat and permits a later explicit refresh', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fail()).mockResolvedValueOnce(fail()).mockResolvedValueOnce(success());
+    const gw = new HttpWorkspaceGateway({ fetcher });
+    await expect(gw.commerce.referenceUrl!(id)).rejects.toBeInstanceOf(WorkspaceError);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await expect(gw.commerce.referenceUrl!(id,true)).resolves.toMatchObject({expired:false});
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it('never falls back to a cached original once a refresh finds the upload expired', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(success())
+      .mockImplementation(async () => fail('asset_expired', false, 410));
+    const gw = new HttpWorkspaceGateway({ fetcher });
+    await expect(gw.commerce.referenceUrl!(id)).resolves.toMatchObject({ expired: false });
+    const refresh = gw.commerce.referenceUrl!(id, true);
+    const next = gw.commerce.referenceUrl!(id);
+    await expect(Promise.all([refresh, next])).resolves.toEqual([{ expired: true }, { expired: true }]);
+    await expect(gw.commerce.referenceUrl!(id)).resolves.toEqual({ expired: true });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it('does not issue a new read after the owner changes', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fail());
+    const gw = new HttpWorkspaceGateway({fetcher});
+    const request = gw.commerce.referenceUrl!(id);
+    gw.clearAssetCaches();
+    await expect(request).rejects.toThrow();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('keeps permanent, throttled and unverified errors distinct and does not retry them', async () => {
+    for (const response of [fail('not_found',false,404),fail('unauthorized',false,401),fail('quota_exceeded',true,429),fail('network',false), new Response('unavailable',{status:503})]) {
+      const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(response);
+      const gw=new HttpWorkspaceGateway({fetcher});
+      await expect(gw.commerce.referenceUrl!(id)).rejects.toBeInstanceOf(WorkspaceError);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    }
+    const fetcher=vi.fn<typeof fetch>().mockResolvedValueOnce(fail('asset_expired',false,410));
+    const gw=new HttpWorkspaceGateway({fetcher});
+    await expect(gw.commerce.referenceUrl!(id)).resolves.toEqual({expired:true});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
