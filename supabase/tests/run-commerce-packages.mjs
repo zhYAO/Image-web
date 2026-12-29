@@ -119,7 +119,7 @@ create function public.finish() returns text language sql as $$select 'finished'
 `);
   let count = 0;
   for (const file of [
-    "commerce_packages.test.sql", "chat_usage.test.sql", "chat_metering.test.sql", "provider_diagnostics.test.sql",
+    "commerce_packages.test.sql", "commerce_retouch.test.sql", "chat_usage.test.sql", "chat_metering.test.sql", "provider_diagnostics.test.sql",
     "durable_generation_rejections.test.sql", "free_worker_recovery.test.sql",
     "openai_models.test.sql",
     "openai_prices.test.sql", "openai_chat_relay.test.sql", "openai_text_relay.test.sql",

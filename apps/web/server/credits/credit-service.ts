@@ -42,7 +42,7 @@ export function creditFailure(
       message: "价格或确认信息已变化，请重新查看费用后确认。",
       retryable: false,
     });
-  if (/idempotency_conflict|revision_conflict/.test(message))
+  if (/idempotency_conflict|revision_conflict|retouch_conflict/.test(message))
     return new ApiRouteError({
       code: "conflict",
       status: 409,
