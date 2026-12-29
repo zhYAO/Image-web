@@ -5,6 +5,7 @@ import {
   type CommerceTask,
   type CreditConfirmation,
 } from '@zimage/domain';
+import { retouchRemainder } from './workbench/retouch-order';
 import { notifyCreditsChanged } from '@/gateways/credit-events';
 
 export interface PendingSubmission {
@@ -43,6 +44,8 @@ export function readPending(key: string) {
 export function persistPending(key: string, request?: PendingSubmission, expected?: string) {
   try {
     if (request) {
+      const shared = localStorage.getItem(pointer(key));
+      if (shared && shared !== request.requestId) throw pendingError(shared);
       sessionStorage.setItem(key, JSON.stringify(request));
       localStorage.setItem(pointer(key), request.requestId);
       if (
@@ -55,7 +58,8 @@ export function persistPending(key: string, request?: PendingSubmission, expecte
       if (!expected || !stored || JSON.parse(stored).requestId === expected) sessionStorage.removeItem(key);
       if (!expected || localStorage.getItem(pointer(key)) === expected) localStorage.removeItem(pointer(key));
     }
-  } catch {
+  } catch (e) {
+    if (e instanceof WorkspaceError) throw e;
     throw storageError();
   }
 }
@@ -103,6 +107,7 @@ export function submitCommerceOnce(
   task: CommerceTask,
   billing?: CreditConfirmation,
   slotIds?: string[],
+  previousGenerationId?: string,
 ) {
   let requests = inFlight.get(gateway);
   if (!requests) {
@@ -129,10 +134,40 @@ export function submitCommerceOnce(
     }
     if (task.packageOrderId) throw new Error('整套订单不可另行按张扣费，请恢复原订单。');
     if (!slotIds && task.runs.some((run) => run.revision === task.revision)) return task;
+    const rest = task.retouch ? retouchRemainder(task) : task.slots.map((s) => s.id);
+    const requested = slotIds ?? rest;
+    if (task.retouch) {
+      const predecessor = task.runs
+        .filter((r) => r.revision === task.revision)
+        .flatMap((r) => r.items)
+        .filter((item) => item.slotId === requested[0])
+        .at(-1);
+      const retry =
+        previousGenerationId &&
+        requested.length === 1 &&
+        predecessor &&
+        predecessor.generationId === previousGenerationId &&
+        !predecessor.needsReview &&
+        (predecessor.status === 'succeeded' || (predecessor.status === 'failed' && predecessor.canRetry));
+      if (
+        !requested.length ||
+        new Set(requested).size !== requested.length ||
+        task.archived ||
+        (task.retouch.stage === 'accepted' && requested.includes(task.retouch.sampleId)) ||
+        task.runs.some((r) =>
+          r.items.some((i) => i.needsReview || i.status === 'pending' || i.status === 'processing'),
+        ) ||
+        (previousGenerationId ? !retry : requested.some((slot) => !rest.includes(slot)))
+      )
+        throw Error('图位已购买、未决或选图已变化，请刷新后核对。');
+    }
     const payload = commerceSubmitSchema.parse({
       revision: task.revision,
-      slotIds: slotIds ?? task.slots.map((slot) => slot.id),
-      recreate: task.runs.length > 0,
+      slotIds: requested,
+      recreate: task.retouch ? !!previousGenerationId : task.runs.length > 0,
+      ...(task.retouch && {
+        retouch: { stage: task.retouch.stage, ...(previousGenerationId && { previousGenerationId }) },
+      }),
       source: 'direct',
       billing,
       requestId: crypto.randomUUID(),
@@ -154,7 +189,16 @@ export function submitCommerceOnce(
       notifyCreditsChanged();
     }
   };
-  const promise = send().finally(() => requests.delete(task.id));
+  // Web Locks cover the gap between reading and persisting a receipt in
+  // another tab. Task-level admission in the database remains authoritative.
+  const exclusive = task.retouch && typeof navigator !== 'undefined' && navigator.locks;
+  const action = exclusive
+    ? exclusive.request(key, { ifAvailable: true }, (lock) => {
+        if (!lock) throw Error('另一个页面正在提交此任务，请刷新后核对。');
+        return send();
+      })
+    : send();
+  const promise = action.finally(() => requests.delete(task.id));
   requests.set(task.id, promise);
   return promise;
 }

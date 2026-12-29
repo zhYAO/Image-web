@@ -14,6 +14,7 @@ import {
   garmentShotReferences,
   hasSizing,
   productSetPlan,
+  retouchPreview,
   validateCommercePlan,
   type CommerceApparel,
   type CommerceBrief,
@@ -306,6 +307,8 @@ export function proposeDraftScenes(form: Form, root: Photo, others: number[][]) 
 }
 
 export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
+  if (draft.retouchMode && (order || draft.detail.package))
+    throw Error('整套订单不拆分为单张美化，请沿用原订单。');
   if (!groupProblem(draft) && !needsSplit(draft)) draft = splitProducts(draft)[0]!;
   const error = formProblem(draft);
   if (error) throw new Error(error);
@@ -443,9 +446,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         : {
             version: garmentVersion(draft),
             fabricFocus:
-              selected.includes('fabric') &&
-              apparel.fabricFocus &&
-              products.includes(apparel.fabricFocus.id)
+              selected.includes('fabric') && apparel.fabricFocus && products.includes(apparel.fabricFocus.id)
                 ? apparel.fabricFocus
                 : undefined,
             garment: apparel.garment ?? 'auto',
@@ -548,7 +549,22 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
   const parsed = commercePlanSchema.safeParse(plan);
   if (!parsed.success) throw Error(parsed.error.issues[0]?.message ?? '请检查方案。');
   validateCommercePlan(brief, plan.scene, plan.slots, plan.templateId, plan.apparel);
-  return parsed.data;
+  if (!draft.retouchMode) return parsed.data;
+  const last = draft.previousPlan?.retouch;
+  const separateId =
+    last?.mode === 'reference'
+      ? last.sampleId
+      : draft.id.slice(0, -2) + (Number.parseInt(draft.id.slice(-2), 16) ^ 255).toString(16).padStart(2, '0');
+  const preview = retouchPreview(parsed.data, draft.retouchMode, separateId, draft.approvedOriginalIds);
+  validateCommercePlan(
+    preview.brief,
+    preview.scene,
+    preview.slots,
+    preview.templateId,
+    preview.apparel,
+    preview.retouch,
+  );
+  return commercePlanSchema.parse(preview);
 }
 
 export function shootText(plan: CommercePlan, index: number) {

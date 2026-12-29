@@ -33,6 +33,7 @@ export const photoSchema = z.object({
   key: z.uuid(),
   sourceScene: commerceSceneSchema.optional(),
   bindTo: z.uuid().optional(),
+  garmentGroup: z.uuid().optional(),
   purpose: z.enum(['primary', 'supplement', 'member', 'excluded', 'apparel']).optional(),
   facts: z.string().max(4000).optional(),
   pieces: z.number().int().min(1).max(100).optional(),
@@ -100,6 +101,8 @@ export const formSchema = z.object({
   arrangement: directionSchema.shape.arrangement,
   manual: z.boolean().optional(),
   previousPlan: commercePlanSchema.optional(),
+  retouchMode: z.enum(['first', 'reference']).optional(),
+  approvedOriginalIds: z.array(z.uuid()).min(2).max(10).optional(),
   retained: z.array(z.uuid()).optional(),
   forceSlots: z.array(z.uuid()).optional(),
   reviewedLegacy: z.boolean().optional(),
@@ -205,6 +208,11 @@ export function withSubjectUpdate(before: Form, next: Form): Form {
     );
     const photos = next.photos.filter((p) => !p.extract || whole.has(p.extract.id));
     if (photos.length !== next.photos.length) next = { ...next, photos };
+    if (
+      next.approvedOriginalIds &&
+      JSON.stringify(garmentInputs(before)) !== JSON.stringify(garmentInputs(next))
+    )
+      next = { ...next, approvedOriginalIds: undefined };
     const focus = next.apparel.fabricFocus;
     if (focus && !idsFor(next, 'product').includes(focus.id))
       return { ...next, apparel: { ...next.apparel, fabricFocus: undefined } };
@@ -373,6 +381,13 @@ function loadSettings(plan: CommercePlan) {
 
 /** Reuse copies layout and structure only. Adjustment rehydrates the exact revision. */
 export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', includeLogo = false): Form {
+  const paid = task;
+  const retouch = paid.retouch;
+  if (retouch) {
+    // The projected single photograph does not describe the complete order.
+    // A promoted image is never re-imported as a garment, logo or style.
+    task = { ...paid, apparel: undefined, editor: undefined, ...retouch.goal, retouch: undefined };
+  }
   const tool = toolFor(task.scene);
   if (!tool) throw Error('原工具已下线，请返回工具目录。');
   const adjust = action === 'adjust',
@@ -389,7 +404,11 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
     draft.revision = task.revision;
     draft.description = brief.description ?? '';
     draft.previous = Object.fromEntries(task.slots.map((s, i) => [slotIdentity(task, i), s.id]));
-    draft.previousPlan = commercePlanSchema.parse(task);
+    draft.previousPlan = commercePlanSchema.parse(paid);
+    if (retouch?.stage === 'preview') {
+      draft.retouchMode = retouch.mode;
+      draft.approvedOriginalIds = retouch.approvedOriginalIds;
+    }
     draft.retained = task.selections
       .filter(
         (s) =>
@@ -520,6 +539,13 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
       draft.photos.push(refPhoto(apparel.logoReferenceId, 'logo'));
       draft.sessionId = task.sessionId;
     }
+  }
+  if (adjust && retouch) {
+    draft.noticeLevel = 'warning';
+    draft.notice =
+      retouch.stage === 'accepted'
+        ? '已带回整套方案的实拍原片。另存调整会撤销本次采纳，已付图片保留在原版本。继续拍余图请回结果页。'
+        : '正在调整美化方案。修改原片、可见面或拍摄要求后，需重新核对美化图。';
   }
   if (!adjust) {
     draft.reused = true;

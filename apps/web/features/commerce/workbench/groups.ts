@@ -5,9 +5,19 @@ import { matchScenes } from './scene-assignment';
 const isRoot = (p: Photo) =>
   p.role === 'product' && (!p.purpose || p.purpose === 'primary' || p.purpose === 'apparel');
 const isChild = (p: Photo) => p.purpose === 'member' || p.purpose === 'supplement';
-export const primaries = (form: Form) => form.photos.filter(isRoot);
+export const originalGarments = (form: Form) =>
+  form.photos.filter((p) => p.role === 'product' && p.purpose !== 'excluded' && !p.extract);
+export function garmentGroupKey(form: Form, p: Photo) {
+  const originals = originalGarments(form);
+  const original = p.extract ? originals.find((o) => o.id === p.extract!.id) : p;
+  return original && (original.garmentGroup ?? originals[0]?.key);
+}
+export const primaries = (form: Form) =>
+  form.tool === 'apparel-catalog'
+    ? originalGarments(form).filter((p) => garmentGroupKey(form, p) === p.key)
+    : form.photos.filter(isRoot);
 export function needsSplit(form: Form) {
-  if (form.tool === 'apparel-catalog') return false;
+  if (form.tool === 'apparel-catalog') return primaries(form).length > 1;
   const roots = primaries(form);
   return roots.length > 1 || roots.some((p) => p.purpose === 'apparel');
 }
@@ -26,7 +36,16 @@ export function scopedIntent(form: Form) {
   );
 }
 export function groupProblem(form: Form) {
-  if (form.tool === 'apparel-catalog') return;
+  if (form.tool === 'apparel-catalog') {
+    const photos = form.photos.filter((p) => p.role === 'product' && usesPhoto(form, p));
+    const roots = primaries(form);
+    if (new Set(photos.map((p) => p.key)).size !== photos.length) return '分组有重复的照片，请重新选择。';
+    if (photos.some((p) => !roots.some((r) => r.key === garmentGroupKey(form, p))))
+      return '服装分组的主图已失效，请重新指定同款关系。';
+    if (new Set(photos.flatMap((p) => (p.id ? [p.id] : []))).size !== photos.filter((p) => p.id).length)
+      return '无需重复选择同一张服装实拍。';
+    return;
+  }
   const roots = primaries(form),
     active = form.photos.filter((p) => usesPhoto(form, p));
   if (new Set(form.photos.map((p) => p.key)).size !== form.photos.length)
@@ -215,7 +234,39 @@ export function allocateScenes(
 
 // One independently priced task per primary. Keep the original business
 // session, but never copy a paid receipt or an existing task into a child.
+function garmentDraft(form: Form, root: Photo): Form {
+  const original = garmentGroupKey(form, originalGarments(form)[0]!) === root.key;
+  const photos = form.photos
+    .filter(
+      (p) =>
+        usesPhoto(form, p) &&
+        (p.role === 'product' ? garmentGroupKey(form, p) === root.key : p.role === 'logo' && original),
+    )
+    .map((p) => ({ ...p, garmentGroup: undefined }));
+  const focus = form.apparel.fabricFocus;
+  const clean = initialDraft('apparel-catalog', form.settings);
+  // Facts, edits, size measurements and the logo belong to the original
+  // garment. Carry generic camera choices only into newly separated drafts.
+  const apparel = original
+    ? form.apparel
+    : {
+        ...clean.apparel,
+        order: form.apparel.order,
+        heroStyle: form.apparel.heroStyle,
+        selected: form.apparel.selected.filter((m) => m !== 'size'),
+      };
+  return {
+    ...clean,
+    photos,
+    sessionId: form.sessionId,
+    template: form.template,
+    description: original ? form.description : '',
+    apparel: { ...apparel, fabricFocus: photos.some((p) => p.id && p.id === focus?.id) ? focus : undefined },
+    retouchMode: form.retouchMode,
+  };
+}
 export function productGroup(form: Form, root: Photo): Form {
+  if (form.tool === 'apparel-catalog') return garmentDraft(form, root);
   const others = form.photos.filter((p) => p.role === 'product' && p.bindTo === root.key && isChild(p));
   const refs = form.photos.filter(
     (p) => p.role !== 'product' && usesPhoto(form, p) && (!p.bindTo || p.bindTo === root.key),
@@ -277,7 +328,7 @@ export function productGroup(form: Form, root: Photo): Form {
   return child;
 }
 export function splitProducts(form: Form): Form[] {
-  if (form.tool === 'apparel-catalog') return [form];
+  if (form.tool === 'apparel-catalog' && !needsSplit(form)) return [form];
   const problem = groupProblem(form);
   if (problem) throw Error(problem);
   const roots = primaries(form);
@@ -285,6 +336,12 @@ export function splitProducts(form: Form): Form[] {
   if (!needsSplit(form)) return [productGroup(form, roots[0]!)];
   if (form.photos.some((p) => usesPhoto(form, p) && (!p.id || p.error))) throw Error('请先完成上传。');
   if (form.taskId || form.revision) throw Error('调整已有任务只能保留一个商品，请新建方案或明确同款关系。');
+  if (form.tool === 'apparel-catalog')
+    return roots.map((root, i) => ({
+      ...garmentDraft(form, root),
+      family: form.id,
+      notice: `第${i + 1} 款，共 ${roots.length} 款。分组已保存，请分别核对款色、资料、Logo 和拍摄费用。`,
+    }));
   // Allocate in stable identity order so a drag does not change creative intent.
   const assigned = new Map<string, number>();
   const reserved = new Map<string, number[]>();
@@ -340,6 +397,7 @@ export function splitProducts(form: Form): Form[] {
       previous: undefined,
       retained: undefined,
       previousPlan: undefined,
+      approvedOriginalIds: undefined,
       alternatives: undefined,
       variant: assigned.get(p.key),
       reservedScenes: reserved.get(p.key),
