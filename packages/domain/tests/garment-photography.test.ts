@@ -373,9 +373,15 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(2);
+    expect(proof.retouch?.version).toBe(3);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
+    expect(first).toContain('褶谷形成细长的同色暗线');
+    const second = structuredClone(proof);
+    second.retouch!.version = 2;
+    second.slots[0]!.retouch!.version = 2;
+    expect(render(commercePlanSchema.parse(second))[0]).toContain('充分搭合');
+    expect(render(commercePlanSchema.parse(second))[0]).not.toContain('褶谷形成细长的同色暗线');
     expect(first).not.toMatch(/开[衩叉]|窄缝|拖尾|风吹/);
     for (const p of [
       shot('不对称开衩长裙'),
@@ -413,6 +419,9 @@ describe('curated second edition and legacy proofs', () => {
     const [hero, other, detail] = render(a);
     expect(hero).toEqual(render(p)[0]);
     expect(other).toContain('近侧袖口的内缘');
+    expect(other).toContain('四分之三视图');
+    expect(other!.indexOf('四分之三视图')).toBeLessThan(other!.indexOf('已确认的美化图'));
+    expect(hero).not.toContain('四分之三视图');
     expect(other).toContain('腰带');
     expect(detail).toEqual(render(g)[2]);
   });

@@ -93,7 +93,7 @@ export function compileCommerceSlot(
           ].filter(Boolean).join('\n');
     return checkLength([
       apparel
-        ? slot.retouch.version===2 ?
+        ? slot.retouch.version ?
           '商品精修，画面只拍衣物。只把穿着和拍摄造成的变形整理好。沿原有缝线找正形体，色泽、宽度、长短、面料厚度、旧痕均与实物相同。' :
         '商品精修，画面只拍衣物。按原片同一面整理实物再布光。先稳住主轴、下摆与接缝，顺布纹放松穿着造成的碎褶，留下由裁片和面料形成的褶量。保持原版宽度、造型与真实磨损，禁止拉长、收腰、美白或镜像。'
         : '商品精修。按实拍轮廓和用途陈列，调节高光与暗面层次，让表面质感清晰。控制过曝和杂乱反射，保持准确外形、光泽、标签和使用痕迹，不能改新或添加功能。',
@@ -106,6 +106,11 @@ export function compileCommerceSlot(
     const direct = {...slot,referenceIds:slot.referenceIds.filter(id=>id!==guide)};
     const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel) :
       compileDesignedShot(material,direct,slots);
+    if (apparel && slot.retouch.version === 3)
+      return checkLength([
+        photo,
+        '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，作为用色与表面质感对照。仅按本张指定机位拍摄。凡涉及结构、数量、朝向与磨损均以实拍为准。'
+      ].join('\n'),slot.role);
     return checkLength([
       '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅参考陈列的整洁度、材质受光与色调。不要照搬它的布景、姿态或构图，也不从中推断新部件。数量、结构、颜色、标识、磨损以原片为准。按下列机位另拍。',
       photo,

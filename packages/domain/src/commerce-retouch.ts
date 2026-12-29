@@ -20,9 +20,10 @@ export function lastRetouchAttempt(task: CommerceTask, slotId: string) {
     .at(-1);
 }
 
+const retouchEdition = z.union([z.literal(2), z.literal(3)]);
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: z.literal(2).optional() }),
-  z.strictObject({ kind: z.literal('guide'), referenceId: z.uuid(), version: z.literal(2).optional() }),
+  z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: retouchEdition.optional() }),
+  z.strictObject({ kind: z.literal('guide'), referenceId: z.uuid(), version: retouchEdition.optional() }),
 ]);
 export const retouchSourceSchema = z.strictObject({
   taskId: z.uuid(),
@@ -187,7 +188,7 @@ function projection(retouch: Retouch): CommercePlan {
   const sample = goal.slots.find((s) => s.id === first);
   if (first ? first !== sampleId : goal.slots.some((s) => s.id === sampleId))
     throw Error('美化图与待交付机位不匹配。');
-  const edition = retouch.version === 2 ? { version: 2 as const } : {};
+  const edition = retouch.version !== 1 ? { version: retouch.version } : {};
   const master: CommerceSlot = {
     ...(sample ?? cleanSlot(goal, sampleId)),
     retouch: { kind: 'sample', neutral: !first, ...edition },
@@ -236,7 +237,7 @@ export function retouchPreview(
   if (goal.retouch) throw Error('请从实拍原图开始美化。');
   const { first, guided } = retouchRoute(goal, mode);
   return projection({
-    version: 2,
+    version: goal.apparel ? 3 : 2,
     goal,
     mode,
     guideSlotIds: guided,
