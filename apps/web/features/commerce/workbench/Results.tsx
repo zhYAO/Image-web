@@ -43,6 +43,8 @@ import { comparisons, Originals, PhotoView, Viewer } from './Viewer';
 import { originalBlob, renderSize } from './sizing';
 import { type Format, type Output, outputsOf, download, usable, resultReference } from './delivery';
 import { messageOf } from './uploads';
+import { RetouchDecision } from './RetouchDecision';
+import { useRetouch } from './useRetouch';
 import { Siblings } from './ProductGroups';
 import { useProofs } from './useProofs';
 import { taskActions, type useTask } from './useTask';
@@ -113,6 +115,7 @@ export function Results({
 }: Props) {
   const size = useSizePhoto(task, gateway);
   const credit = useCredits();
+  const access = useRetouch(owner, gateway);
   const actions = taskActions(task);
   const { pending, receipt, review, cancelling, canAdjust, canArchive, available, rows } = actions;
   const [format, choose] = useState<Format>('jpg');
@@ -211,13 +214,22 @@ export function Results({
     if (
       !item.slot ||
       item.review ||
-      item.latest?.status !== 'failed' ||
-      !item.latest.canRetry ||
+      (task.retouch &&
+        (!access?.submit ||
+          pending ||
+          review ||
+          (task.retouch.stage === 'accepted' && item.id === task.retouch.sampleId))) ||
+      !(
+        item.latest &&
+        ((item.latest.status === 'failed' && item.latest.canRetry) ||
+          (task.retouch && item.latest.status === 'succeeded' && !item.latest.expired))
+      ) ||
       task.packageOrderId ||
       receipt ||
       task.archived
     )
       return;
+    const predecessor = task.retouch ? item.latest.generationId : undefined;
     const prices = [imageCreditItem({ ...item.slot, count: 1 })];
     const price = quote(credit.catalog, prices);
     if (!price) return <small>暂时无法获取补生报价</small>;
@@ -234,7 +246,7 @@ export function Results({
             throw Error('积分报价已变更，请刷新核对后再确认。');
           }
           try {
-            accept(await submitCommerceOnce(gateway, task, billing, [item.id]));
+            accept(await submitCommerceOnce(gateway, task, billing, [item.id], predecessor));
           } catch (cause) {
             if (live.current && cause instanceof WorkspaceError && cause.safe.apiCode === 'price_changed')
               credit.refresh();
@@ -247,7 +259,8 @@ export function Results({
       );
     return (
       <button className={s.secondary} type="button" disabled={!!busy || !credit.wallet} onClick={regenerate}>
-        补生这张（{formatCredits(price.totalMinor)} 积分）
+        {item.latest.status === 'succeeded' ? '重拍这张' : '补生这张'}（{formatCredits(price.totalMinor)}{' '}
+        积分）
       </button>
     );
   }
@@ -399,13 +412,15 @@ export function Results({
               >
                 {receipt
                   ? '待核对'
-                  : complete
-                    ? '全部完成'
-                    : receiving && !reviewing
-                      ? '生成中'
-                      : review
-                        ? '结果仍在核对'
-                        : actions.label}
+                  : task.retouch?.stage === 'preview' && complete
+                    ? '待核对美化图'
+                    : complete
+                      ? '全部完成'
+                      : receiving && !reviewing
+                        ? '生成中'
+                        : review
+                          ? '结果仍在核对'
+                          : actions.label}
               </span>
               {review && !receipt && (
                 <Link href="/account" className={s.link}>
@@ -448,6 +463,30 @@ export function Results({
           )}
         </div>
         {error && <Notice level="danger" text={error} retry={() => void refresh()} />}
+        {task.retouch && (
+          <RetouchDecision
+            key={[
+              owner,
+              task.id,
+              task.revision,
+              task.selections.find((s) => s.slotId === task.retouch?.sampleId)?.generationId,
+              task.selections.find((s) => s.slotId === task.retouch?.sampleId)?.version,
+            ].join(':')}
+            owner={owner}
+            gateway={gateway}
+            task={task}
+            items={items}
+            access={access}
+            navigate={navigate}
+            busy={!!busy || refreshing}
+            accept={accept}
+            perform={process}
+            refresh={refresh}
+            recheck={() => {
+              if (live.current) recheck((v) => v + 1);
+            }}
+          />
+        )}
         {receipt && (
           <div className={s.notice} role="status">
             结果仍在核对，请勿重复生成。请求编号 {receipt.requestId}

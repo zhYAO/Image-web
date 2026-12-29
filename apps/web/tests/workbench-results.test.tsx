@@ -234,7 +234,9 @@ describe('V2.1 manual delivery', () => {
   });
   it('makes all ten garment references reachable and clears the inspection on source change', async () => {
     const form = draft('apparel-catalog', 10);
-    form.photos.forEach((photo, i) => { photo.garmentView = i === 0 ? 'front' : 'detail'; });
+    form.photos.forEach((photo, i) => {
+      photo.garmentView = i === 0 ? 'front' : 'detail';
+    });
     const { props, submit } = setup(completed(form));
     render(<TaskPage {...props} />);
     await screen.findByText('全部完成');
@@ -610,5 +612,80 @@ describe('V2.1 handoff', () => {
     expect(screen.queryByRole('button', { name: '替换为本次原图' })).toBeNull();
     expect(gateway.referenceUrl).not.toHaveBeenCalled();
     expect(props.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('inspection before purchase', () => {
+  const pair = () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero', 'outfit'];
+    d.retouchMode = 'first';
+    d.apparel.productName = '翻领夹克';
+    d.photos[0]!.garmentView = 'front';
+    const t = completed(d);
+    t.runs[0]!.items[0]!.assetExpiresAt = new Date(Date.now() + 600_000).toISOString();
+    t.referenceExpiresAt = { [d.photos[0]!.id!]: new Date(Date.now() + 600_000).toISOString() };
+    const ctx = setup(t);
+    ctx.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+    return ctx;
+  };
+  it('compares both decoded images, records approval without spending, and quotes only the remaining scene', async () => {
+    const { gateway, task, props, submit } = pair();
+    const guide = id();
+    const promote = vi
+      .spyOn(gateway, 'promote')
+      .mockResolvedValue({ id: guide, name: 'sample.png', size: 42, mimeType: 'image/png' });
+    const save = vi
+      .spyOn(gateway, 'save')
+      .mockImplementation(async (_, input) => ({ ...task, ...input.plan, revision: 2 }));
+    render(<TaskPage {...props} />);
+    const approve = await screen.findByRole('button', { name: '采用美化图' });
+    expect(approve).toBeDisabled();
+    const panel = screen.getByRole('region', { name: '对照美化图' });
+    await waitFor(() => expect(within(panel).getAllByRole('img')).toHaveLength(2));
+    for (const img of within(panel).getAllByRole('img')) fireEvent.load(img);
+    fireEvent.click(within(panel).getByRole('checkbox', { name: /款式/ }));
+    fireEvent.click(within(panel).getByRole('checkbox', { name: /方向/ }));
+    expect(approve).toBeEnabled();
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+    const purchase = await screen.findByRole('button', { name: /确认生成剩余 1 张/ });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(promote).toHaveBeenCalledTimes(1);
+    expect(submit).not.toHaveBeenCalled();
+    expect(save.mock.calls[0]![1].plan.slots[1]!.referenceIds).toEqual([
+      ...task.brief.productReferenceIds,
+      guide,
+    ]);
+    fireEvent.click(purchase);
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![1]).toMatchObject({
+      slotIds: [task.retouch!.goal.slots[1]!.id],
+      recreate: false,
+      retouch: { stage: 'accepted' },
+    });
+  });
+  it('does not adopt expired photos or auto-buy when the switch is off', async () => {
+    const { gateway, task, props, submit } = pair();
+    gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: false, submit: false });
+    task.runs[0]!.items[0]!.expired = true;
+    render(<TaskPage {...props} />);
+    await screen.findByText(/先美化已暂停/);
+    expect(screen.queryByRole('button', { name: '采用美化图' })).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('offers to use the unaltered original without saving, promoting or submitting', async () => {
+    const { gateway, props, submit } = pair();
+    const promote = vi.spyOn(gateway, 'promote'),
+      save = vi.spyOn(gateway, 'save');
+    render(<TaskPage {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: /改用原片/ }));
+    expect(props.navigate).toHaveBeenCalledOnce();
+    expect(promote).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    const restored = latestDraft(props.owner, 'apparel-catalog', undefined, props.taskId);
+    expect(restored?.retouchMode).toBeUndefined();
+    expect(restored?.apparel.selected).toEqual(['hero', 'outfit']);
   });
 });

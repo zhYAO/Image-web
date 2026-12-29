@@ -127,6 +127,9 @@ export function Originals({
             ? '背景参考图'
             : '风格参考图',
     })),
+    ...(task.retouch?.stage === 'accepted' && task.retouch.referenceId
+      ? [{ id: task.retouch.referenceId, role: '已确认美化图 · 辅助参考' }]
+      : []),
   ];
   const [at, select] = useState(0);
   const source = sources[at]!;
@@ -188,6 +191,8 @@ export const comparisons = (task: CommerceTask, item: Output, expired: string[] 
   return available.flatMap((id) => {
     const product = products.indexOf(id),
       style = styles.indexOf(id);
+    if (task.retouch?.stage === 'accepted' && id === task.retouch.referenceId)
+      return [{ id, label: '已确认美化图 · 辅助参考' }];
     const photo = inputs?.[product];
     if (photo) return [{ id, label: `图 ${product + 1} · ${garmentViewLabel(photo)}` }];
     if (product >= 0) return [{ id, label: product === 0 ? '商品原图' : '补充原图 ' + (product + 1) }];
@@ -285,16 +290,20 @@ export function Viewer({
           >
             <option value="">单张预览</option>
             {options.map((o) => (
-              <option key={o.id} value={o.label}>{o.label}对比</option>
+              <option key={o.id} value={o.label}>
+                {o.label}对比
+              </option>
             ))}
           </select>
-        ) : options.length > 0 && (
-          <Choices
-            name="预览模式"
-            value={source ? source.label : ''}
-            onSelect={show}
-            options={[['', '单张预览'], ...options.map((o) => [o.label, o.label + '对比'] as const)]}
-          />
+        ) : (
+          options.length > 0 && (
+            <Choices
+              name="预览模式"
+              value={source ? source.label : ''}
+              onSelect={show}
+              options={[['', '单张预览'], ...options.map((o) => [o.label, o.label + '对比'] as const)]}
+            />
+          )
         )
       }
     >
@@ -324,7 +333,9 @@ export function Viewer({
                   id={source.id}
                   name={source.label}
                   className={s.preview}
-                  onDimensions={frame ? (width, height) => scale({ id: source.id, width, height }) : undefined}
+                  onDimensions={
+                    frame ? (width, height) => scale({ id: source.id, width, height }) : undefined
+                  }
                   onExpired={() => mark((ids) => [...ids, source.id])}
                 />
                 {area && referenceSize?.id === source.id && (
@@ -356,7 +367,13 @@ export function Viewer({
             {numberOf(selected.index)} · {selected.size ? '免费尺码信息图' : selected.label}
           </figcaption>
           <GarmentZoom
-            key={JSON.stringify([selected.id, raw, selected.frame, inspect, inspect && selected.image?.generationId])}
+            key={JSON.stringify([
+              selected.id,
+              raw,
+              selected.frame,
+              inspect,
+              inspect && selected.image?.generationId,
+            ])}
             label={inspect ? '成图' : undefined}
           >
             <PhotoView raw={raw} gateway={gateway} item={selected} className={s.preview} />

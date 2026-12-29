@@ -9,6 +9,7 @@ export function originalIds(task: CommerceTask) {
 // A fresh shoot is distinct from replacing a failed result, editing a
 // purchased revision or transferring a template to an unrelated SKU.
 export function canReplan(task: CommerceTask) {
+  if (task.retouch?.stage === 'preview') return false;
   const d = task.editor?.direction;
   if (!d || task.apparel || task.packageOrderId || task.brief.cloneMode === 'faithful') return false;
   const actions = taskActions(task);

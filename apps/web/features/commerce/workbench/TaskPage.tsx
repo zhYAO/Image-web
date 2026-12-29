@@ -38,6 +38,10 @@ function Adjustment({ task, ...props }: Props & { task: CommerceTask }) {
   return <Editor {...props} initial={initial} />;
 }
 export function TaskPage(props: Props) {
+  // Never keep a prior viewer, checkmark or late async callback across owners.
+  return <CurrentTask key={[props.owner, props.sessionId, props.taskId].join(':')} {...props} />;
+}
+function CurrentTask(props: Props) {
   const state = useTask(props.gateway, props.sessionId, props.taskId, props.owner, props.onSettled);
   const { task, error, refresh } = state;
   if (!task || !toolFor(task.scene))

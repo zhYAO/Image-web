@@ -1,0 +1,303 @@
+'use client';
+
+import { useState } from 'react';
+import {
+  formatCredits,
+  imageCreditItem,
+  WorkspaceError,
+  type CommerceGateway,
+  type CommerceTask,
+  type RetouchAccess,
+} from '@zimage/domain';
+import { useCredits } from '@/features/credits/CreditsProvider';
+import { submitCommerceOnce } from '../commerce-submission';
+import { chargeError, quote, shortage } from './billing';
+import { type Output } from './delivery';
+import { fromTask } from './draft';
+import { type Navigate } from './Editor';
+import { Reference } from './Fields';
+import { GarmentZoom } from './GarmentZoom';
+import { adoptionInput, proofSelection, retouchRemainder } from './retouch-order';
+import { draftLink, latestDraft, lockedDraft, persistForm } from './storage';
+import { toolFor } from './tools';
+import { deadlinePassed, taskActions } from './useTask';
+import { comparisons, PhotoView } from './Viewer';
+import s from './workbench.module.css';
+import v from './retouch.module.css';
+
+type Props = {
+  owner: string;
+  gateway: CommerceGateway;
+  task: CommerceTask;
+  items: Output[];
+  access?: RetouchAccess;
+  navigate: Navigate;
+  busy: boolean;
+  accept: (t: CommerceTask) => void;
+  perform: (label: string, action: () => Promise<void>, onError?: (err: unknown) => string) => Promise<void>;
+  refresh: () => Promise<void>;
+  recheck: () => void;
+};
+
+export function RetouchDecision({
+  owner,
+  gateway,
+  task,
+  items,
+  access,
+  navigate,
+  busy,
+  accept,
+  perform,
+  refresh,
+  recheck,
+}: Props) {
+  const credit = useCredits();
+  const [identity, checkIdentity] = useState(false);
+  const [view, checkView] = useState(false);
+  const [original, loadOriginal] = useState('');
+  const [decoded, decode] = useState(false);
+  const [index, setIndex] = useState(0);
+  const data = task.retouch!;
+  const approved = data.stage === 'accepted';
+  const source = data.goal;
+  const choice = proofSelection(task);
+  const sample = task.runs
+    .flatMap((run) => run.items)
+    .find((i) => i.generationId === (approved ? data.generationId : choice?.generationId));
+  const validSample =
+    sample &&
+    sample.status === 'succeeded' &&
+    !sample.expired &&
+    !sample.needsReview &&
+    !!sample.assetExpiresAt &&
+    Date.parse(sample.assetExpiresAt) > Date.now();
+  const actions = taskActions(task);
+  const waiting = !!actions.receipt || actions.pending || actions.review;
+  const still = actions.canAdjust && !busy && !waiting;
+  const picture = items.find((item) => item.id === data.sampleId);
+  const productIds = source.brief.productReferenceIds;
+  const first = picture && comparisons(task, picture).find((p) => productIds.includes(p.id))?.id;
+  const originals = first ? [first, ...productIds.filter((id) => id !== first)] : productIds;
+  const ref = originals[index] ?? originals[0]!;
+  const missing = [
+    ...productIds,
+    ...source.brief.styleReferenceIds,
+    ...(approved && data.referenceId ? [data.referenceId] : []),
+  ].some((id) => deadlinePassed(task.referenceExpiresAt?.[id]));
+  const comparable = validSample && !deadlinePassed(task.referenceExpiresAt?.[ref]);
+  const inspected = choice && original === ref && decoded && identity && view && !missing && !approved;
+  const remaining = retouchRemainder(task);
+  const prices = task.slots
+    .filter((slot) => remaining.includes(slot.id))
+    .map((slot) => imageCreditItem({ ...slot, count: 1 }));
+  const price = quote(credit.catalog, prices);
+  const insufficient = price && credit.wallet && price.totalMinor > credit.wallet.availableMinor;
+  const approve = () =>
+    void perform('正在保存采纳记录…', async () => {
+      if (!inspected || !still || !access?.enabled) return;
+      const latest = await gateway.get(task.id);
+      if (latest.id !== task.id || latest.sessionId !== task.sessionId || latest.revision !== task.revision)
+        throw Error('此任务已更新，请刷新后核对。');
+      const input = await adoptionInput(gateway, latest, choice);
+      const saved = await gateway.save(task.id, input);
+      if (
+        saved.revision !== task.revision + 1 ||
+        saved.retouch?.stage !== 'accepted' ||
+        saved.retouch.generationId !== choice.generationId
+      )
+        throw Error('尚未核实采纳记录，请刷新原任务。');
+      accept(saved);
+    });
+  const buy = () =>
+    void perform(
+      '正在确认报价…',
+      async () => {
+        if (
+          !still ||
+          !price ||
+          !access?.submit ||
+          !credit.wallet ||
+          insufficient ||
+          missing ||
+          (approved && !validSample)
+        )
+          return;
+        const billing = credit.confirm(prices);
+        if (!billing || billing.version !== price.version || billing.totalMinor !== price.totalMinor) {
+          credit.refresh();
+          throw Error('报价已变化，请重新核对后再确认。');
+        }
+        try {
+          accept(await submitCommerceOnce(gateway, task, billing, remaining));
+        } catch (e) {
+          if (e instanceof WorkspaceError && e.safe.apiCode === 'price_changed') credit.refresh();
+          throw e;
+        } finally {
+          recheck();
+        }
+      },
+      (e) => chargeError(e, price?.totalMinor, credit.wallet),
+    );
+  const adjust = (raw: boolean) =>
+    void perform('正在恢复原片…', async () => {
+      if (!still) return;
+      const existing = latestDraft(owner, toolFor(source.scene)!.id, undefined, task.id);
+      if (existing && lockedDraft(owner, existing)) throw Error('有未核对的原单，请先返回原方案恢复。');
+      const draft = fromTask(task, 'adjust');
+      if (raw) {
+        draft.retouchMode = undefined;
+        draft.approvedOriginalIds = undefined;
+        draft.notice = '已选原片重新规划，核对后才会下单。成功预拍仍计费，原任务及已生成图片保留。';
+      }
+      persistForm(owner, draft);
+      navigate(draftLink(draft));
+    });
+  const tries = task.runs.filter((r) => r.revision === task.revision).length;
+  return (
+    <section className={s.paper + ' ' + v.decision} aria-label="对照美化图">
+      <div className={v.heading}>
+        <h3>{approved ? '已采用美化图' : '先核对美化图'}</h3>
+        <span>{approved ? '第 2 步 · 确认余图' : '第 1 步 · 单张美化'}</span>
+      </div>
+      <p>
+        {data.mode === 'first'
+          ? '这张计入交付，采用后不会重复购买。'
+          : '预拍只作参考，单独计费，不列入整套成品。'}
+        {!approved && ' 未采用的成功预拍仍计费。对照使用未裁切的原始画布。'}
+      </p>
+      {access && !access.enabled && <p role="status">先美化已暂停，已有图片可继续查看和下载。</p>}
+      {access?.enabled && !access.submit && <p role="status">新购买已暂停，确认不会触发扣费。</p>}
+      {missing && <p role="alert">原片或参考图已过期，请补照片再确认。已购结果仍可下载。</p>}
+      {approved && !validSample && <p role="alert">美化原画已失效，不能继续按此版本购买余图。</p>}
+      {comparable && sample && (
+        <div className={v.compare}>
+          <figure>
+            <figcaption>
+              实拍原片
+              {originals.length > 1 && (
+                <select
+                  aria-label="切换实拍原片"
+                  value={index}
+                  onChange={(e) => {
+                    setIndex(Number(e.target.value));
+                    loadOriginal('');
+                    checkIdentity(false);
+                    checkView(false);
+                  }}
+                >
+                  {originals.map((id, n) => (
+                    <option key={id} value={n}>
+                      图 {productIds.indexOf(id) + 1}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </figcaption>
+            <div key={ref} onLoadCapture={() => loadOriginal(ref)} onErrorCapture={() => loadOriginal('')}>
+              <GarmentZoom label="实拍">
+                <Reference gateway={gateway} id={ref} name="美化前的实拍原片" className={v.image} />
+              </GarmentZoom>
+            </div>
+          </figure>
+          <figure>
+            <figcaption>美化原画</figcaption>
+            <div onLoadCapture={() => decode(true)} onErrorCapture={() => decode(false)}>
+              <GarmentZoom label="成图">
+                <PhotoView
+                  raw
+                  gateway={gateway}
+                  item={{ image: sample, label: '美化原画' }}
+                  className={v.image}
+                />
+              </GarmentZoom>
+            </div>
+          </figure>
+        </div>
+      )}
+      {validSample && !approved && access?.enabled && (
+        <>
+          <label className={s.inline}>
+            <input type="checkbox" checked={identity} onChange={() => checkIdentity((v) => !v)} />
+            款式、颜色、件数和关键部件与原片一致
+          </label>
+          <label className={s.inline}>
+            <input type="checkbox" checked={view} onChange={() => checkView((v) => !v)} />
+            方向与可见面正确，未补画遮挡处的结构或纹样
+          </label>
+          <p>
+            {source.apparel
+              ? '放大核对扣位、带尾、口袋和接缝。穿搭照的临时褶缝不能证明开衩。'
+              : '放大核对原有文字、材质、标识、磨损与接触面。'}
+            有疑问请补照片。
+          </p>
+          <div className={s.row}>
+            <button type="button" className={s.primary} disabled={!inspected || !still} onClick={approve}>
+              采用美化图
+            </button>
+            <small>只记录采纳，暂不扣费</small>
+          </div>
+        </>
+      )}
+      {approved && (
+        <ol className={v.schedule}>
+          {task.slots.map((slot) => (
+            <li key={slot.id}>
+              <span>{slot.role}</span>
+              <span>
+                {slot.id === data.sampleId
+                  ? '沿用首图 · 已付'
+                  : slot.retouch?.kind === 'guide'
+                    ? '原片 + 已确认美化图'
+                    : '仅按原方案取图'}
+              </span>
+              {remaining.includes(slot.id) && <small>待购买</small>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {remaining.length > 0 && !waiting && access?.submit && !task.archived && (
+        <>
+          {price && credit.wallet && insufficient && (
+            <p role="alert">{shortage(price.totalMinor, credit.wallet.availableMinor)}</p>
+          )}
+          <div className={s.row}>
+            <button
+              className={s.primary}
+              type="button"
+              onClick={buy}
+              disabled={
+                !still || !price || !credit.wallet || !!insufficient || missing || (approved && !validSample)
+              }
+            >
+              {approved ? '确认生成剩余 ' + remaining.length + ' 张' : '确认美化 1 张'}
+              {price ? '（' + formatCredits(price.totalMinor) + ' 积分）' : ' · 等待报价'}
+            </button>
+            {(!price || !credit.wallet) && (
+              <button type="button" className={s.link} onClick={credit.refresh}>
+                刷新报价
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {tries >= 2 && !approved && <p>已尝试多次。若款式仍有变化，建议改用原片或补无遮挡实拍。</p>}
+      {!waiting && actions.canAdjust && (
+        <div className={s.row}>
+          {!approved && access?.enabled && (
+            <button className={s.secondary} type="button" disabled={busy} onClick={() => adjust(false)}>
+              改这张或补照片
+            </button>
+          )}
+          <button className={s.secondary} type="button" disabled={busy} onClick={() => adjust(true)}>
+            {approved ? '撤销采纳，改用原片规划' : '改用原片'}
+          </button>
+          <button className={s.link} type="button" disabled={busy} onClick={() => void refresh()}>
+            刷新采纳状态
+          </button>
+        </div>
+      )}
+      {approved && <small>修改先生成草稿，保存新版本后才会撤销采纳。原订单与已付结果保留。</small>}
+    </section>
+  );
+}
