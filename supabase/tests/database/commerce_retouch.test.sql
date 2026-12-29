@@ -77,6 +77,12 @@ select throws_ok($$select pg_temp.write_photos(jsonb_set(pg_temp.start_plan(),'{
 select throws_ok($$select pg_temp.write_photos(jsonb_set(pg_temp.start_plan(),'{retouch,goal,apparel,presentation,inputs,1}',
  jsonb_build_object('id',pg_temp.rid('other'),'view','back')),0)$$,
  '40001','retouch_conflict','an extra independent view needs an explicit ordered same-SKU confirmation');
+savepoint check_version;
+select throws_ok($$select pg_temp.write_photos(jsonb_set(pg_temp.start_plan(),'{retouch,version}','6'),0)$$,
+ '40001','retouch_conflict','an unversioned shot cannot pass as a current master');
+select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','6'),'{slots,0,retouch,version}','6'),0)$$,
+ 'a versioned proof keeps its camera rules');
+rollback to check_version;
 savepoint proof_included;
 select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
 select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');

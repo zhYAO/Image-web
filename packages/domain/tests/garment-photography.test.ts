@@ -406,7 +406,7 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(5);
+    expect(proof.retouch?.version).toBe(6);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
     expect(first).toContain('褶谷形成细长的同色暗线');
@@ -488,7 +488,26 @@ describe('curated second edition and legacy proofs', () => {
     });
     const [hero, other, detail] = render(a);
     expect(hero).toEqual(render(p)[0]);
+    // Two front-facing references must not pin an oblique result to the same silhouette.
+    expect(other).toMatch(/^立体四分之三视图/);
+    expect(other).not.toMatch(/原图坐标为准|保持原有外轮廓|原片已平整/);
+    expect(other).toContain('只参考色调与材质受光');
     expect(other).toContain('近侧袖口的内缘');
+    const previous = retouchPreview(g, 'first', undefined, undefined, 5);
+    const prior = applyRetouch(previous, {
+      taskId: crypto.randomUUID(),
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      revision: 1,
+      referenceId: crypto.randomUUID(),
+    });
+    expect(render(prior)[0]).toEqual(hero);
+    expect(render(prior)[1]).toContain('原图坐标为准');
+    expect(render(prior)[1]).toContain('保持原有外轮廓');
+    const rear = catalog('皮夹克', [back], ['angles']);
+    const rearView = render(retouchPreview(rear, 'first'))[0];
+    expect(rearView).toContain('背面');
+    expect(rearView).not.toMatch(/强制正面|从正面向/);
     expect(other).toContain('四分之三视图');
     expect(other!.indexOf('四分之三视图')).toBeLessThan(other!.indexOf('已确认的美化图'));
     expect(hero).not.toContain('四分之三视图');

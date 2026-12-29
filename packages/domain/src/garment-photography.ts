@@ -723,9 +723,11 @@ export function garmentFrame(
     const evidence =
       kind === 'bottom'
         ? '未拍清的腰扣、门襟、铆钉、腰标及口袋边缘用原有侧向遮挡或布料叠合处理，不露出假想结构。'
-        : edition && subject?.hem === 'natural' && id !== 'outfit' && !locked
-          ? '袖口、领口和衣片交接以原图坐标为准，不把被挡住的部位对称补齐。'
-          : '袖口、领口、开衩和不对称设计以原图坐标为准，不把被挡住的部位对称补齐。';
+        : edition === 6 && frame.oblique && frame.support === 'volume' && id === 'angles' && !locked
+          ? '以衣片上的相对位置核对袖口、领口、开合和不对称处。它们在新机位下随立体表面重新投影，不能补出遮挡处的结构。'
+          : edition && subject?.hem === 'natural' && id !== 'outfit' && !locked
+            ? '袖口、领口和衣片交接以原图坐标为准，不把被挡住的部位对称补齐。'
+            : '袖口、领口、开衩和不对称设计以原图坐标为准，不把被挡住的部位对称补齐。';
     let depth = '';
     if (!locked && kind === 'bottom') {
       if (p.version === 3 && view === 'side')
@@ -866,7 +868,12 @@ function restyle(
     !frame.preserveLegs &&
     frame.support === 'flat' &&
     frame.arrangedLegs;
+  // A front-on proof can anchor a second view to the same silhouette.
+  // For a supported oblique shot, establish depth before describing finish.
+  const orbit = edition >= 6 && display && !rest && frame.kind !== 'bottom';
   const directions = [
+    orbit &&
+      '立体四分之三视图。把相机移到有证据的一侧，近侧肩点到中心线的投影宽度明显大于远侧。领口、腋下与下摆同时服从新透视。若有袖，近侧袖口的内缘自然可见，远袖一部分退到衣身后面。保持实物版型，按可见证据决定转动幅度。现有照片只供核对实物，放弃原来的平面对齐。',
     rest &&
       edition >= 4 &&
       frame.support === 'hanger' &&
@@ -880,10 +887,11 @@ function restyle(
     rest &&
       edition === 2 &&
       '这是一件在无风摄影室静置整理好的裙装。整理前片使上下层充分搭合，从腰线顺着纵向自然褶谷一直覆盖到下缘，正对镜头是连续的布面。整条下缘落在同一条浅弧上，布量收在细密的纵褶里。保留实物的轻薄质感、已有包边和叠穿层次。肩带和垂袖各沿原连接点归位。取下人体和所有搭配品。',
-    edition >= 5 && id !== 'outfit' && finishGarment(frame, request),
+    edition >= 5 && !orbit && id !== 'outfit' && finishGarment(frame, request),
     separated &&
       '先认腰头、育克线、外侧缝和可见袋口，按实拍保留它们的方位和可见面积。腰胯重叠关系固定。把两条空裤管从大腿下端分向两旁，平整放下，呈窄人字。两只脚口互不相切，中间露出半个脚口宽的背景，两条完整裤管都能沿长边追踪。裤长、裤口原宽、左右翻折和接缝均依原片。',
     display &&
+      !orbit &&
       edition >= 4 &&
       '主画面是衣物的立体四分之三视图。使近侧肩部向镜头展开，远肩沿进深缩短。近侧肩线、腰侧和下缘顺着同一缓弧转折。若有袖，按面料厚薄让袖管在肘处自然回弯，近侧袖口的内缘带少量空腔，远袖被衣身部分遮住。按已知一面保留原有扣位、缝线方向和松量。全件完整入镜。',
     display &&
@@ -895,6 +903,7 @@ function restyle(
     frame.belt &&
       '腰带先沿原腰线水平穿绕，保留原结的受力点和松紧。带尾只到实拍对应的高度，斜切端、长短差和衣摆可分别辨认。',
     !rest &&
+      !orbit &&
       !frame.trousers &&
       frame.kind === 'top' &&
       id !== 'outfit' &&

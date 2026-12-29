@@ -46,7 +46,10 @@ begin
     then raise exception using errcode='40001',message='retouch_conflict'; end if;
     return;
   end if;
-  if (r->>'version' in ('1','2','3','4','5') and r->>'stage' in ('preview','accepted') and
+  if (r->'version' in ('1'::jsonb,'2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb)
+      and not exists (select from jsonb_array_elements(p->'slots') s where s ? 'retouch'
+        and s#>'{retouch,version}' is distinct from case when r->>'version'<>'1' then r->'version' end)
+      and r->>'stage' in ('preview','accepted') and
       r->>'mode' in ('first','reference') and jsonb_typeof(goal)='object' and not (goal ? 'retouch')
       and jsonb_typeof(r->'guideSlotIds')='array' and proof_id is not null
       and not exists(select from jsonb_array_elements(goal->'slots') s where s ? 'retouch')
