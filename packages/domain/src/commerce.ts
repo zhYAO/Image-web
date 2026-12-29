@@ -409,7 +409,6 @@ export const commerceSaveSchema = z.object({
   expectedRevision: z.number().int().positive(),
   plan: commercePlanSchema,
 });
-export const retouchAccessSchema = z.strictObject({enabled:z.boolean(),submit:z.boolean()});
 export const commerceSubmitSchema = z.object({
   retouch:z.strictObject({
     stage:z.enum(['preview','accepted']),
@@ -493,7 +492,11 @@ export const commerceArchiveSchema = z.object({
 export const commerceCancelSchema = commerceArchiveSchema.extend({
   runId: z.uuid(),
 });
+export const retouchAccessSchema = z.strictObject({ enabled: z.boolean(), submit: z.boolean() });
+export type RetouchAccess = z.infer<typeof retouchAccessSchema>;
+
 export interface CommerceGateway {
+  retouchAccess?(): Promise<RetouchAccess>;
   assetUrl?(generationId: string, refresh?: boolean): Promise<{ url?: string; expired: boolean }>;
   previewForDelivery?(taskId: string, revision: number, slotId: string, generationId: string): Promise<Blob>;
   referenceUrl?(referenceId: string, refresh?: boolean): Promise<{ url?: string; expired: boolean }>;

@@ -8,6 +8,7 @@ import {
 } from '@zimage/domain';
 import { retouchAccess } from '@/server/commerce/commerce-rollout';
 import { guardAdoption, guardPurchase, retouchAssets } from '@/server/commerce/retouch';
+import { readTask } from '@/server/commerce/commerce-inputs';
 import { createCommerceService } from '@/server/commerce/commerce-service';
 import { completed, draft, id } from './workbench-fixtures';
 
@@ -57,6 +58,16 @@ function fixture(mode: 'first' | 'reference' = 'first') {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe('retouch admission', () => {
+  it('recovers the original list from a tagged test order without interpreting arbitrary style assets as a guide', () => {
+    const { next, guide } = fixture();
+    const stored = {
+      ...next, scene: 'product-set', apparelStorageVersion: 1, legacyGuideVersion: 1,
+      brief: { ...next.brief, styleReferenceIds: [guide] },
+    };
+    expect(readTask(stored).brief).toEqual(next.brief);
+    expect(() => readTask({ ...stored, legacyGuideVersion: undefined })).toThrow();
+    expect(() => readTask({ ...stored, brief: { ...stored.brief, styleReferenceIds: [id()] } })).toThrow();
+  });
   it('requires a matching account and separate permission to buy; read-only replay survives shutdown', async () => {
     vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', '');
     expect(retouchAccess(owner)).toEqual({ enabled: false, submit: false });

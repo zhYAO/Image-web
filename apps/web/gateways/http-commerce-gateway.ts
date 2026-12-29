@@ -6,6 +6,7 @@ import {
   commerceTaskSchema,
   decodeInspection,
   type CommerceInspection,
+  retouchAccessSchema,
   sampleRequestSchema,
   sampleReportSchema,
   commerceDownloadSchema,
@@ -47,6 +48,12 @@ export class HttpCommerceGateway implements CommerceGateway {
   readonly apparel: HttpApparelGateway;
   constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init), readonly assertOwnerCurrent: () => void = () => undefined) {
     this.apparel = new HttpApparelGateway(json, (sessionId, reference) => this.upload(sessionId, reference), fetcher, assertOwnerCurrent);
+  }
+  async retouchAccess() {
+    this.assertOwnerCurrent();
+    const access = await this.json('/api/creative-tasks/retouch', retouchAccessSchema, {cache:'no-store'});
+    this.assertOwnerCurrent();
+    return access;
   }
   private readonly inspections = new WeakMap<Blob, CommerceInspection>();
   inspectionFor(file:Blob){ return this.inspections.get(file); }

@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   MAX_UPLOAD_BYTES,
@@ -138,7 +139,24 @@ export function storagePlan(plan: CommercePlan) {
   if (plan.brief.productReferenceIds.length > 6) throw invalid('当前数据库升级前最多支持 6 张服装照片。');
   return { ...plan, scene: 'product-set', apparelStorageVersion: 1 };
 }
+// Read-only compatibility for isolated pre-migration trials. The old ledger
+// carried the guide in its otherwise empty style list. Never apply this to
+// untagged tasks, real background/style uploads, product references or logos.
+const trialReceipt = z.looseObject({
+  legacyGuideVersion: z.literal(1),
+  scene: z.literal('product-set'),
+  brief: z.looseObject({styleReferenceIds: z.tuple([z.uuid()])}),
+  retouch: z.looseObject({
+    stage: z.literal('accepted'), referenceId: z.uuid(),
+    goal: z.looseObject({brief:z.looseObject({styleReferenceIds:z.array(z.uuid()).length(0)})}),
+  }),
+});
 export function readTask(value: unknown): CommerceTask {
+  if (value && typeof value === 'object' && 'legacyGuideVersion' in value && value.legacyGuideVersion===1) {
+    const trial = trialReceipt.parse(value);
+    if (trial.brief.styleReferenceIds[0]!==trial.retouch.referenceId) throw invalid('试用订单参考图不匹配。');
+    value = {...trial, brief:{...trial.brief,styleReferenceIds:[]}};
+  }
   // Old, schema-compatible tasks can still satisfy an owner-authorized export.
   // Hide them from the library and handle their deep links in TaskPage.
   if (value && typeof value === 'object' && 'engine' in value && value.engine === 'apparel-catalog')

@@ -22,6 +22,15 @@ describe('OpenAPI document', () => {
     });
   });
 
+  it('separates read-only trial eligibility and explicit paid retouch stages', () => {
+    const {paths,components}=buildOpenApiDocument();
+    expect(paths['/api/creative-tasks/retouch']?.get?.operationId).toBe('readRetouchAccess');
+    expect(components.schemas.CommerceSubmit).toMatchObject({
+      properties:{retouch:{properties:{stage:{enum:['preview','accepted']}}}},
+    });
+    expect(components.schemas.RetouchAccess).toMatchObject({required:['enabled','submit']});
+  });
+
   it('publishes every Phase 1 application route with unique operation ids', () => {
     const document = buildOpenApiDocument();
     expect(Object.keys(document.paths)).toEqual(expect.arrayContaining([
