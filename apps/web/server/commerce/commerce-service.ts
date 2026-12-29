@@ -1,4 +1,5 @@
-import { directionEnabled } from './commerce-rollout';
+import { guardAdoption, guardPurchase, retouchPaused } from './retouch';
+import { directionEnabled, retouchAccess } from './commerce-rollout';
 import { authorizeCommercePlan, readLegacyAvailability, readTask, retiredTask, storagePlan } from "./commerce-inputs";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { creditsEnabled, creditCall, pendingCreditError } from "@/server/credits/credit-service";
@@ -264,6 +265,24 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
         }),
         p_correlation_id: correlationId,
       };
+      const loadCurrent = async (requestId?: string) => {
+        const {data,error}=await client.rpc("commerce_dispatch",{
+          ...args,p_operation:"get",p_input:requestId?{requestId}:{},p_compiled:[],
+        });
+        if(error) throw failure(error.message ?? error.code ?? "");
+        const current=readTask(data);
+        if(current.id!==taskId) throw failure("task_not_found");
+        return readLegacyAvailability(client as SupabaseClient,userId,current);
+      };
+      const purchase = operation === 'submit' ? commerceSubmitSchema.parse(input) : undefined;
+      if (purchase && (purchase.retouch || process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE==='true')) {
+        const current=await loadCurrent(purchase.requestId);
+        const admitted=current.runs.some(r=>r.requestId===purchase.requestId);
+        if(!admitted && (current.retouch || purchase.retouch)){
+          if(!retouchAccess(userId).submit) retouchPaused();
+          guardPurchase(current,purchase);
+        }
+      }
       if (operation === "submit" && creditsEnabled()) {
         // A missing or malformed receipt is not evidence that the transaction rolled back.
         // Only the explicit pre-dispatch stop above may report service_not_ready as a refusal.
@@ -295,9 +314,22 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
         if (prior.error) throw failure(prior.error.message ?? prior.error.code ?? "");
         if (prior.data !== null) return readTask(prior.data);
         const plan = commercePlanSchema.parse(input.plan);
-        if(plan.editor?.direction && !directionEnabled(userId,plan.scene))
+        if(plan.retouch) {
+          if(!retouchAccess(userId).enabled) retouchPaused();
+          if(plan.retouch.stage==='accepted') {
+            if(operation!=='save' || !taskId || !('expectedRevision' in input)) throw failure("invalid_retouch");
+            const current=await loadCurrent();
+            guardAdoption(current,plan,z.number().parse(input.expectedRevision));
+            if(plan.retouch.mode==='first'){
+              const [sample]=await compile({...plan,slots:plan.slots.filter(s=>s.id===plan.retouch!.sampleId)});
+              if(!sample || sample.hash!==current.slotHashes[sample.slotId])throw failure("revision_conflict");
+            }
+          }
+        }
+        const originalPlan=plan.retouch?.goal ?? plan;
+        if(originalPlan.editor?.direction && !directionEnabled(userId,originalPlan.scene))
           throw new ApiRouteError({code:'service_not_ready',status:503,retryable:true,message:'当前新方案保存已暂停。请保留草稿，已有任务可继续查看和下载。'});
-        if (plan.editor || plan.apparel) {
+        if (plan.editor || plan.apparel || plan.retouch) {
           await authorizeCommercePlan(
             client as SupabaseClient,
             userId,

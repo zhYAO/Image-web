@@ -10,6 +10,7 @@ import {
 import { ApiRouteError } from '@/server/api-error';
 import { decodeRaster, RASTER_LIMITS, withRasterWork } from '../images/raster-engine';
 import { profileOfAuthorizedRow } from '../commerce-analysis/sample';
+import { retouchAssets } from './retouch';
 import { ownedReferenceMetadata } from '../commerce-analysis/owned-references';
 
 const invalid = (message: string) =>
@@ -50,8 +51,12 @@ export async function authorizeCommercePlan(
   taskId?: string,
   ownerClient?: SupabaseClient,
 ) {
+  const target=plan.retouch?.goal ?? plan;
+  const guide=plan.retouch?.stage==='accepted' ? plan.retouch.referenceId : undefined;
   try {
-    validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId, plan.apparel);
+    if(plan.retouch)
+      validateCommercePlan(target.brief,target.scene,target.slots,target.templateId,target.apparel);
+    validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId, plan.apparel, plan.retouch);
   } catch (error) {
     throw invalid(error instanceof Error ? error.message : '请检查商品资料和图片设置。');
   }
@@ -77,8 +82,9 @@ export async function authorizeCommercePlan(
   }
   if (!sessionId) throw expired();
   const references = [
-    ...plan.brief.productReferenceIds.map((id) => ({ id, role: 'product' as const })),
-    ...plan.brief.styleReferenceIds.map((id) => ({ id, role: 'style' as const })),
+    ...(guide?[{id:guide,role:'product' as const}]:[]),
+    ...target.brief.productReferenceIds.map((id) => ({ id, role: 'product' as const })),
+    ...target.brief.styleReferenceIds.map((id) => ({ id, role: 'style' as const })),
   ];
   const rows = await ownedReferenceMetadata(
     admin,
@@ -89,7 +95,8 @@ export async function authorizeCommercePlan(
     if (error instanceof ApiRouteError && error.retryable) throw error;
     throw expired();
   });
-  for (const input of plan.editor?.direction?.inputs ?? []) {
+  retouchAssets(plan, rows.map(r=>r.row));
+  for (const input of target.editor?.direction?.inputs ?? []) {
     if (!input.profile) continue;
     const row = rows.find((r) => r.ref.id === input.id)?.row;
     if (!row) throw expired();
@@ -105,7 +112,7 @@ export async function authorizeCommercePlan(
     if (JSON.stringify(comparable) !== JSON.stringify(input.profile))
       throw invalid('原图或选区已变化，请刷新样品观察并重新确认。');
   }
-  const logoId = plan.apparel?.logoReferenceId;
+  const logoId = target.apparel?.logoReferenceId;
   if (!logoId) return;
   const row = rows.find((entry) => entry.ref.id === logoId)?.row;
   if (!row || row.mime_type !== 'image/png') throw invalid('请上传带透明背景的 PNG Logo。');
@@ -158,7 +165,8 @@ export function readTask(value: unknown): CommerceTask {
 export async function readLegacyAvailability(client: SupabaseClient, userId: string, task: CommerceTask) {
   if (process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE !== 'true' || !task.editor || task.referenceExpiresAt)
     return task;
-  const refs = [...task.brief.productReferenceIds, ...task.brief.styleReferenceIds];
+  const guide=task.retouch?.stage==='accepted'?task.retouch.referenceId:undefined;
+  const refs = [...task.brief.productReferenceIds, ...task.brief.styleReferenceIds,...(guide?[guide]:[])];
   const items = task.runs.flatMap((run) => run.items);
   const [references, generations] = await Promise.all([
     client

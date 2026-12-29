@@ -1,0 +1,141 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { CommercePlan, CommerceSubmit, CommerceTask } from '@zimage/domain';
+import { ApiRouteError } from '../api-error';
+
+function conflict(): never {
+  throw new ApiRouteError({
+    code: 'conflict',
+    status: 409,
+    retryable: false,
+    message: '商品、选图或购买状态已变化，请刷新原任务后重新核对。',
+  });
+}
+export function retouchPaused(): never {
+  throw new ApiRouteError({
+    code: 'service_not_ready',
+    status: 503,
+    retryable: false,
+    message: '先美化功能尚未开放或已暂停。已有图片仍可查看和下载。',
+  });
+}
+
+// The source link belongs to the server's promotion service. An arbitrary
+// upload, even an identical file name or a user-supplied asset URL, is not it.
+export function retouchAssets(
+  plan: CommercePlan,
+  rows: { id: string; source_generation_id?: string | null }[],
+) {
+  const r = plan.retouch;
+  if (!r) return;
+  const originals = [...r.goal.brief.productReferenceIds, ...r.goal.brief.styleReferenceIds];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  if (originals.some((id) => byId.get(id)?.source_generation_id !== null)) conflict();
+  if (
+    r.stage === 'accepted' &&
+    r.referenceId &&
+    byId.get(r.referenceId)?.source_generation_id !== r.generationId
+  )
+    conflict();
+}
+
+function inactive(task: CommerceTask) {
+  return (
+    task.archived ||
+    task.packageOrderId ||
+    task.runs.some((r) =>
+      r.items.some((i) => i.needsReview || i.status === 'pending' || i.status === 'processing'),
+    )
+  );
+}
+function proofSource(
+  task: CommerceTask,
+  r: Extract<NonNullable<CommercePlan['retouch']>, { stage: 'accepted' }>,
+) {
+  const last = task.runs
+    .filter((run) => run.revision === r.revision)
+    .flatMap((run) => run.items)
+    .filter((item) => item.slotId === r.sampleId)
+    .at(-1);
+  if (
+    !last ||
+    last.generationId !== r.generationId ||
+    last.status !== 'succeeded' ||
+    last.expired ||
+    last.needsReview ||
+    !last.assetExpiresAt ||
+    !(Date.parse(last.assetExpiresAt) > Date.now())
+  )
+    conflict();
+  if (task.revision === r.revision || r.mode === 'first') {
+    const pick = task.selections.find((v) => v.slotId === r.sampleId);
+    if (
+      !pick ||
+      pick.version !== r.selectionVersion ||
+      pick.generationId !== r.generationId ||
+      pick.compatibilityHash !== last.compatibilityHash ||
+      task.slotHashes[r.sampleId] !== last.compatibilityHash
+    )
+      conflict();
+  }
+}
+
+// The transaction repeats these checks under the task lock. A prior save
+// with the same request id is recovered before entering this guard.
+export function guardAdoption(task: CommerceTask, plan: CommercePlan, expectedRevision: number) {
+  const r = plan.retouch;
+  if (
+    r?.stage !== 'accepted' ||
+    inactive(task) ||
+    expectedRevision !== task.revision ||
+    r.taskId !== task.id ||
+    r.revision !== task.revision ||
+    task.retouch?.stage !== 'preview'
+  )
+    conflict();
+  const { version, mode, sampleId, goal, guideSlotIds } = r;
+  if (!isDeepStrictEqual({ version, mode, sampleId, goal, guideSlotIds, stage: 'preview' }, task.retouch))
+    conflict();
+  proofSource(task, r);
+}
+
+export function guardPurchase(task: CommerceTask, input: CommerceSubmit) {
+  const r = task.retouch;
+  const intent = input.retouch;
+  if (
+    !r ||
+    !intent ||
+    inactive(task) ||
+    r.stage !== intent.stage ||
+    input.revision !== task.revision ||
+    !input.slotIds.length ||
+    new Set(input.slotIds).size !== input.slotIds.length
+  )
+    conflict();
+  if (r.stage === 'accepted') {
+    if (task.id !== r.taskId || task.revision !== r.revision + 1 || input.slotIds.includes(r.sampleId))
+      conflict();
+    proofSource(task, r);
+  }
+  for (const id of input.slotIds) {
+    if (!task.slots.some((s) => s.id === id)) conflict();
+    const last = task.runs
+      .filter((run) => run.revision === task.revision)
+      .flatMap((run) => run.items)
+      .filter((i) => i.slotId === id)
+      .at(-1);
+    if (input.recreate) {
+      if (
+        input.slotIds.length !== 1 ||
+        !last ||
+        last.generationId !== intent.previousGenerationId ||
+        (last.status === 'failed' && !last.canRetry)
+      )
+        conflict();
+    } else if (
+      last ||
+      intent.previousGenerationId ||
+      task.selections.some((s) => s.slotId === id && s.compatibilityHash === task.slotHashes[id])
+    )
+      conflict();
+  }
+}

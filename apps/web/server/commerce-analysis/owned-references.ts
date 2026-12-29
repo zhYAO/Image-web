@@ -8,7 +8,7 @@ type ReferenceRequest = Pick<ReturnType<typeof commerceAnalysisRequestSchema.par
 
 export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,request:ReferenceRequest, maxBytes=30*1024*1024) {
  await assertActiveBusinessSession(admin,userId,request.sessionId,{retryOnUnavailable:true});
- const {data,error}=await admin.from('reference_uploads').select('id,user_id,session_id,status,write_state,upload_expires_at,storage_bucket,storage_path,size_bytes,mime_type').eq('user_id',userId).eq('session_id',request.sessionId).in('id',request.references.map(r=>r.id));
+ const {data,error}=await admin.from('reference_uploads').select('id,user_id,session_id,status,write_state,upload_expires_at,storage_bucket,storage_path,size_bytes,mime_type,source_generation_id').eq('user_id',userId).eq('session_id',request.sessionId).in('id',request.references.map(r=>r.id));
  if(error) throw new ApiRouteError({code:'service_not_ready',status:503,retryable:true,message:'暂时无法核对原图，请稍后重试。'});
  if(data?.length!==request.references.length) throw Error('reference_forbidden');
  let sourceBytes = 0;

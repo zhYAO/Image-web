@@ -1,0 +1,165 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyRetouch,
+  commercePlanSchema,
+  commerceSubmitSchema,
+  retouchPreview,
+  type CommerceTask,
+} from '@zimage/domain';
+import { retouchAccess } from '@/server/commerce/commerce-rollout';
+import { guardAdoption, guardPurchase, retouchAssets } from '@/server/commerce/retouch';
+import { createCommerceService } from '@/server/commerce/commerce-service';
+import { completed, draft, id } from './workbench-fixtures';
+
+const future = () => new Date(Date.now() + 3600000).toISOString();
+const owner = id();
+function fixture(mode: 'first' | 'reference' = 'first') {
+  const d = draft('apparel-catalog');
+  d.apparel.productName = '翻领夹克';
+  d.apparel.selected = ['hero', 'outfit'];
+  d.photos[0]!.garmentView = 'front';
+  const t = completed(d);
+  const goal = commercePlanSchema.parse(t);
+  const proof = retouchPreview(goal, mode);
+  const sampleId = proof.slots[0]!.id;
+  const item = { ...t.runs[0]!.items[0]!, slotId: sampleId, assetExpiresAt: future() };
+  const task: CommerceTask = {
+    ...t,
+    ...proof,
+    slotHashes: { [sampleId]: item.compatibilityHash },
+    runs: [{ ...t.runs[0]!, items: [item] }],
+    selections: [
+      {
+        slotId: sampleId,
+        generationId: item.generationId,
+        compatibilityHash: item.compatibilityHash,
+        version: 3,
+      },
+    ],
+  };
+  const guide = id();
+  const plan = applyRetouch(task, {
+    taskId: t.id,
+    revision: t.revision,
+    generationId: item.generationId,
+    selectionVersion: 3,
+    referenceId: guide,
+  });
+  const next = { ...task, ...plan, revision: 2 };
+  const remaining = plan.slots.filter((s) => s.id !== sampleId).map((s) => s.id);
+  const buy = commerceSubmitSchema.parse({
+    revision: 2,
+    slotIds: remaining,
+    requestId: id(),
+    retouch: { stage: 'accepted' },
+  });
+  return { proof, goal, item, task, guide, plan, next, remaining, buy };
+}
+afterEach(() => vi.unstubAllEnvs());
+describe('retouch admission', () => {
+  it('requires a matching account and separate permission to buy; read-only replay survives shutdown', async () => {
+    vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', '');
+    expect(retouchAccess(owner)).toEqual({ enabled: false, submit: false });
+    vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', '*, ' + owner);
+    expect(retouchAccess(id()).enabled).toBe(false);
+    expect(retouchAccess(owner)).toEqual({ enabled: true, submit: false });
+    vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_SUBMIT_ENABLED', 'true');
+    expect(retouchAccess(owner).submit).toBe(true);
+    vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', '');
+    const { task, proof } = fixture();
+    const rpc = vi
+      .fn()
+      .mockResolvedValueOnce({ data: task, error: null })
+      .mockResolvedValue({ data: null, error: null });
+    const dispatch = () =>
+      createCommerceService({ rpc }).dispatch(
+        owner,
+        'create',
+        undefined,
+        { sessionId: task.sessionId, requestId: id(), plan: proof },
+        id(),
+      );
+    expect(await dispatch()).toMatchObject({ id: task.id });
+    await expect(dispatch()).rejects.toMatchObject({ status: 503 });
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+  it('binds the exact current successful selection to the source revision and the only promoted asset', () => {
+    const { task, plan, guide, item, goal } = fixture();
+    expect(() => guardAdoption(task, plan, 1)).not.toThrow();
+    for (const change of [
+      { id: id() },
+      { archived: true },
+      { revision: 2 },
+      { packageOrderId: id() },
+      { selections: [] },
+      { selections: [{ ...task.selections[0]!, version: 4 }] },
+      { slotHashes: {} },
+      { runs: [{ ...task.runs[0]!, items: [{ ...item, needsReview: true }] }] },
+      { runs: [{ ...task.runs[0]!, items: [{ ...item, assetExpiresAt: 'bad' }] }] },
+      { runs: [...task.runs, { ...task.runs[0]!, items: [{ ...item, generationId: id() }] }] },
+    ])
+      expect(() => guardAdoption({ ...task, ...change }, plan, 1)).toThrow();
+    expect(() => guardAdoption(task, plan, 2)).toThrow();
+    expect(() =>
+      guardAdoption(
+        task,
+        { ...plan, retouch: { ...plan.retouch!, goal: { ...goal, templateId: 'other' } } },
+        1,
+      ),
+    ).toThrow();
+    const inputs = [
+      { id: goal.brief.productReferenceIds[0]!, source_generation_id: null },
+      { id: guide, source_generation_id: item.generationId },
+    ];
+    expect(() => retouchAssets(plan, inputs)).not.toThrow();
+    for (const bad of [
+      inputs.slice(0, 1),
+      [inputs[0]!, { id: guide, source_generation_id: id() }],
+      [{ ...inputs[0]!, source_generation_id: id() }, inputs[1]!],
+    ])
+      expect(() => retouchAssets(plan, bad)).toThrow();
+  });
+  it('treats reference-only pre-shoots as non-deliverable', () => {
+    const { task, plan, next, buy } = fixture('reference');
+    expect(() => guardAdoption(task, plan, 1)).not.toThrow();
+    expect(() => guardPurchase({ ...next, selections: [] }, buy)).not.toThrow();
+    expect(() => guardPurchase(next, { ...buy, slotIds: [task.slots[0]!.id] })).toThrow();
+  });
+  it('prevents duplicate first purchases even after a failed run and requires an exact predecessor for a single explicit retake', () => {
+    const { next, buy, item, remaining } = fixture();
+    expect(() => guardPurchase(next, buy)).not.toThrow();
+    for (const change of [
+      { retouch: undefined },
+      { slotIds: [item.slotId] },
+      { revision: 1 },
+      { recreate: true },
+      { slotIds: [id()] },
+      { slotIds: [remaining[0]!, remaining[0]!] },
+    ])
+      expect(() => guardPurchase(next, { ...buy, ...change })).toThrow();
+    const last = {
+      ...item,
+      slotId: remaining[0]!,
+      generationId: id(),
+      status: 'failed' as const,
+      canRetry: true,
+    };
+    const done = { ...next, runs: [...next.runs, { ...next.runs[0]!, revision: 2, items: [last] }] };
+    expect(() => guardPurchase(done, buy)).toThrow();
+    const retry = {
+      ...buy,
+      recreate: true,
+      retouch: { stage: 'accepted' as const, previousGenerationId: last.generationId },
+    };
+    expect(() => guardPurchase(done, retry)).not.toThrow();
+    expect(() =>
+      guardPurchase(done, { ...retry, retouch: { ...retry.retouch, previousGenerationId: id() } }),
+    ).toThrow();
+    expect(() =>
+      guardPurchase(
+        { ...done, runs: [...next.runs, { ...done.runs[1]!, items: [{ ...last, needsReview: true }] }] },
+        retry,
+      ),
+    ).toThrow();
+  });
+});
