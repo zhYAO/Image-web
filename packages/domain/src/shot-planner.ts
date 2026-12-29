@@ -556,7 +556,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   const perspective =
     styling &&
     ((styling.subject !== 'unknown' && styling.subject !== 'vessel') ||
-      (styling.version === 2 && restrictedView.test(cameraClauses(text))) ||
+      (styling.version >= 2 && restrictedView.test(cameraClauses(text))) ||
       preservePose.test(cameraClauses(text)) ||
       d.orientation !== 'auto' ||
       !!productOrientation(text))
@@ -682,7 +682,12 @@ export function settingLabel(environment: number, shot?: ShotDesign) {
   if (shot?.mood === 'night') return '夜色 · ' + nightScenes[environment]!.split('，')[0];
   return ((shot?.camera?.daylight && daySettings[environment]) || scenes[environment]!)[0];
 }
-export function describeShot(shot: ShotDesign, preserve = false, legacyCompact = false) {
+export function describeShot(
+  shot: ShotDesign,
+  preserve = false,
+  legacyCompact = false,
+  resolvedGraphic?: boolean,
+) {
   const { environment, light, surface, evidence } = shot;
   const background = shot.source === 'background',
     faithful = shot.source === 'faithful';
@@ -706,7 +711,12 @@ export function describeShot(shot: ShotDesign, preserve = false, legacyCompact =
               : night
                 ? '夜色光影'
                 : setting[0];
-  const graphic = !legacyCompact && shot.staging?.kind === 'graphic' && !preserve;
+  // In v3 the resolved camera decides the surface. A diagonal sample
+  // can use an overhead view even on the first (signature) shot.
+  const graphic =
+    shot.styling?.version === 3 && resolvedGraphic !== undefined
+      ? resolvedGraphic
+      : !legacyCompact && !preserve && shot.staging?.kind === 'graphic';
   const scene =
     graphic && !night
       ? '俯视' + setting[0] + '主题的承托面，只以光影和纹理暗示所处环境'
@@ -871,7 +881,7 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
       cue,
       landmark: !!orientation,
     });
-    const style = describeShot(shot, !view.graphic);
+    const style = describeShot(shot, !view.graphic, false, view.graphic);
     const scene = view.graphic && !shot.styling ? projectedScene(shot) : style.scene;
     const excluded =
       (shot.source === 'sample' || shot.source === 'suggested') &&
@@ -1000,14 +1010,28 @@ function compileComposition(
       '。',
     shot.perspective &&
       !macro &&
-      (shot.styling?.version === 2
+      ((shot.styling?.version ?? 0) >= 2
         ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
         : reprojection),
+    shot.styling?.version === 3 &&
+      '核对实拍可见的侧缘和明暗分界。沿原走向保留深浅色带、接缝和边饰。无法分辨是反光还是实体的地方，保留原有外观，不抹掉、不加厚、不改成凸起部件。',
     shot.styling?.marks &&
       !macro &&
       '实拍上疑似可见一列 ' +
         shot.styling.marks +
         ' 个等距暗点。如果对应商品上的开孔或标记，按原片逐个对齐，数量、间距和位置不变。若属背景或不清楚则不要添加，不写数字。',
+    shot.styling?.version === 3 &&
+      shot.staging?.kind === 'context' &&
+      (shot.staging.axis === 'vertical' || shot.staging.axis === 'balanced') &&
+      (shot.styling.subject === 'vessel' || shot.styling.subject === 'unknown') &&
+      !shot.limited &&
+      !view?.userFrame &&
+      !macro &&
+      !orientation &&
+      shot.orientation === 'auto' &&
+      !preservePose.test(constraints) &&
+      !restrictedView.test(constraints) &&
+      '拉开景深后重新取景，实物与远景共用消失点。仅当实物为直立容器，镜头降至口沿高度，光轴水平，上缘只露窄边、底弧落地，不能把原照片缩小贴在背景上。其他物件沿实拍可见面取景。',
     shot.styling?.subject === 'unknown' &&
       !shot.perspective &&
       !shot.limited &&
@@ -1016,16 +1040,17 @@ function compileComposition(
       !view?.userFrame &&
       !macro &&
       !preservePose.test(constraints) &&
-      (shot.styling.version !== 2 ||
+      (shot.styling.version < 2 ||
         (!orientation &&
           !view?.fixed &&
           !shot.camera?.angle &&
           shot.orientation === 'auto' &&
           !restrictedView.test(constraints))) &&
-      (shot.styling.version === 2
+      (shot.styling.version >= 2
         ? '仅当实物为竖立的容器，放低相机至与口沿同高，光轴水平。顶面压缩成一条窄边，盖体和器身同轴，底缘浅弧着地。其余商品仅整理可见面。'
         : '若实物是直立容器，从器身中段高度重新拍摄，顶缘为低矮椭圆，底缘贴合水平承托面，盖体与主体同轴。其他形态仅按实物可见面调整光线。'),
-    shot.styling?.version === 2 &&
+    shot.styling &&
+      shot.styling.version >= 2 &&
       shot.styling.subject === 'footwear' &&
       /横躺|侧躺|侧放|lying on (?:its|the) side/iu.test(positiveClauses(constraints)) &&
       '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。',

@@ -62,7 +62,7 @@ export function studioStyle(
     version,
     subject: group ? 'unknown' : singleSubject(facts),
     look: visualLook(sample, night),
-    ...(version === 2 && !group && marks && { marks }),
+    ...(version >= 2 && !group && marks && { marks }),
   };
 }
 
@@ -159,9 +159,9 @@ export function studioName(environment: number, style: Styling) {
 // Use the photograph's existing color family in the environment only.
 // The same direction can shift scale between angles, while user-defined
 // environments, direct generation and older paid plans remain untouched.
-function paletteStage(shot: ShotDesign) {
+function paletteStage(shot: ShotDesign, graphic: boolean) {
   const look = shot.styling!.look;
-  const kind = shot.staging?.kind;
+  const kind = graphic && shot.styling!.version >= 3 ? 'graphic' : shot.staging?.kind;
   if (shot.limited || !shot.photo || (kind !== 'graphic' && kind !== 'context' && kind !== 'balance'))
     return '';
   const cool = ['浅雾蓝与小面积墨蓝', '灰蓝与浅沙色', '冷白与深青灰'];
@@ -186,15 +186,18 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
   const style = shot.styling!;
   const [, space, projection, surface] = spaces[shot.environment]!;
   const subject =
-    style.version === 2 && style.subject === 'footwear'
+    style.version >= 2 && style.subject === 'footwear'
       ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
       : purposes[style.subject];
   const foreground =
-    style.version === 2 && (graphic || shot.staging?.kind !== 'graphic') ? paletteStage(shot) : '';
+    style.version >= 2 && (graphic || shot.staging?.kind !== 'graphic') ? paletteStage(shot, graphic) : '';
   return {
     name: studioName(shot.environment, style),
     scene: foreground + (graphic ? '承托面铺满画面，表面呈现' + projection : space) + '。' + subject,
-    surface,
+    surface:
+      style.version >= 3 && graphic && style.look === 'precise'
+        ? '低反光的细磨砂平面，暗部与物件之间有一圈清晰轮廓光'
+        : surface,
     lighting: looks[style.look][1],
   };
 }

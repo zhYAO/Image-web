@@ -452,6 +452,39 @@ describe('product staging after the seller opts into a new shoot', () => {
     expect(prompt(stage('保持原图角度', warm, { styling: 2 }), 0)).not.toContain('一条窄边');
     expect(prompt(stage('', bright, { styling: 2 }), 2)).toContain('色块');
   });
+  it('projects the actual camera on a single plane and keeps v2 receipts unchanged', () => {
+    const diagonal = { ...profile, marks: 7 };
+    const old = stage('', diagonal, { styling: 2 });
+    const fresh = stage('', diagonal, { styling: 3 });
+    expect(prompt(old, 0)).not.toContain('承托面铺满画面');
+    for (const i of [0, 1]) {
+      const p = prompt(fresh, i);
+      expect(p).toContain('承托面铺满画面');
+      expect(p).toContain('7 个等距暗点');
+      expect(p).toContain('色块');
+      expect(p).not.toMatch(/地平线|远处的大色块|三层真实|直立容器/);
+    }
+    expect(prompt(fresh, 3)).not.toContain('7 个等距暗点');
+    expect(prompt(fresh, 0)).not.toEqual(prompt(fresh, 1));
+  });
+  it('keeps the visible side finish and moves the horizon for a distant shot only if supported', () => {
+    for (const input of [bright, dark]) {
+      const p = stage('', input, { styling: 3 });
+      expect(prompt(p, 2)).toContain('光轴水平');
+      expect(prompt(p, 2)).toContain('实物最长边占画幅约五成');
+      for (const i of [0, 1, 2, 3, 4]) expect(prompt(p, i)).toContain('侧缘和明暗分界');
+      for (const i of [1, 3]) expect(prompt(p, i)).not.toContain('光轴水平');
+      expect(prompt(stage('', input, { styling: 2 }), 2)).not.toMatch(/光轴水平|侧缘和明暗分界/);
+    }
+    for (const p of [
+      stage('横躺的随行杯', bright, { styling: 3 }),
+      stage('保持原图角度', dark, { styling: 3 }),
+      stage('只拍鞋头朝右的横躺徒步鞋', warm, { styling: 3 }),
+      stage('', bright, { styling: 3, pieces: 2 }),
+      stage('腕表', bright, { styling: 3 }),
+    ])
+      expect(prompt(p, 2)).not.toMatch(/光轴水平|盖体上表面/);
+  });
   it('does not attach an invented location to fixed settings or force the camera on a flat lay', () => {
     const p = stage('放在窗边拍摄，商品横放，镜头垂直俯拍', warm);
     expect(p.slots[0]!.shoot?.styling).toBeUndefined();

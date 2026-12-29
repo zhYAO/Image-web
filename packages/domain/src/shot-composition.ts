@@ -441,7 +441,7 @@ export function composeFrame(
         } else {
           view(
             shot.perspective
-              ? shot.styling?.version === 2
+              ? (shot.styling?.version ?? 0) >= 2
                 ? '长焦镜头与商品上缘等高，水平拍摄立面，消除俯视缩短'
                 : uprightHeights[n % 4]!
               : (location?.near ??
@@ -492,13 +492,15 @@ export function composeFrame(
                 : '环境占画面三分之二以上',
           );
         size(
-          shot.styling
-            ? n & 4
-              ? '实物最长边占画幅接近一半'
-              : '实物最长边占画幅约四成'
-            : exactAngle
-              ? '商品最长边约四成'
-              : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
+          shot.styling?.version === 3 && !chosen && !exactAngle
+            ? '实物最长边占画幅约五成'
+            : shot.styling
+              ? n & 4
+                ? '实物最长边占画幅接近一半'
+                : '实物最长边占画幅约四成'
+              : exactAngle
+                ? '商品最长边约四成'
+                : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
         );
         place('完整实物落在' + side + (n & 8 ? '上方' : '下方') + '的三分交点');
         add(plane ? '用四周留空表现实物的大小和比例' : layout(kind, n));
