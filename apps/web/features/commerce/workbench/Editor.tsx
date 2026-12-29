@@ -25,7 +25,7 @@ import { CloneEditor } from './CloneEditor';
 import { DetailEditor } from './DetailEditor';
 import { ApparelEditor } from './ApparelEditor';
 import { Order, fingerprint } from './Order';
-import { type Form, type Recovery, idsFor, usesPhoto } from './draft';
+import { type Form, type Recovery, idsFor, sizePhotoId, usesPhoto } from './draft';
 import { toolFor, draftNotice } from './tools';
 import { outputCount, buildPlan, formProblem, includesSizing } from './plans';
 import { type EnsureSession, messageOf, useUploads } from './uploads';
@@ -252,7 +252,7 @@ export function Editor({
       }
       if (withSize) {
         setBusy('正在排版…');
-        const blob = await renderSize(form.apparel, await originalBlob(gateway, idsFor(form, 'product')[0]!));
+        const blob = await renderSize(form.apparel, await originalBlob(gateway, sizePhotoId(form)!));
         if (!alive.current) return;
         if (free) {
           saveFile(blob, '尺码与面料信息.png');

@@ -14,12 +14,14 @@ export function SubjectRegion({
   close,
   save,
   canSplit,
+  fabric = false,
 }: {
   photo: Photo;
   gateway: CommerceGateway;
   close: () => void;
   save: (region?: ProductRegion, split?: boolean) => void;
   canSplit: boolean;
+  fabric?: boolean;
 }) {
   const [box, set] = useState<ProductRegion>(photo.region ?? { x: 0.15, y: 0.15, w: 0.7, h: 0.7 });
   const start = useRef<Point | undefined>(undefined);
@@ -29,8 +31,12 @@ export function SubjectRegion({
     return { x: clip((e.clientX - rect.left) / rect.width), y: clip((e.clientY - rect.top) / rect.height) };
   };
   return (
-    <Modal title="选择商品位置" onClose={close}>
-      <p>拖动框选，或使用滑块调整。选区用于定位主体，原图会完整保留。请同时核对件数和朝向。</p>
+    <Modal title={fabric ? '框选微距位置' : '选择商品位置'} onClose={close}>
+      <p>
+        {fabric
+          ? '拖动框选或用滑块调整。选区只影响面料与工艺微距，原图完整保留。生成后请对照原图核对左右与细节。'
+          : '拖动框选，或使用滑块调整。选区用于定位主体，原图会完整保留。请同时核对件数和朝向。'}
+      </p>
       <div className={s.regionOuter}>
         <div
           className={s.regionImage}
@@ -66,11 +72,11 @@ export function SubjectRegion({
               onChange={(e) => {
                 const b = { ...box, [key]: Number(e.target.value) / 100 };
                 if (i < 2) {
-                  b.w = Math.min(b.w, 1 - b.x);
-                  b.h = Math.min(b.h, 1 - b.y);
+                  b.w = Math.max(0.03, Math.min(b.w, 1 - b.x));
+                  b.h = Math.max(0.03, Math.min(b.h, 1 - b.y));
                 } else {
-                  b.x = Math.min(b.x, 1 - b.w);
-                  b.y = Math.min(b.y, 1 - b.h);
+                  b.x = Math.max(0, Math.min(b.x, 1 - b.w));
+                  b.y = Math.max(0, Math.min(b.y, 1 - b.h));
                 }
                 set(b);
               }}

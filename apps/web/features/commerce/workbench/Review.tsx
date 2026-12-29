@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   inspectionSchema,
   inspectPair,
+  garmentSlotFrame,
+  garmentFocusLabel,
   shotCamera,
   type CommerceTask,
   type CommerceInspection,
@@ -115,6 +117,20 @@ export function reviewChecks(owner: string, task: CommerceTask, items: Output[])
     .filter((r) => sample && r.sample && r.sample !== sample && !related.includes(r))
     .slice(0, 2);
   const result: Record<string, string[]> = {};
+  const frames = new Map(
+    items.map((row) => [row.id, garmentSlotFrame(task.apparel, row.slot, task.brief.description)]),
+  );
+  const shapePair = (a: string, b: string) => {
+    const one = frames.get(a),
+      two = frames.get(b);
+    return (
+      one &&
+      two &&
+      !one.locked &&
+      !two.locked &&
+      ((one.id === 'hero' && two.id === 'angles') || (one.id === 'angles' && two.id === 'hero'))
+    );
+  };
   for (const item of items) {
     const a = item.proof?.inspection;
     if (!a) continue;
@@ -134,12 +150,16 @@ export function reviewChecks(owner: string, task: CommerceTask, items: Output[])
       ['成品', a.final.edges],
     ] as const) {
       if (kind === '成品' && a.final.digest === a.source.digest) continue;
-      if (edges.length)
+      if (edges.length && !frames.get(item.id)?.macro)
         warnings.push(kind + edges.map((e) => edgeLabel[e]).join('、') + '边有明显轮廓，请检查是否有意出框');
     }
     for (const sibling of items) {
       if (!sibling.proof?.inspection || sibling.id === item.id) continue;
-      const skip = !!task.apparel || isFixed(sibling) || isFixed(item) || sameModule(item, sibling);
+      const skip =
+        (!!task.apparel && !shapePair(item.id, sibling.id)) ||
+        isFixed(sibling) ||
+        isFixed(item) ||
+        sameModule(item, sibling);
       const issue = note(a, sibling.proof.inspection, '第 ' + (sibling.index + 1) + ' 张', skip);
       if (issue) warnings.push(issue);
     }
@@ -237,6 +257,7 @@ export function Review({
         <p key={n}>{n}</p>
       ))}
       {!item.proof?.inspection && <p>暂无自动筛查结果，请查看原始画布与成品。</p>}
+      {task.apparel?.presentation && <GarmentCheck task={task} item={item} />}
       <p>
         请对照样品，检查款式、件数、朝向、标记、风格和边缘。
         {item.slot?.exactText ? '逐字核对「' + item.slot.exactText + '」。' : '检查有无多余文字。'}
@@ -244,9 +265,11 @@ export function Review({
       {notes.some((n) => /重复|相似|接近|仅改变了位置|布景方案相同/.test(n)) && (
         <p>
           相似提示仅供筛查。
-          {item.slot?.shoot?.staging?.kind === 'context'
-            ? '可尝试原图可见的局部近拍，保留相邻部件。'
-            : '可以改用偏侧远景，让商品占画面约四成，保留场景纵深。'}
+          {task.apparel
+            ? '核对两张是否展示了不同部位或视角。可补充侧面或背面实拍。'
+            : item.slot?.shoot?.staging?.kind === 'context'
+              ? '可尝试原图可见的局部近拍，保留相邻部件。'
+              : '可以改用偏侧远景，让商品占画面约四成，保留场景纵深。'}
           重拍前请重新核对费用。
         </p>
       )}
@@ -268,5 +291,42 @@ export function Review({
       </div>
       <small>仅记录在本页签，不影响结算或下载。</small>
     </details>
+  );
+}
+
+function GarmentCheck({ task, item }: { task: CommerceTask; item: Output }) {
+  const frame = garmentSlotFrame(task.apparel, item.slot, task.brief.description);
+  if (!frame) return null;
+  const bottom = !frame.cutout && !frame.macro && frame.kind === 'bottom';
+  const placement =
+    bottom &&
+    frame.support &&
+    {
+      flat: '平铺应贴底，裤装不应留下弯曲的膝盖或迈步姿态。',
+      hanger: '确认衣架与腰头接触，夹子没有穿入面料。',
+      volume: '检查腰胯是否过度鼓起或残留人体轮廓。',
+      model: '',
+    }[frame.support];
+  const check = frame.cutout
+    ? '确认原来的机位和衣物形态没有改变。'
+    : {
+        hero: '检查最外缘、衣长、色差和不对称设计，核对缝线与扣件数量。',
+        angles: frame.locked
+          ? '核对原机位、垂坠和衣物立体感。'
+          : frame.oblique
+            ? '检查近侧和远侧是否有自然的透视变化，留意悬空投影和多出的结构。'
+            : '请对照标注的实拍视图，核对朝向、接缝和结构。',
+        fabric: '允许局部出框，核对纹理、接缝、花型和工艺，不凭放大图推断成分。',
+        outfit: '核对真实比例、衣摆与松量，检查遮挡或拉扯变形。',
+      }[frame.id];
+  return (
+    <p>
+      对照图 {frame.index + 1} · {frame.title}。{check}
+      {placement}
+      {frame.layers && '检查' + frame.layers.labels.join('、') + '的纹理和边缘是否误画在衣物上。'}
+      {bottom && frame.view === 'side' && '请对照前后方向和侧缝，检查裤脚是否重合或裙摆是否变形。'}
+      {frame.focus && '请核对原图' + garmentFocusLabel(frame.focus) + '的选区，尤其是相邻缝线和左右位置。'}
+      {!frame.cutout && '原图遮挡或模糊的部位需补图核实。'}
+    </p>
   );
 }

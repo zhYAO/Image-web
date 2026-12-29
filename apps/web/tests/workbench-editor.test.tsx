@@ -103,6 +103,86 @@ afterEach(() => {
 });
 
 describe('V2.1 editor', () => {
+  it('uses the linked garment for each module instead of showing the sample shirt for uploaded trousers', async () => {
+    const { data, ready, initial, submit } = props('apparel-catalog');
+    ready();
+    initial.photos[0]!.garmentView = 'detail';
+    initial.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'side' });
+    initial.apparel.garment = 'bottom';
+    render(<Editor {...data} />);
+    expect(document.querySelector('img[src*="apparel-v2/main-1"]')).toBeNull();
+    click('查看整套首屏的参考图 2');
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByRole('img', { name: '图 2 · 侧面' })).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    click('查看面料与工艺微距的参考图 1');
+    expect(
+      await within(await screen.findByRole('dialog')).findByRole('img', { name: '图 1 · 局部细节' }),
+    ).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('marks and clears a detail on the selected image and has no additional upload or charge', async () => {
+    const { data, ready, upload, submit } = props('apparel-catalog');
+    ready();
+    render(<Editor {...data} />);
+    click('框选微距位置');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/只影响面料与工艺微距/)).toBeVisible();
+    fireEvent.change(within(dialog).getByLabelText(/宽度/), { target: { value: '24' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认选区' }));
+    expect(await screen.findByText(/已框选.*左侧/)).toBeVisible();
+    click('调整微距选区');
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '使用整张' }));
+    expect(await screen.findByRole('button', { name: '框选微距位置' })).toBeEnabled();
+    expect(upload).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('explains visible clothing under removed accessories before the order', async () => {
+    const { data, initial, ready, submit } = props('apparel-catalog');
+    ready();
+    initial.photos[0]!.garmentView = 'worn';
+    initial.apparel.productName = '格纹大衣';
+    initial.description = '去掉围巾和包';
+    render(<Editor {...data} />);
+    expect(await screen.findByText(/会分开处理.*围巾.*包.*请补/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('shows the rail before charging and warns about requesting the same hanger view twice', async () => {
+    const { data, ready, initial, submit } = props('apparel-catalog');
+    ready();
+    initial.photos[0]!.garmentView = 'side';
+    initial.apparel.garment = 'bottom';
+    render(<Editor {...data} />);
+    expect(await screen.findByText(/侧面挂拍.*垂坠/)).toBeVisible();
+    expect(screen.queryByText(/两张都/)).toBeNull();
+    set('首屏展示方式', 'hanger');
+    expect(await screen.findByText(/两张都.*挂拍/)).toBeVisible();
+    set('首屏展示方式', 'flat');
+    await waitFor(() => expect(screen.queryByText(/两张都.*挂拍/)).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('previews the actual garment view, blocks unsupported views and does not carry a detail label to a replacement', async () => {
+    const { data, ready, submit, create, upload } = props('apparel-catalog');
+    ready();
+    render(<Editor {...data} />);
+    set('第 1 张服装照片的视图', 'detail');
+    expect(await screen.findByText(/请补充.*全貌/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+    set('第 1 张服装照片的视图', 'front');
+    set('首屏展示方式', 'flat');
+    set('服装品类', 'top');
+    expect(await screen.findByText(/平铺.*垂直俯拍/)).toBeVisible();
+    expect(screen.getByText(/斜向.*垂坠/)).toBeVisible();
+    set('第 1 张服装照片的视图', 'detail');
+    click('更换商品原图 1');
+    const file = document.querySelector('[data-upload="product"] input[type="file"]')!;
+    fireEvent.change(file, { target: { files: [new File(['new'], 'front.jpg', { type: 'image/jpeg' })] } });
+    await waitFor(() => expect(upload).toHaveBeenCalled());
+    expect(await screen.findByLabelText('第 1 张服装照片的视图')).toHaveValue('auto');
+    expect(screen.getByLabelText('首屏展示方式')).toHaveValue('flat');
+    expect(create).not.toHaveBeenCalled();
+  });
   it.each(['product-set', 'clone', 'detail', 'apparel-catalog'] as const)(
     'T15 offers an adjustment instead of an inert submit action for an underfunded %s plan',
     async (tool) => {

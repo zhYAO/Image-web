@@ -27,13 +27,15 @@ function imageKey(plan: CommercePlan, s: CommerceSlot) {
   return JSON.stringify([
     plan.templateId,
     commerceImageInputs(s),
-    compileCommerceSlot({ ...plan.brief, name: '' }, s, plan.templateId, plan.slots),
+    compileCommerceSlot({ ...plan.brief, name: '' }, s, plan.templateId, plan.slots, plan.apparel),
   ]);
 }
 export function chargeableSlots(form: Form, plan: CommercePlan) {
   const old = form.previousPlan;
-  if (!old?.editor?.direction || !plan.editor?.direction || !form.taskId || form.detail.package)
-    return plan.slots.map((s) => s.id);
+  const replayable =
+    (old?.editor?.direction && plan.editor?.direction) ||
+    (old?.apparel?.presentation && plan.apparel?.presentation);
+  if (!old || !replayable || !form.taskId || form.detail.package) return plan.slots.map((s) => s.id);
   return plan.slots
     .filter((s) => {
       if (!form.retained?.includes(s.id) || form.forceSlots?.includes(s.id)) return true;

@@ -400,6 +400,56 @@ const customKinds = ['signature', 'context', 'study', 'graphic'] as const;
 const compactKinds = ['signature', 'study', 'context'] as const;
 const styleKinds = ['context', 'balance', 'graphic', 'signature'] as const;
 
+// A tall image is a compositional cue, not proof of the product category.
+// Only reproject a supported elevation. Keep close-ups, flat lays, camera
+// locks, bundles and old paid receipts on their original path.
+function uprightView(
+  sample: SampleProfile | undefined,
+  text: string,
+  camera: ShotDesign['camera'],
+  product: DirectionPlan['inputs'],
+  d: DirectionPlan,
+  source: ShotDesign['source'],
+  kind?: string,
+) {
+  if (
+    !d.perspective ||
+    d.cameraVersion !== 4 ||
+    !product.length ||
+    sample?.clarity === 'limited' ||
+    !['sample', 'suggested', 'custom', 'background', 'white'].includes(source) ||
+    camera?.angle === 'high' ||
+    (d.pieces ?? 1) > 1 ||
+    product.some((p) => p.role === 'member') ||
+    ['detail', 'packaging'].includes(product[0]!.view ?? '')
+  )
+    return;
+  const words = cameraClauses(text);
+  if (
+    cameraConstraints(words).angle ||
+    cameraLock.test(words) ||
+    /(?:只|仅)(?:要|做|需)?(?:换底|换背景|抠图)|原图不动|(?:视角|角度|朝向)不变|平放|横放|躺放|微距|特写|近拍|斜俯|从上方|顶视|flat[- ]?lay|top[- ]down|(?:do not|don't|never) (?:change|move) (?:the )?camera|background only/iu.test(
+      words,
+    )
+  )
+    return;
+  const vessel =
+    /(?:杯子|随行杯|水杯|杯盖|保温杯|马克杯|玻璃杯|水瓶|保温瓶|旅行杯|咖啡杯|水壶|tumbler|thermos|bottle|\bmug\b)/iu.test(
+      words,
+    );
+  if (
+    !vessel &&
+    (sample?.geometry?.axis !== 'vertical' ||
+      sample.geometry.busy ||
+      (source !== 'sample' && source !== 'suggested' && source !== 'white' && !camera?.angle))
+  )
+    return;
+  if (!camera?.angle && source !== 'white' && kind !== 'signature') return;
+  return 1 as const;
+}
+const reprojection =
+  '以新机位重新投影商品立面，原照片只提供实物身份和部件位置，舍弃原片的俯拍透视，禁止平面贴图。让实物与背景共用同一透视，立轴竖直，底部贴合承托面，高光和接触阴影跟随现场光线。若为直立圆形容器，顶面透视压缩为一道窄边，几乎看不到顶面，底缘浅弧与机位一致；保持侧壁曲线和原有部件的左右位置，不为露出顶部细节升高机位。';
+
 // The same module uses one semantic slot for both sizes. Assignment by
 // stable module name means moving a module cannot reshuffle another plan.
 export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): ShotDesign {
@@ -493,6 +543,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   return {
     version: 2,
     referencePosition,
+    perspective: uprightView(sample, text, camera, product, d, source, kind),
     source,
     environment,
     light,
@@ -916,6 +967,7 @@ function compileComposition(
       explicit +
       art.frame +
       '。',
+    shot.perspective && !macro && reprojection,
     orientation && '从观看者方向核对，' + orientation + '保持部件的相对位置，禁止翻转。',
     specific && '本张指定画面优先，' + JSON.stringify(specific),
     visual && !background && '本组拍摄要求，' + JSON.stringify(visual),
@@ -1068,6 +1120,7 @@ export function compileDesignedShot(
     noPeople.test(text) && '严格无人，无人物、手、身体局部或人体倒影。',
     noProps.test(text) && '场景不添加布景道具或高低台座。',
     white && '独立纯白无缝主图，完整居中，保留自然接触阴影，不加道具。',
+    white && shot.perspective && (shot.camera?.angle === 'low' ? '低机位。' : '中段平视。') + reprojection,
     !white && !background && visual && '本组拍摄约束：' + JSON.stringify(visual),
     !white && !(custom && visual) && photoDirection(shot),
     !white && instruction && '本张指定画面优先：' + JSON.stringify(instruction),

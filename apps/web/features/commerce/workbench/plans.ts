@@ -9,6 +9,7 @@ import {
   shootConflict,
   forbidsPlatform,
   APPAREL_SHOTS,
+  GARMENT_PHOTO_VERSION,
   aPlusAspectRatio,
   commercePlanSchema,
   hasSizing,
@@ -20,7 +21,7 @@ import {
   type CommerceSlot,
   type PackageOrderView,
 } from '@zimage/domain';
-import { assignSlotIds, idsFor, titleFor, usesPhoto, type Form, type Photo } from './draft';
+import { assignSlotIds, garmentInputs, idsFor, titleFor, usesPhoto, type Form, type Photo } from './draft';
 import {
   allocateScenes,
   groupProblem,
@@ -436,6 +437,20 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       const { sizeColumns, sizeRows, productName, color, sku, fabric, care } = apparel;
       plan.apparel = {
         renderVersion: 1,
+        presentation: apparel.legacyCamera
+          ? undefined
+          : {
+              version: draft.previousPlan?.apparel?.presentation?.version ?? GARMENT_PHOTO_VERSION,
+              fabricFocus:
+                modules.some((m) => m.id === 'fabric') &&
+                apparel.fabricFocus &&
+                products.includes(apparel.fabricFocus.id)
+                  ? apparel.fabricFocus
+                  : undefined,
+              garment: apparel.garment ?? 'auto',
+              heroStyle: apparel.heroStyle ?? 'auto',
+              inputs: garmentInputs(draft),
+            },
         logoReferenceId: style[0],
         modules,
         sizeColumns,
@@ -496,6 +511,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       orientation: draft.orientation ?? 'auto',
       variant,
       cameraVersion,
+      perspective:
+        tool === 'product-set' && cameraVersion === 4 ? (previous ? previous.perspective : 1) : undefined,
       arrangement,
       avoidScenes:
         tool === 'product-set'
@@ -516,7 +533,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
   }
   const parsed = commercePlanSchema.safeParse(plan);
   if (!parsed.success) throw Error(parsed.error.issues[0]?.message ?? '请检查方案。');
-  validateCommercePlan(brief, plan.scene, plan.slots, plan.templateId);
+  validateCommercePlan(brief, plan.scene, plan.slots, plan.templateId, plan.apparel);
   return parsed.data;
 }
 
@@ -524,7 +541,8 @@ export function shootText(plan: CommercePlan, index: number) {
   const slot = plan.slots[index]!,
     shot = slot.shoot!;
   const { art, macro, userFrame, explicit, view } = shotCamera(plan.brief, slot, plan.slots);
-  if (shot.source === 'white') return '白底 · 完整轮廓与自然接触阴影';
+  if (shot.source === 'white')
+    return shot.perspective ? '白底 · 平视校正透视，保留接触阴影' : '白底 · 完整轮廓与自然接触阴影';
   if (shot.source === 'faithful') return '按对应的参考图复刻构图、景深、光向和比例';
   const free = shot.source === 'sample' || shot.source === 'suggested';
   const frame = view

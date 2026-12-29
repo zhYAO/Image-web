@@ -270,50 +270,89 @@ it('gates new plans by stable owner and scene only after recovering an accepted 
   expect(rpc).toHaveBeenCalledTimes(2);
 });
 
-it('uses the same provider compatibility hashes as the visible incremental quote after reordering references', async () => {
-  const { createCommerceService } = await import('@/server/commerce/commerce-service');
-  const { fromTask } = await import('@/features/commerce/workbench/draft');
-  const { buildPlan } = await import('@/features/commerce/workbench/plans');
-  const { chargeableSlots } = await import('@/features/commerce/workbench/billing');
-  const original = draft('clone', 3),
-    saved = completed(original);
-  const form = fromTask(saved, 'adjust');
-  const upload = (pid: string) => ({
-    id: pid,
-    user_id: user,
-    session_id: session,
-    status: 'active',
-    write_state: 'ready',
-    storage_bucket: 'uploads',
-    storage_path: user + '/' + session + '/references/' + pid,
-    upload_expires_at: future,
-    size_bytes: 1024,
-    mime_type: 'image/png',
-  });
-  const refs = relation(original.photos.map((p) => upload(p.id!)));
-  const { client, rpc } = setup({ sessions: relation({ id: session }), reference_uploads: refs });
-  const compile = async (plan: ReturnType<typeof buildPlan>) => {
-    rpc
-      .mockResolvedValueOnce({ data: null, error: null })
-      .mockResolvedValueOnce({ data: saved, error: null });
-    await createCommerceService(client).dispatch(
-      user,
-      'create',
-      undefined,
-      { requestId: id(), sessionId: session, plan },
-      id(),
-    );
-    const rows = rpc.mock.calls.at(-1)![1].p_compiled as { hash: string; slotId: string }[];
-    return Object.fromEntries(rows.map((row) => [row.slotId, row.hash]));
-  };
-  const before = await compile(buildPlan(original));
-  form.photos.reverse();
-  expect(await compile(buildPlan(form))).toEqual(before);
-  form.photos[1] = refPhoto(id(), 'style');
-  refs.data = form.photos.map((p) => upload(p.id!));
-  const plan = buildPlan(form);
-  const after = await compile(plan);
-  const newlyRequired = plan.slots.filter((s) => before[s.id] !== after[s.id]).map((s) => s.id);
-  expect(newlyRequired).toEqual([plan.slots[1]!.id]);
-  expect(chargeableSlots(form, plan)).toEqual(newlyRequired);
-});
+it.each(['clone', 'apparel-catalog'] as const)(
+  'uses the same provider compatibility hashes as the visible incremental quote for %s',
+  async (tool) => {
+    const { createCommerceService } = await import('@/server/commerce/commerce-service');
+    const { fromTask } = await import('@/features/commerce/workbench/draft');
+    const { buildPlan } = await import('@/features/commerce/workbench/plans');
+    const { chargeableSlots } = await import('@/features/commerce/workbench/billing');
+    const original = draft(tool, 3);
+    if (tool === 'apparel-catalog') {
+      original.photos[0]!.garmentView = 'detail';
+      original.photos[1]!.garmentView = 'front';
+      original.photos[2]!.garmentView = 'back';
+    }
+    const saved = completed(original);
+    const form = fromTask(saved, 'adjust');
+    const upload = (pid: string) => ({
+      id: pid,
+      user_id: user,
+      session_id: session,
+      status: 'active',
+      write_state: 'ready',
+      storage_bucket: 'uploads',
+      storage_path: user + '/' + session + '/references/' + pid,
+      upload_expires_at: future,
+      size_bytes: 1024,
+      mime_type: 'image/png',
+    });
+    const refs = relation(original.photos.map((p) => upload(p.id!)));
+    const { client, rpc } = setup({ sessions: relation({ id: session }), reference_uploads: refs });
+    const compile = async (plan: ReturnType<typeof buildPlan>) => {
+      rpc
+        .mockResolvedValueOnce({ data: null, error: null })
+        .mockResolvedValueOnce({ data: saved, error: null });
+      await createCommerceService(client).dispatch(
+        user,
+        'create',
+        undefined,
+        { requestId: id(), sessionId: session, plan },
+        id(),
+      );
+      const rows = rpc.mock.calls.at(-1)![1].p_compiled as {
+        hash: string;
+        slotId: string;
+        prompt: string;
+        compilerVersion: string;
+      }[];
+      if (tool === 'apparel-catalog') {
+        const version = plan.apparel?.presentation?.version;
+        if (version) {
+          expect(rows.every((row) => row.compilerVersion === 'garment-' + version)).toBe(true);
+          expect(rows[0]!.prompt).toContain('以第2张');
+          expect(rows[1]!.prompt).toContain('以第3张');
+          expect(rows[2]!.prompt).toContain('以第1张');
+          expect(rows[1]!.prompt).not.toContain('在一张画面内有序展示');
+        } else expect(rows[1]!.prompt).toContain('在一张画面内有序展示');
+      }
+      return Object.fromEntries(rows.map((row) => [row.slotId, row.hash]));
+    };
+    const before = await compile(buildPlan(original));
+    if (tool === 'apparel-catalog') {
+      form.apparel.sizeRows = [{ c0: 'M' }];
+      expect(await compile(buildPlan(form))).toEqual(before);
+      form.apparel.heroStyle = 'flat';
+      const plan = buildPlan(form);
+      const after = await compile(plan);
+      const changed = plan.slots.filter((s) => before[s.id] !== after[s.id]).map((s) => s.id);
+      expect(changed).toEqual([plan.slots[0]!.id]);
+      expect(chargeableSlots(form, plan)).toEqual(changed);
+      const v1 = buildPlan(original);
+      v1.apparel!.presentation!.version = 1;
+      expect(await compile(v1)).not.toEqual(before);
+      delete v1.apparel!.presentation;
+      expect(await compile(v1)).not.toEqual(before);
+      return;
+    }
+    form.photos.reverse();
+    expect(await compile(buildPlan(form))).toEqual(before);
+    form.photos[1] = refPhoto(id(), 'style');
+    refs.data = form.photos.map((p) => upload(p.id!));
+    const plan = buildPlan(form);
+    const after = await compile(plan);
+    const newlyRequired = plan.slots.filter((s) => before[s.id] !== after[s.id]).map((s) => s.id);
+    expect(newlyRequired).toEqual([plan.slots[1]!.id]);
+    expect(chargeableSlots(form, plan)).toEqual(newlyRequired);
+  },
+);

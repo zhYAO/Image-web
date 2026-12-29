@@ -302,6 +302,12 @@ function layout(kind: Kind, n: number) {
 // At a fixed location there is no second set to make two takes distinct.
 // Change camera height and subject scale independently of the quadrant.
 // Every option keeps the near / distant / overhead roles distinct.
+const uprightHeights = [
+  '镜头略低于商品中段，校正立面透视',
+  '相机放在实物下段，以长焦校正透视',
+  '镜头平视商品中段，校正立面透视',
+  '相机与实物上段等高，水平取景校正透视',
+];
 const locationViews = [
   {
     near: '从实物底缘附近微仰，承托面压成下沿一条窄线',
@@ -434,14 +440,16 @@ export function composeFrame(
           );
         } else {
           view(
-            location?.near ??
-              (n & 8
-                ? n % 2
-                  ? '轻微俯向可见上缘，与实物正面成小角度'
-                  : '由实物前侧平视，拉开背景距离'
-                : n % 2
-                  ? '由实物中段平视'
-                  : '镜头放低至实物下段，正对有依据的一面'),
+            shot.perspective
+              ? uprightHeights[n % 4]!
+              : (location?.near ??
+                  (n & 8
+                    ? n % 2
+                      ? '轻微俯向可见上缘，与实物正面成小角度'
+                      : '由实物前侧平视，拉开背景距离'
+                    : n % 2
+                      ? '由实物中段平视'
+                      : '镜头放低至实物下段，正对有依据的一面')),
           );
           if (n % 4 !== 0) place('重心略靠' + side);
           else if (location)

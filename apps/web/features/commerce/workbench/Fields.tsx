@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import type { CommerceGateway, CommercePlan } from '@zimage/domain';
+import { garmentViews, garmentViewSchema, type CommerceGateway, type CommercePlan } from '@zimage/domain';
 import { CreativeTextField } from '../CreativeTextField';
 import { Modal } from './Shell';
 import { countRole, uploadLimit, type Uploads } from './uploads';
@@ -135,7 +135,13 @@ export function Description({ form, change }: { form: Form; change: Change }) {
         aria-label={title}
         multiline
         rows={full ? 4 : form.tool === 'detail' ? 3 : 2}
-        placeholder={required ? '填写商品特点、用途和已确认的卖点。' : '可补充颜色、材质或希望保留的细节。'}
+        placeholder={
+          required
+            ? '填写商品特点、用途和已确认的卖点。'
+            : form.tool === 'apparel-catalog'
+              ? '如只展示灰色卫衣，保留不对称下摆和袖条。'
+              : '可补充颜色、材质或希望保留的细节。'
+        }
         workbench
         maxLength={1000}
         value={form.description}
@@ -169,6 +175,7 @@ export function Reference({
   name,
   onExpired,
   passive = false,
+  onDimensions,
   className,
 }: {
   gateway: CommerceGateway;
@@ -176,6 +183,7 @@ export function Reference({
   name: string;
   onExpired?: () => void;
   passive?: boolean;
+  onDimensions?: (width: number, height: number) => void;
   className?: string;
 }) {
   const [state, set] = useState<{ url?: string; error?: string }>({});
@@ -221,6 +229,11 @@ export function Reference({
       className={className ?? s.thumb}
       src={state.url}
       alt={name}
+      onLoad={
+        onDimensions
+          ? (e) => onDimensions(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+          : undefined
+      }
       onError={() => {
         if (!count) {
           set({});
@@ -238,6 +251,7 @@ export function Pictures({
   title,
   hint,
   compact = false,
+  focusFabric,
 }: {
   form: Form;
   uploads: Uploads;
@@ -245,6 +259,7 @@ export function Pictures({
   title: string;
   hint?: string;
   compact?: boolean;
+  focusFabric?: (id: string) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const replace = useRef<string | undefined>(undefined);
@@ -475,6 +490,32 @@ export function Pictures({
               </div>
             </div>
           </div>
+          {role === 'product' &&
+            form.tool === 'apparel-catalog' &&
+            !form.apparel.legacyCamera &&
+            !current.error && (
+              <label className={s.inlineChoice}>
+                <span>第 {index + 1} 张视图</span>
+                <select
+                  aria-label={`第 ${index + 1} 张服装照片的视图`}
+                  value={current.garmentView ?? 'auto'}
+                  onChange={(e) =>
+                    uploads.setPhoto(current.key, { garmentView: garmentViewSchema.parse(e.target.value) })
+                  }
+                >
+                  {garmentViewSchema.options.map((view) => (
+                    <option key={view} value={view}>
+                      {garmentViews[view]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          {focusFabric && current.id && !current.error && (
+            <button type="button" className={s.link} onClick={() => focusFabric(current.id!)}>
+              {form.apparel.fabricFocus?.id === current.id ? '调整微距选区' : '框选微距位置'}
+            </button>
+          )}
           {queued > 0 && (
             <small role="status">
               正在上传 {Math.min(2, queued)} 张{queued > 2 ? '，另有 ' + (queued - 2) + ' 张排队' : ''}

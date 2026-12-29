@@ -12,7 +12,7 @@ import {
   MessagesSquare,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import type { CommerceGateway, CommerceTask, ImageGroup } from '@zimage/domain';
+import { garmentCoverId, type CommerceGateway, type CommerceTask, type ImageGroup } from '@zimage/domain';
 import { sessionHref } from '@/features/workspace/workspace-route';
 import { outputsOf, usable, resultReference, download, type Output } from './delivery';
 import { messageOf } from './uploads';
@@ -138,7 +138,8 @@ export function AssetCard({
   const ready = outputsOf(task).filter(usable);
   const first = ready[0];
   const sized = !!task.apparel?.modules.some((m) => m.kind === 'rendered');
-  const sizeSource = task.brief.productReferenceIds[0];
+  const sizeSource =
+    garmentCoverId(task.apparel?.presentation?.inputs ?? []) ?? task.brief.productReferenceIds[0];
   const sizeAvailable = sized && sizeSource && !deadlinePassed(task.referenceExpiresAt?.[sizeSource]);
   const expired = actions.rows.filter((r) => !r.image && r.latest?.expired).length;
   const to = sessionHref(task.sessionId, task.id, 'results');

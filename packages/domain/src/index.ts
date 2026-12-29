@@ -12,6 +12,7 @@ export * from "./commerce-direction";
 export * from "./commerce-caption";
 export * from "./shot-planner";
 export * from "./commerce-apparel";
+export * from "./garment-photography";
 export * from "./product-set";
 export * from "./commerce-templates";
 export * from "./creative-text-contracts";

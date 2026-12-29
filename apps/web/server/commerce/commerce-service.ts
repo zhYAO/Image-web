@@ -136,7 +136,9 @@ function failure(message: string) {
   );
 }
 async function compile(plan: CommercePlan) {
-  const compilerVersion=plan.editor?.direction?'commerce-8':'commerce-7';
+  const compilerVersion = plan.apparel?.presentation
+    ? "garment-" + plan.apparel.presentation.version
+    : plan.editor?.direction ? "commerce-8" : "commerce-7";
   const template = COMMERCE_TEMPLATES.find((t) => t.id === plan.templateId && t.published);
   if (!template)
     throw new ApiRouteError({
@@ -167,9 +169,9 @@ async function compile(plan: CommercePlan) {
       let prompt: string;
       try {
         const material = plan.editor ? { ...plan.brief, name: plan.apparel?.productName ?? "" } : plan.brief;
-        prompt = compileCommerceSlot(material, slot, plan.templateId, plan.slots);
+        prompt = compileCommerceSlot(material, slot, plan.templateId, plan.slots, plan.apparel);
         const apparelModule = plan.apparel?.modules.find((m) => m.kind === "ai" && m.slotId === slot.id);
-        if (apparelModule && apparelModule.id !== "size") {
+        if (!plan.apparel?.presentation && apparelModule && apparelModule.id !== "size") {
           prompt += "\n" + APPAREL_SHOTS[apparelModule.id].prompt;
           if (plan.apparel?.logoReferenceId)
             prompt += "\n最后一张为透明品牌标识，只按原图保留，不当作衣服或场景。";

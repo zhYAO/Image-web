@@ -51,7 +51,7 @@ export async function authorizeCommercePlan(
   ownerClient?: SupabaseClient,
 ) {
   try {
-    validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId);
+    validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId, plan.apparel);
   } catch (error) {
     throw invalid(error instanceof Error ? error.message : '请检查商品资料和图片设置。');
   }

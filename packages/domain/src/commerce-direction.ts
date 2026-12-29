@@ -106,6 +106,8 @@ export const directionSchema = z
     // An optimized assignment is frozen just like the camera itself.
     arrangement: z.array(directionNumber).min(1).max(5).optional(),
     cameraVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
+    // Opt in only for new product photographs. Never re-direct a paid v4 shot.
+    perspective: z.literal(1).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
     sampleScene: z.literal(true).optional(),
     referencePositions: z.record(z.uuid(), z.number().int().min(0).max(19)).optional(),
@@ -121,6 +123,7 @@ export const shotDesignSchema = z
   .object({
     version: z.literal(2),
     referencePosition: z.number().int().min(0).max(19).optional(),
+    perspective: directionSchema.shape.perspective,
     source: z.enum([
       'sample',
       'suggested',

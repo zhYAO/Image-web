@@ -1,15 +1,28 @@
-import { automaticCaption,captionLines } from './commerce-caption';
+import { automaticCaption, captionLines } from './commerce-caption';
 import { planShot } from './shot-planner';
-import { directionSchema, evidenceProblem, shotDesignSchema, sampleReportSchema, sampleRequestSchema } from './commerce-direction';
-import { commerceApparelSchema } from './commerce-apparel';
-import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES, MAX_STYLE_REFERENCES, MAX_UPLOAD_BYTES, REFERENCE_MIME_TYPES } from './reference-image';
-import { creditConfirmationSchema } from "./credits";
+import { garmentKind } from './garment-photography';
+import {
+  directionSchema,
+  evidenceProblem,
+  shotDesignSchema,
+  sampleReportSchema,
+  sampleRequestSchema,
+} from './commerce-direction';
+import { commerceApparelSchema, type CommerceApparel } from './commerce-apparel';
+import {
+  MAX_APPAREL_REFERENCES,
+  MAX_PRODUCT_REFERENCES,
+  MAX_STYLE_REFERENCES,
+  MAX_UPLOAD_BYTES,
+  REFERENCE_MIME_TYPES,
+} from './reference-image';
+import { creditConfirmationSchema } from './credits';
 import { compileCommerceSlot } from './commerce-prompt';
-import { z } from "zod";
-import { COMMERCE_SCENES } from "./commerce-templates";
-import { resolveImageModel } from "./model-registry";
+import { z } from 'zod';
+import { COMMERCE_SCENES } from './commerce-templates';
+import { resolveImageModel } from './model-registry';
 import { APLUS_SPECS, DETAIL_MODULES, SELLING_LAYOUTS, maxCommerceSlots } from './commerce-workflows';
-import type { UploadReference } from "./types";
+import type { UploadReference } from './types';
 import type { ApparelGateway, ApparelTask, ApparelPlan } from './apparel';
 
 export { compileCommerceSlot };
@@ -128,6 +141,42 @@ export const commercePlanSchema = z
         ai.some((m, index) => m.slotId !== slots[index]?.id)
       )
         issue('服装 AI 模块必须与付费图片逐一对应，尺码图不计费。', 'apparel');
+      const presentation = apparel?.presentation;
+      if (presentation) {
+        if (
+          presentation.inputs.length !== brief.productReferenceIds.length ||
+          presentation.inputs.some((photo, i) => photo.id !== brief.productReferenceIds[i])
+        )
+          issue('请按原始顺序核对服装视图，Logo 不参与视图选择。', 'apparel');
+        const outfitOnly = presentation.inputs.every(
+          (photo) => photo.view === 'worn' || photo.view === 'detail',
+        );
+        if (
+          presentation.inputs.some((photo) => photo.view === 'worn') &&
+          !apparel.productName?.trim() &&
+          (presentation.version === 1
+            ? presentation.garment === 'auto' && !brief.description?.trim()
+            : outfitOnly && garmentKind(apparel, brief.description) === 'auto')
+        )
+          issue('穿搭照请填写目标单品，或选择服装品类。', 'apparel');
+        if (
+          presentation.inputs.every((photo) => photo.view === 'detail') &&
+          ai?.some((mod) => mod.id !== 'fabric')
+        )
+          issue('请补充能看清全貌的服装照片，只有细节图时可单独生成微距。', 'apparel');
+        if (
+          slots.some(
+            (s) =>
+              s.exactText ||
+              (s.textMode && s.textMode !== 'none') ||
+              s.module ||
+              s.category ||
+              s.outputSpec ||
+              s.layout,
+          )
+        )
+          issue('服装摄影不接受额外文案或其他场景的版式。');
+      }
       const ids = [...brief.productReferenceIds, ...brief.styleReferenceIds];
       if (
         apparel?.logoReferenceId !== brief.styleReferenceIds[0] ||
@@ -136,41 +185,91 @@ export const commercePlanSchema = z
         issue('请按顺序使用相同的商品照片、透明 Logo 与画面比例。');
     } else if (apparel) issue('仅服装商品图使用服装模块。', 'apparel');
     if (editor?.direction) {
-      const direction=editor.direction;
-      if (!['product-set','product-main','clone','detail'].includes(scene)) issue('此场景不支持独立分镜。');
-      const error=evidenceProblem(direction,brief.productReferenceIds,brief.styleReferenceIds,scene);
-      if (error) issue(error,'editor');
-      else if (slots.some((slot, index) => {
-        if (!slot.shoot || !slot.referenceIds.every(id => direction.inputs.some(r => r.id === id))) return true;
-        // The slot count and scene may also be invalid. Keep validation failures
-        // inside safeParse, even if no design exists for an out-of-range slot.
-        const expected = shotDesignSchema.safeParse(planShot(plan as CommercePlan, slot, index));
-        return !expected.success || JSON.stringify(slot.shoot) !== JSON.stringify(expected.data);
-      }))
+      const direction = editor.direction;
+      if (direction.perspective && !['product-set', 'product-main'].includes(scene))
+        issue('该方案不支持立面透视调整。', 'editor');
+      if (!['product-set', 'product-main', 'clone', 'detail'].includes(scene))
+        issue('此场景不支持独立分镜。');
+      const error = evidenceProblem(direction, brief.productReferenceIds, brief.styleReferenceIds, scene);
+      if (error) issue(error, 'editor');
+      else if (
+        slots.some((slot, index) => {
+          if (!slot.shoot || !slot.referenceIds.every((id) => direction.inputs.some((r) => r.id === id)))
+            return true;
+          // The slot count and scene may also be invalid. Keep validation failures
+          // inside safeParse, even if no design exists for an out-of-range slot.
+          const expected = shotDesignSchema.safeParse(planShot(plan as CommercePlan, slot, index));
+          return !expected.success || JSON.stringify(slot.shoot) !== JSON.stringify(expected.data);
+        })
+      )
         issue('分镜与样品或确认的方案不一致，请重新策划。');
-      if (scene!=='clone' && slots.some(s=>s.referenceIds.join()!==[...brief.productReferenceIds,...brief.styleReferenceIds].join()))
+      if (
+        scene !== 'clone' &&
+        slots.some(
+          (s) => s.referenceIds.join() !== [...brief.productReferenceIds, ...brief.styleReferenceIds].join(),
+        )
+      )
         issue('分镜只能引用本组已核对的有序素材。');
-      if ([...direction.edited,...Object.keys(direction.override ?? {})].some(id=>!slots.some(s=>s.id===id)))
+      if (
+        [...direction.edited, ...Object.keys(direction.override ?? {})].some(
+          (id) => !slots.some((s) => s.id === id),
+        )
+      )
         issue('单张调整不属于当前方案。');
-      const arrangement=direction.arrangement;
-      if (arrangement && (direction.cameraVersion!==4 || (scene!=='product-set' && !direction.sampleScene) ||
-          arrangement.length!==slots.length || direction.variant!==arrangement[0] ||
-          new Set(arrangement).size!==arrangement.length))
+      const arrangement = direction.arrangement;
+      if (
+        arrangement &&
+        (direction.cameraVersion !== 4 ||
+          (scene !== 'product-set' && !direction.sampleScene) ||
+          arrangement.length !== slots.length ||
+          direction.variant !== arrangement[0] ||
+          new Set(arrangement).size !== arrangement.length)
+      )
         issue('布景分配与本组画面不一致，请重新策划。');
-      if (direction.sampleScene && (scene!=='product-main' || editor.sceneSource!=='recommended' || editor.sceneIndex!==undefined))
+      if (
+        direction.sampleScene &&
+        (scene !== 'product-main' || editor.sceneSource !== 'recommended' || editor.sceneIndex !== undefined)
+      )
         issue('按样品策划和固定场景不能同时使用。');
-      if (scene==='product-main' && (!editor.sceneSource || (editor.sceneSource==='custom' && (!editor.common?.trim() || brief.visualStrategy!==editor.common))))
+      if (
+        scene === 'product-main' &&
+        (!editor.sceneSource ||
+          (editor.sceneSource === 'custom' &&
+            (!editor.common?.trim() || brief.visualStrategy !== editor.common)))
+      )
         issue('自定义要求与画面计划不一致。');
-      if(scene==='detail') for(const slot of slots) {
-        if(slot.textMode==='auto' && slot.exactText!==automaticCaption(brief.description ?? '',slot.module)) issue('自动文案与原始证据不一致。');
-        if(slot.textMode==='none' && slot.exactText) issue('无字模块不能加入文案。');
-        if (slot.exactText) {
-          try { captionLines(slot.exactText); } catch(cause) { issue(cause instanceof Error?cause.message:'请检查文案。'); }
+      if (scene === 'detail')
+        for (const slot of slots) {
+          if (
+            slot.textMode === 'auto' &&
+            slot.exactText !== automaticCaption(brief.description ?? '', slot.module)
+          )
+            issue('自动文案与原始证据不一致。');
+          if (slot.textMode === 'none' && slot.exactText) issue('无字模块不能加入文案。');
+          if (slot.exactText) {
+            try {
+              captionLines(slot.exactText);
+            } catch (cause) {
+              issue(cause instanceof Error ? cause.message : '请检查文案。');
+            }
+          }
         }
-      }
-      if (scene==='detail' && slots.some(s=>s.outputSpec==='mobile' && !slots.some(d=>d.outputSpec==='desktop' && s.module===d.module && d.textMode===s.textMode && d.exactText===s.exactText)))
+      if (
+        scene === 'detail' &&
+        slots.some(
+          (s) =>
+            s.outputSpec === 'mobile' &&
+            !slots.some(
+              (d) =>
+                d.outputSpec === 'desktop' &&
+                s.module === d.module &&
+                d.textMode === s.textMode &&
+                d.exactText === s.exactText,
+            ),
+        )
+      )
         issue('同一模块的桌面和移动文案必须一致。');
-    } else if (slots.some(s=>s.shoot)) issue('缺少分镜来源。');
+    } else if (slots.some((s) => s.shoot)) issue('缺少分镜来源。');
     if (editor) {
       if (!brief.name.trim() || (scene !== 'clone' && !brief.productReferenceIds.length))
         issue('请检查商品原图和任务名称。', 'brief');
@@ -474,11 +573,18 @@ export function validateCommercePlan(
   brief: CommerceBrief,
   scene: CommerceScene,
   slots: CommerceSlot[],
-  templateId = "soft-studio",
+  templateId = 'soft-studio',
+  apparel?: CommerceApparel,
 ) {
-  (scene==='apparel-catalog' ? planBriefSchema : commerceBriefSchema).parse(brief);
+  (scene === 'apparel-catalog' ? planBriefSchema : commerceBriefSchema).parse(brief);
   z.array(commerceSlotSchema).min(1).max(32).parse(slots);
-  if (slots.length > maxCommerceSlots(scene, slots.some(slot => slot.outputSpec === 'desktop' || slot.outputSpec === 'mobile')))
+  if (
+    slots.length >
+    maxCommerceSlots(
+      scene,
+      slots.some((slot) => slot.outputSpec === 'desktop' || slot.outputSpec === 'mobile'),
+    )
+  )
     throw new Error('图片数量超过当前流程上限。');
   const question = nextCommerceQuestion(brief, scene);
   if (question) throw new Error(question);
@@ -494,17 +600,29 @@ export function validateCommercePlan(
       if (scene !== 'detail' || slot.targetWidth !== size.width || slot.targetHeight !== size.height)
         throw new Error('A+ 输出规格与目标像素不一致。');
     } else if (slot.targetWidth || slot.targetHeight) throw new Error('缺少 A+ 输出规格。');
-    const prompt = compileCommerceSlot(brief, slot, templateId, slots);
-    if (slot.shoot && (scene === 'product-main' || scene === 'product-set')) {
+    const prompt = compileCommerceSlot(brief, slot, templateId, slots, apparel);
+    const garment =
+      scene === 'apparel-catalog' && !!apparel?.presentation && apparel.presentation.version >= 2;
+    if (garment || (slot.shoot && (scene === 'product-main' || scene === 'product-set'))) {
       // Resolve all locks and defaults first. Different slot IDs and labels
       // alone cannot justify buying the exact same material and shot twice.
-      const normalized = slot.shoot.staging?.revision === 4
-        ? prompt.normalize('NFKC').replace(/[\s，,。;；！!？?]+/gu, '')
-        : prompt;
-      const key = JSON.stringify([slot.referenceIds, slot.provider, slot.model, slot.aspectRatio, slot.resolution, normalized]);
+      const normalized =
+        garment || slot.shoot?.staging?.revision === 4
+          ? prompt.normalize('NFKC').replace(/[\s，,。;；！!？?]+/gu, '')
+          : prompt;
+      const key = JSON.stringify([
+        slot.referenceIds,
+        slot.provider,
+        slot.model,
+        slot.aspectRatio,
+        slot.resolution,
+        normalized,
+      ]);
       const previous = submittedShots.get(key);
       if (previous !== undefined) {
-        throw new Error(`第 ${previous + 1} 张与第 ${index + 1} 张的原图与拍摄要求完全相同，请调整取景或减少张数。`);
+        throw new Error(
+          `第 ${previous + 1} 张与第 ${index + 1} 张的原图与拍摄要求完全相同，请调整取景或减少张数。`,
+        );
       }
       submittedShots.set(key, index);
     }

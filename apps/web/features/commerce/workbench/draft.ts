@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import {
   directionSchema,
+  garmentViewSchema,
+  garmentFocusSchema,
+  garmentCoverId,
+  garmentHeroSchema,
+  garmentKindSchema,
   photoViewSchema,
   productRegionSchema,
   sampleReportSchema,
@@ -31,6 +36,7 @@ export const photoSchema = z.object({
   pieces: z.number().int().min(1).max(100).optional(),
   region: productRegionSchema.optional(),
   view: photoViewSchema.optional(),
+  garmentView: garmentViewSchema.optional(),
   report: sampleReportSchema.optional(),
   // Public camera choices only, never the source receipt or its prices.
   priorShoot: z
@@ -115,6 +121,10 @@ export const formSchema = z.object({
     package: z.boolean(),
   }),
   apparel: sizingSchema.extend({
+    garment: garmentKindSchema.optional(),
+    heroStyle: garmentHeroSchema.optional(),
+    legacyCamera: z.boolean().optional(),
+    fabricFocus: garmentFocusSchema.optional(),
     sizeColumns: z
       .array(z.object({ key: z.string(), label: z.string(), unit: z.string().optional() }))
       .max(12),
@@ -145,13 +155,27 @@ export type Recovery = z.infer<typeof recoverySchema>;
 
 export const idsFor = (form: Form, role: Photo['role']) =>
   form.photos.filter((p) => p.role === role && p.purpose !== 'excluded').flatMap((p) => (p.id ? [p.id] : []));
+export const garmentInputs = (form: Form) =>
+  form.photos.flatMap((p) =>
+    p.role === 'product' && p.purpose !== 'excluded' && p.id
+      ? [{ id: p.id, view: p.garmentView ?? ('auto' as const) }]
+      : [],
+  );
+export const sizePhotoId = (form: Form) =>
+  form.apparel.legacyCamera ? idsFor(form, 'product')[0] : garmentCoverId(garmentInputs(form));
 export const usesPhoto = (form: Form, p: Photo) =>
   p.purpose !== 'excluded' &&
   (p.role !== 'background' || (form.set.mode === 'custom' && form.set.source === 'background'));
 const firstSubject = (d: Form) =>
   d.photos.find((p) => p.role === 'product' && (!p.purpose || p.purpose === 'primary'));
 export function withSubjectUpdate(before: Form, next: Form): Form {
-  if (before.photos === next.photos || next.tool === 'apparel-catalog') return next;
+  if (before.photos === next.photos) return next;
+  if (next.tool === 'apparel-catalog') {
+    const focus = next.apparel.fabricFocus;
+    if (focus && !idsFor(next, 'product').includes(focus.id))
+      return { ...next, apparel: { ...next.apparel, fabricFocus: undefined } };
+    return next;
+  }
   if (before.intentScope === 'all' && next.intentScope === 'all') {
     const subjects = (d: Form) =>
       d.photos
@@ -245,6 +269,8 @@ export function hasDraftContent(draft: Form) {
   switch (draft.tool) {
     case 'apparel-catalog':
       return (
+        (apparel.garment ?? 'auto') !== 'auto' ||
+        (apparel.heroStyle ?? 'auto') !== 'auto' ||
         filledSizeRows(apparel).length > 0 ||
         anyText([
           apparel.productName,
@@ -433,7 +459,13 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
     draft.apparel.order = [...order, ...APPAREL_MODULES.filter((m) => !order.includes(m))];
     draft.apparel.selected = order.filter((id) => adjust || id !== 'size');
     draft.apparel.sizeColumns = apparel.sizeColumns.map((c) => ({ ...c }));
+    draft.apparel.heroStyle = apparel.presentation?.heroStyle;
     if (adjust) {
+      draft.apparel.legacyCamera = !apparel.presentation;
+      draft.apparel.garment = apparel.presentation?.garment;
+      draft.apparel.fabricFocus = apparel.presentation?.fabricFocus;
+      for (const photo of draft.photos)
+        photo.garmentView = apparel.presentation?.inputs.find((input) => input.id === photo.id)?.view;
       Object.assign(draft.apparel, {
         sizeRows: apparel.sizeRows,
         productName: apparel.productName ?? '',

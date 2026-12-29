@@ -46,6 +46,8 @@ export function groupProblem(form: Form) {
       (members.length || root.region || active.some((p) => p.bindTo === root.key && p.role !== 'product'))
     )
       return '服装请保留同款照片，另行处理套装、选区与风格图。';
+    if (root.purpose === 'apparel' && [root, ...linked].some((photo) => photo.view === 'packaging'))
+      return '包装图不能作为服装视图，请移除或重新标注。';
     const ids = [root, ...linked].map((p) => p.id).filter(Boolean);
     if (new Set(ids).size !== ids.length)
       return '同一张原图无需重复补充。多主体请拆成独立商品或直接指定件数。';
@@ -222,12 +224,18 @@ export function productGroup(form: Form, root: Photo): Form {
   const description = root.facts ?? (multiple ? '' : form.description);
   const product = { ...root, bindTo: undefined, purpose: undefined, facts: undefined };
   if (root.purpose === 'apparel') {
+    const garmentPhoto = (p: Photo): Photo => ({
+      ...p,
+      bindTo: undefined,
+      purpose: undefined,
+      garmentView: p.view && p.view !== 'packaging' && p.view !== 'visible' ? p.view : 'auto',
+    });
     return {
       ...initialDraft('apparel-catalog', form.settings),
       id: root.key,
       sessionId: form.sessionId,
       description,
-      photos: [product, ...others.map((p) => ({ ...p, bindTo: undefined, purpose: undefined }))],
+      photos: [product, ...others].map(garmentPhoto),
     };
   }
   const child: Form = {

@@ -226,6 +226,29 @@ describe('V2.1 manual delivery', () => {
     expect(promote).not.toHaveBeenCalled();
     expect(props.onReference.mock.calls[0]![0]).toBeInstanceOf(File);
   });
+  it('shows a framing marker only on the original that supplied the garment detail', async () => {
+    const form = draft('apparel-catalog', 2);
+    form.apparel.order = ['fabric', 'hero', 'angles', 'outfit', 'size'];
+    form.photos[0]!.garmentView = 'front';
+    form.photos[1]!.garmentView = 'detail';
+    form.apparel.fabricFocus = { id: form.photos[1]!.id!, box: { x: 0.1, y: 0.4, w: 0.2, h: 0.3 } };
+    const { props, submit } = setup(completed(form));
+    render(<TaskPage {...props} />);
+    await screen.findByText('全部完成');
+    click('原图对比');
+    const dialog = within(screen.getByRole('dialog'));
+    const source = await dialog.findByRole('img', { name: '图 2 · 局部细节' });
+    Object.defineProperties(source, { naturalWidth: { value: 940 }, naturalHeight: { value: 1630 } });
+    fireEvent.load(source);
+    const mark = await dialog.findByLabelText(/微距选区.*左侧/);
+    expect(mark).toHaveAttribute('viewBox', '0 0 940 1630');
+    expect(mark.querySelector('rect')).toHaveAttribute('x', '94');
+    click('图 1 · 正面对比');
+    expect(dialog.queryByLabelText(/微距选区/)).toBeNull();
+    click('下一张图片');
+    expect(dialog.queryByLabelText(/微距选区/)).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T11 opens the first comparable clone and keeps the source tied to its own image', async () => {
     const task = completed(draft('clone', 2));
     const [first, second] = task.brief.styleReferenceIds;

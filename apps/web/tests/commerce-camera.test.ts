@@ -750,3 +750,54 @@ it('keeps the A+ lighting coherent on overhead and eye-level modules for every a
     expect(lights[0]).not.toMatch(/远景/);
   }
 });
+
+describe('upright product camera', () => {
+  it('re-photographs upright containers with one optical perspective even without a product description', () => {
+    const f = sample();
+    const plan = buildPlan(f);
+    const shots = rendered(plan);
+    expect(shots[0]).toContain('重新投影');
+    expect(shots[0]).toContain('立面');
+    expect(shots[0]).toContain('窄边');
+    expect(shootText(plan, 0)).toContain('透视');
+    const close = plan.slots.findIndex((_, i) => camera(plan, i).macro);
+    expect(close).toBeGreaterThan(0);
+    expect(shots[close]).not.toContain('重新投影');
+    f.creativeMain = false;
+    expect(rendered(buildPlan(f))[0]).toContain('重新投影');
+  });
+  it('does not override a high camera, fixed view, flat lay, poor evidence or a separate structure reference', () => {
+    const f = fixed('custom');
+    f.set.prompt = '红色随行杯，保留侧边按钮与弧形腰身。';
+    f.set.edits.custom = ['运动风，低机位，杯子完整居右。', '垂直俯拍', '按钮微距', '保持原图机位。'];
+    const photos = rendered(buildPlan(f));
+    expect(photos[0]).toContain('重新投影');
+    expect(photos[0]).toContain('窄边');
+    expect(photos.slice(1).join('')).not.toContain('重新投影');
+    for (const text of [
+      '只换背景',
+      '原图角度不变',
+      '平铺，顶拍',
+      '固定相机位置',
+      'do not change the camera angle',
+    ]) {
+      const d = sample();
+      d.description = text;
+      expect(rendered(buildPlan(d)).join('')).not.toContain('重新投影');
+    }
+    const uncertain = sample();
+    uncertain.photos[0]!.report!.profile.clarity = 'limited';
+    expect(rendered(buildPlan(uncertain)).join('')).not.toContain('重新投影');
+    const flat = sample();
+    flat.photos[0]!.report!.profile.geometry!.axis = 'diagonal';
+    expect(rendered(buildPlan(flat))[0]).not.toContain('重新投影');
+    const legacy = completed(sample());
+    delete legacy.editor!.direction!.perspective;
+    legacy.slots.forEach((s, i) => {
+      s.shoot = planShot(legacy, s, i);
+    });
+    const adjusted = buildPlan(fromTask(legacy, 'adjust'));
+    expect(rendered(adjusted)).toEqual(rendered(legacy));
+    expect(rendered(adjusted).join('')).not.toContain('重新投影');
+  });
+});

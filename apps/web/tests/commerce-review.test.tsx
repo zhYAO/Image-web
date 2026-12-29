@@ -144,3 +144,42 @@ it('flags recurring planned backgrounds separately from actual pixel similarity,
   shot.source = 'background';
   expect(hints()).not.toContain('布景方案相同');
 });
+
+it('compares a garment hero and angle, treats intentional macro edges separately and keeps the decision manual', () => {
+  const d = draft('apparel-catalog');
+  const task = completed(d);
+  const profile = { ...sample, structure: '00ff'.repeat(32), edges: ['top' as const] };
+  const rows = outputsOf(task).map((o, i) => {
+    const sketch = { ...profile, digest: (i + 1).toString().repeat(64) };
+    return {
+      ...o,
+      proof: { blob: new Blob(), inspection: { ...inspection, source: sketch, final: sketch } },
+    };
+  });
+  const notes = reviewChecks('owner', task, rows);
+  expect(notes[rows[0]!.id]?.join('')).toMatch(/第 2 张/);
+  expect(notes[rows[1]!.id]?.join('')).toMatch(/第 1 张/);
+  expect(notes[rows[2]!.id]?.join('') ?? '').not.toMatch(/边有明显轮廓|第 1 张/);
+  render(<Review owner="owner" task={task} item={rows[1]!} format="png" notes={notes[rows[1]!.id] ?? []} />);
+  fireEvent.click(screen.getByText(/处请核对/));
+  expect(screen.getByText(/近侧.*远侧/)).toBeVisible();
+  expect(screen.queryByText(/商品占画面约四成/)).toBeNull();
+  expect(task.runs).toHaveLength(1);
+});
+
+it.each([
+  ['flat', '膝盖'],
+  ['hanger', '衣架与腰头'],
+  ['volume', '人体轮廓'],
+] as const)('reports the selected support and the specific side-view risk for %s', (style, expected) => {
+  const d = draft('apparel-catalog');
+  d.apparel.heroStyle = style;
+  d.apparel.productName = '白色直筒裤';
+  d.photos[0]!.garmentView = 'side';
+  const task = completed(d);
+  const item = { ...outputsOf(task)[0]!, proof: { blob: new Blob(), inspection } };
+  render(<Review owner="owner" task={task} item={item} format="png" notes={[]} />);
+  fireEvent.click(screen.getByText('核对实物与成品'));
+  expect(screen.getByText(new RegExp(expected))).toBeVisible();
+  expect(screen.getByText(/前后方向.*裤脚/)).toBeVisible();
+});

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { productRegionSchema } from './commerce-direction';
 
 export const APPAREL_AI = ['hero', 'angles', 'fabric', 'outfit'] as const;
 export const APPAREL_MODULES = [...APPAREL_AI, 'size'] as const;
@@ -52,9 +53,33 @@ export function filledSizeRows(data: Sizing) {
 export function hasSizing(data: Sizing) {
   return Boolean(data.fabric?.trim() || filledSizeRows(data).length);
 }
+// Input labels describe the uploaded garment, never a generated view or a logo.
+// No projection defaults here. Older paid tasks must remain byte-compatible.
+export const garmentViewSchema = z.enum(['auto', 'front', 'back', 'side', 'worn', 'detail']);
+export const garmentKindSchema = z.enum(['auto', 'top', 'bottom', 'dress', 'set']);
+export const garmentHeroSchema = z.enum(['auto', 'flat', 'volume', 'hanger']);
+export const garmentFocusSchema = z.strictObject({ id: z.uuid(), box: productRegionSchema });
+// Every change to a paid prompt preserves its previous compiler for replay.
+// 1 views, 2 constraints, 3 fabric focus, 4 pose, 5 rail, 6 layers, 7 rear and profile support.
+export const GARMENT_PHOTO_VERSION = 7;
+export const garmentPresentationSchema = z.strictObject({
+  version: z.literal([1, 2, 3, 4, 5, 6, GARMENT_PHOTO_VERSION]),
+  fabricFocus: garmentFocusSchema.optional(),
+  garment: garmentKindSchema,
+  heroStyle: garmentHeroSchema,
+  inputs: z
+    .array(z.strictObject({ id: z.uuid(), view: garmentViewSchema }))
+    .min(1)
+    .max(10),
+});
+export type GarmentPresentation = z.infer<typeof garmentPresentationSchema>;
+export type GarmentView = z.infer<typeof garmentViewSchema>;
+export type GarmentShot = (typeof APPAREL_AI)[number];
+
 export const commerceApparelSchema = sizingSchema
   .extend({
     renderVersion: z.literal(1),
+    presentation: garmentPresentationSchema.optional(),
     logoReferenceId: z.uuid().optional(),
     productName: z.string().max(160).optional(),
     color: z.string().max(80).optional(),
@@ -70,6 +95,16 @@ export const commerceApparelSchema = sizingSchema
   })
   .strict()
   .superRefine((data, ctx) => {
+    const focus = data.presentation?.fabricFocus;
+    if (
+      focus &&
+      (!data.presentation ||
+        data.presentation.version < 3 ||
+        !data.presentation.inputs.some((photo) => photo.id === focus.id) ||
+        !data.modules.some((m) => m.id === 'fabric'))
+    ) {
+      ctx.addIssue({ code: 'custom', message: '微距选区必须对应本次服装原图和已选择的微距模块。' });
+    }
     const keys = new Set(data.sizeColumns.map((col) => col.key));
     if (
       keys.size !== data.sizeColumns.length ||

@@ -1,7 +1,14 @@
 'use client';
 import { ChevronLeft, ChevronRight, Download, ImagePlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { CommerceFrame, CommerceGateway, CommerceTask } from '@zimage/domain';
+import {
+  garmentSlotFrame,
+  garmentFocusLabel,
+  garmentViews,
+  type CommerceFrame,
+  type CommerceGateway,
+  type CommerceTask,
+} from '@zimage/domain';
 import { Modal } from './Shell';
 import { Choices, Reference } from './Fields';
 import { deadlinePassed } from './useTask';
@@ -152,12 +159,22 @@ export const comparisons = (task: CommerceTask, item: Output) => {
   if (!item.image) return [];
   const ids = item.slot?.referenceIds ?? [];
   const { productReferenceIds: products, styleReferenceIds: styles } = task.brief;
-  return ids.flatMap((id) => {
+  const inputs = task.apparel?.presentation?.inputs;
+  const anchor = garmentSlotFrame(task.apparel, item.slot, task.brief.description)?.index;
+  const first = anchor === undefined ? undefined : inputs?.[anchor]?.id;
+  const ordered = first && ids.includes(first) ? [first, ...ids.filter((id) => id !== first)] : ids;
+  return ordered.flatMap((id) => {
     if (deadlinePassed(task.referenceExpiresAt?.[id])) return [];
     const product = products.indexOf(id),
       style = styles.indexOf(id);
+    const photo = inputs?.[product];
+    if (photo) return [{ id, label: `图 ${product + 1} · ${garmentViews[photo.view]}` }];
     if (product >= 0) return [{ id, label: product === 0 ? '商品原图' : '补充原图 ' + (product + 1) }];
-    if (style < 0) return [];
+    if (
+      style < 0 ||
+      (inputs && !ordered.some((k) => products.includes(k) && !deadlinePassed(task.referenceExpiresAt?.[k])))
+    )
+      return [];
     const label = task.apparel
       ? 'Logo'
       : task.scene === 'clone'
@@ -200,6 +217,7 @@ export function Viewer({
   const [raw, toggleRaw] = useState(false);
   const [side, show] = useState(compare ? '商品原图' : '');
   const [expired, mark] = useState<string[]>([]);
+  const [referenceSize, scale] = useState<{ id: string; width: number; height: number }>();
   const index = Math.max(
     0,
     images.findIndex((i) => i.id === id),
@@ -223,7 +241,15 @@ export function Viewer({
     );
   const step = (delta: number) => set(images[(index + delta + images.length) % images.length]!.id);
   const options = comparisons(task, selected).filter((o) => !expired.includes(o.id));
-  const source = side && (options.find((o) => o.label === side) ?? options[0]);
+  const source =
+    side &&
+    (options.find((o) => o.label === side) ??
+      options.find((o) => !task.apparel?.presentation || task.brief.productReferenceIds.includes(o.id)));
+  const frame = garmentSlotFrame(task.apparel, selected.slot, task.brief.description);
+  const area =
+    frame?.focus && source && source.id === task.apparel?.presentation?.fabricFocus?.id
+      ? frame.focus
+      : undefined;
   return (
     <Modal
       title={task.brief.name || selected.label}
@@ -260,8 +286,29 @@ export function Viewer({
               id={source.id}
               name={source.label}
               className={s.preview}
+              onDimensions={frame ? (width, height) => scale({ id: source.id, width, height }) : undefined}
               onExpired={() => mark((ids) => [...ids, source.id])}
             />
+            {area && referenceSize?.id === source.id && (
+              <svg
+                className={s.garmentMarker}
+                role="img"
+                aria-label={'微距选区 · ' + garmentFocusLabel(area)}
+                viewBox={'0 0 ' + referenceSize.width + ' ' + referenceSize.height}
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <rect
+                  x={area.x * referenceSize.width}
+                  y={area.y * referenceSize.height}
+                  width={area.w * referenceSize.width}
+                  height={area.h * referenceSize.height}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+            )}
           </figure>
         )}
         <figure>

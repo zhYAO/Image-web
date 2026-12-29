@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   formatCredits,
+  garmentCoverId,
   imageCreditItem,
   WorkspaceError,
   type CommerceGateway,
@@ -61,7 +62,7 @@ function useSizePhoto(task: CommerceTask, gateway: CommerceGateway) {
   const [attempt, retry] = useState(0);
   const [replacement, replace] = useState<File>();
   const render = task.apparel?.modules.some((m) => m.kind === 'rendered');
-  const id = task.brief.productReferenceIds[0];
+  const id = garmentCoverId(task.apparel?.presentation?.inputs ?? []) ?? task.brief.productReferenceIds[0];
   const data = useRef(task.apparel);
   useEffect(() => {
     data.current = task.apparel;

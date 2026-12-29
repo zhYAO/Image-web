@@ -1,4 +1,6 @@
 import type { CommerceBrief, CommerceSlot } from './commerce';
+import type { CommerceApparel } from './commerce-apparel';
+import { compileGarmentPhoto } from './garment-photography';
 import { compileDesignedShot } from './shot-planner';
 import { directShot } from './commerce-art-direction';
 import { commerceTextMode, copyDirection } from './commerce-copy';
@@ -69,13 +71,19 @@ function composition(brief: CommerceBrief, slot: CommerceSlot, template: Templat
 }
 
 export function compileCommerceSlot(
-  brief: CommerceBrief, slot: CommerceSlot, templateId: string, slots: readonly CommerceSlot[] = [],
+  brief: CommerceBrief,
+  slot: CommerceSlot,
+  templateId: string,
+  slots: readonly CommerceSlot[] = [],
+  apparel?: CommerceApparel,
 ) {
-  const template = COMMERCE_TEMPLATES.find(t => t.id === templateId && t.published);
+  const template = COMMERCE_TEMPLATES.find((t) => t.id === templateId && t.published);
   if (!template) throw new Error('模板不可用。');
+  if (apparel?.presentation) return checkLength(compileGarmentPhoto(brief, slot, apparel), slot.role);
   // New forms always supply description, even when blank. A list label is never a product fact.
-  if (brief.description !== undefined && brief.contentMode !== 'content' && !brief.description.trim()) brief = { ...brief, name: '' };
-  if(slot.shoot) return checkLength(compileDesignedShot(brief,slot,slots),slot.role);
+  if (brief.description !== undefined && brief.contentMode !== 'content' && !brief.description.trim())
+    brief = { ...brief, name: '' };
+  if (slot.shoot) return checkLength(compileDesignedShot(brief, slot, slots), slot.role);
   const mode = commerceTextMode(brief, slot);
   const content = brief.contentMode === 'content';
 
