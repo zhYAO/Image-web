@@ -638,6 +638,62 @@ describe('inspection before purchase', () => {
     expect(within(panel).getByRole('button', { name: '采用美化图' })).toBeDisabled();
     expect(submit).not.toHaveBeenCalled();
   });
+  it.each(['expired', 'unconfirmed'] as const)(
+    'explains why a paid pre-approval sample is %s and offers recovery without a charge',
+    async (state) => {
+      const { task, props, get, submit } = pair();
+      const original = task.runs[0]!.items[0]!;
+      get
+        .mockResolvedValueOnce({
+          ...task,
+          runs: [
+            {
+              ...task.runs[0]!,
+              items: [
+                {
+                  ...original,
+                  expired: state === 'expired',
+                  assetExpiresAt: state === 'unconfirmed' ? undefined : original.assetExpiresAt,
+                },
+              ],
+            },
+          ],
+        })
+        .mockResolvedValue(task);
+      render(<TaskPage {...props} />);
+      const panel = await screen.findByRole('region', { name: '对照美化图' });
+      const text = state === 'expired' ? /美化原画已失效/ : /有效期尚未核实/;
+      expect(within(panel).getByText(text)).toBeVisible();
+      expect(within(panel).queryByRole('button', { name: /采用美化图|确认美化|确认生成/ })).toBeNull();
+      fireEvent.click(button('刷新采纳状态'));
+      expect(await screen.findByRole('button', { name: '采用美化图' })).toBeDisabled();
+      expect(screen.queryByText(text)).toBeNull();
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
+  it('cannot confirm a photo before seeing both images or reuse a decision after an image fails', async () => {
+    const { props, submit } = pair();
+    render(<TaskPage {...props} />);
+    const panel = await screen.findByRole('region', { name: '对照美化图' });
+    await waitFor(() => expect(within(panel).getAllByRole('img')).toHaveLength(2));
+    const [source, proof] = within(panel).getAllByRole('img');
+    const [identity, view] = within(panel).getAllByRole('checkbox');
+    expect(identity).toBeDisabled();
+    fireEvent.load(proof!);
+    expect(view).toBeDisabled();
+    fireEvent.load(source!);
+    expect(identity).toBeEnabled();
+    fireEvent.click(identity!);
+    fireEvent.click(view!);
+    const approve = button('采用美化图');
+    expect(approve).toBeEnabled();
+    fireEvent.error(source!);
+    expect(approve).toBeDisabled();
+    expect(identity).not.toBeChecked();
+    expect(view).not.toBeChecked();
+    expect(identity).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('compares both decoded images, records approval without spending, and quotes only the remaining scene', async () => {
     const { gateway, task, props, submit } = pair();
     const guide = id();

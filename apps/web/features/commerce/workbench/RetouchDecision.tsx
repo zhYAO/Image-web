@@ -66,10 +66,16 @@ export function RetouchDecision({
   const approved = data.stage === 'accepted';
   const source = data.goal;
   const choice = proofSelection(task);
+  // A selected paid proof can be expired or lack a verified deadline. Show
+  // that receipt even when it is no longer eligible for a new approval.
+  const sampleId = approved
+    ? data.generationId
+    : task.selections.find((s) => s.slotId === data.sampleId)?.generationId;
   const sample = task.runs
     .flatMap((run) => run.items)
-    .find((i) => i.generationId === (approved ? data.generationId : choice?.generationId));
+    .find((i) => i.slotId === data.sampleId && i.generationId === sampleId);
   const validSample =
+    (approved || !!choice) &&
     sample &&
     sample.status === 'succeeded' &&
     !sample.expired &&
@@ -103,8 +109,12 @@ export function RetouchDecision({
     (!!sample && sample.status === 'succeeded' && !Number.isFinite(Date.parse(sample.assetExpiresAt ?? '')));
   const missing = expiredRef || unverified;
   const comparable = validSample && !deadlinePassed(task.referenceExpiresAt?.[ref]);
-  const inspected =
-    !held && choice && original === ref && decoded && identity && view && !missing && !approved;
+  const ready = !held && !!choice && original === ref && decoded && !missing && !approved;
+  const inspected = ready && identity && view;
+  const resetChecks = () => {
+    checkIdentity(false);
+    checkView(false);
+  };
   const remaining = retouchRemainder(task);
   const prices = task.slots
     .filter((slot) => remaining.includes(slot.id))
@@ -113,7 +123,7 @@ export function RetouchDecision({
   const insufficient = price && credit.wallet && price.totalMinor > credit.wallet.availableMinor;
   const approve = () =>
     void perform('正在保存采纳记录…', async () => {
-      if (!inspected || !still || !access?.enabled) return;
+      if (!inspected || !choice || !still || !access?.enabled) return;
       const latest = await gateway.get(task.id);
       if (latest.id !== task.id || latest.sessionId !== task.sessionId || latest.revision !== task.revision)
         throw Error('此任务已更新，请刷新后核对。');
@@ -192,7 +202,9 @@ export function RetouchDecision({
       {access && !access.enabled && <p role="status">先美化已暂停，已有图片可继续查看和下载。</p>}
       {access?.enabled && !access.submit && <p role="status">新购买已暂停，确认不会触发扣费。</p>}
       {expiredRef && <p role="alert">原片或参考图已过期，请补照片再确认。已购结果仍可下载。</p>}
-      {expiredSample && <p role="alert">美化原画已失效，不能继续按此版本购买余图。</p>}
+      {expiredSample && (
+        <p role="alert">美化原画已失效，{approved ? '不能继续按此版本购买余图。' : '请改用原片或补照片。'}</p>
+      )}
       {!expiredRef && !expiredSample && unverified && (
         <p role="status">图片有效期尚未核实，请刷新采纳状态后再继续。</p>
       )}
@@ -211,8 +223,7 @@ export function RetouchDecision({
                   onChange={(e) => {
                     setIndex(Number(e.target.value));
                     loadOriginal('');
-                    checkIdentity(false);
-                    checkView(false);
+                    resetChecks();
                   }}
                 >
                   {originals.map((id, n) => (
@@ -223,7 +234,14 @@ export function RetouchDecision({
                 </select>
               )}
             </figcaption>
-            <div key={ref} onLoadCapture={() => loadOriginal(ref)} onErrorCapture={() => loadOriginal('')}>
+            <div
+              key={ref}
+              onLoadCapture={() => loadOriginal(ref)}
+              onErrorCapture={() => {
+                loadOriginal('');
+                resetChecks();
+              }}
+            >
               <GarmentZoom label="实拍">
                 <Reference gateway={gateway} id={ref} name="美化前的实拍原片" className={v.image} />
               </GarmentZoom>
@@ -231,7 +249,13 @@ export function RetouchDecision({
           </figure>
           <figure>
             <figcaption>美化原画</figcaption>
-            <div onLoadCapture={() => decode(true)} onErrorCapture={() => decode(false)}>
+            <div
+              onLoadCapture={() => decode(true)}
+              onErrorCapture={() => {
+                decode(false);
+                resetChecks();
+              }}
+            >
               <GarmentZoom label="美化图">
                 <PhotoView
                   raw
@@ -292,12 +316,23 @@ export function RetouchDecision({
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
         <>
+          {!missing && !held && !ready && <small>请等实拍和美化原画都显示后再核对。</small>}
           <label className={v.confirmation}>
-            <input type="checkbox" checked={identity} onChange={() => checkIdentity((v) => !v)} />
+            <input
+              type="checkbox"
+              checked={identity}
+              disabled={!ready || !still}
+              onChange={(e) => checkIdentity(e.currentTarget.checked)}
+            />
             款式、颜色、件数和关键部件与原片一致
           </label>
           <label className={v.confirmation}>
-            <input type="checkbox" checked={view} onChange={() => checkView((v) => !v)} />
+            <input
+              type="checkbox"
+              checked={view}
+              disabled={!ready || !still}
+              onChange={(e) => checkView(e.currentTarget.checked)}
+            />
             方向与可见面正确，未补画遮挡处的结构或纹样
           </label>
           <p>
