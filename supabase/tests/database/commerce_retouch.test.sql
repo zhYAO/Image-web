@@ -150,6 +150,7 @@ begin
  p:=jsonb_set(p,'{retouch,mode}','"reference"');
  return jsonb_set(p,'{retouch,goal}',t);
 end $$;
+savepoint separate_proof;
 select pg_temp.store('preview',pg_temp.write_photos(pg_temp.extra(),0));
 select pg_temp.store('ordered',pg_temp.buy('hero',1));
 select pg_temp.store('result',pg_temp.rv('ordered')#>'{runs,0,items,0,generationId}');
@@ -167,5 +168,47 @@ select is(jsonb_array_length(pg_temp.rv('extra_accepted')->'selections'),0,'no a
 select is(pg_temp.rv('extra_accepted')#>>'{slots,0,id}',pg_temp.rid('look')::text,'no reference-only proof in final delivery');
 select is(jsonb_array_length(pg_temp.buy('look',2)->'runs'),2,'proof evidence survives even when the current slot list excludes it');
 select is((select count(*)::int from private.credit_operations where original_generation_id is not null),2,'one preview plus one deliverable');
+rollback to separate_proof;
+
+-- A product-only proof must never leak a style image into its first purchase.
+-- On adoption retain the actual style reference in place and append the
+-- guide after it, outside both the original SKU list and the style list.
+create function pg_temp.styled_product() returns jsonb language plpgsql as $$
+declare
+ p jsonb:=pg_temp.extra()-'apparel';
+ t jsonb:=(p#>'{retouch,goal}')-'apparel';
+begin
+ t:=t||'{"scene":"clone"}';
+ t:=jsonb_set(t,'{brief,cloneMode}','"style"');
+ p:=p||'{"scene":"product-main"}';
+ p:=jsonb_set(p,'{brief,styleReferenceIds}','[]');
+ p:=jsonb_set(p,'{slots,0,referenceIds}',jsonb_build_array(pg_temp.rid('raw')));
+ p:=jsonb_set(p,'{retouch,version}','2');
+ p:=jsonb_set(p,'{slots,0,retouch,version}','2');
+ return jsonb_set(p,'{retouch,goal}',t);
+end $$;
+select pg_temp.store('preview',pg_temp.write_photos(pg_temp.styled_product(),0));
+select ok(pg_temp.rv('preview')->'referenceExpiresAt' ? pg_temp.rid('mark')::text,'future style also has an expiry before adoption');
+select pg_temp.store('ordered',pg_temp.buy('hero',1));
+select is((select config->'referenceIds' from public.generation_batches where id=(pg_temp.rv('ordered')#>>'{runs,0,items,0,batchId}')::uuid),
+ jsonb_build_array(pg_temp.rid('raw')),'the product-only proof excludes the style image');
+select pg_temp.store('result',pg_temp.rv('ordered')#>'{runs,0,items,0,generationId}');
+update public.generations set status='succeeded',provider_submission_state='submitted',storage_bucket='generated',
+ storage_path='phototest/'||id,asset_status='active',asset_expires_at=now()+interval '1 day'
+ where id=(pg_temp.rv('result')#>>'{}')::uuid;
+select pg_temp.store('shown',public.commerce_dispatch(pg_temp.rid('owner'),'get',(pg_temp.rv('preview')->>'id')::uuid,'{}','get',null,gen_random_uuid()));
+update public.reference_uploads set source_generation_id=(pg_temp.rv('result')#>>'{}')::uuid where id=pg_temp.rid('guide');
+select pg_temp.store('target',pg_temp.styled_product()#>'{retouch,goal}');
+select pg_temp.store('styled',jsonb_set(pg_temp.rv('target'),'{slots,0}',
+ (pg_temp.rv('target')#>'{slots,0}')||jsonb_build_object('retouch',jsonb_build_object('version',2,'kind','guide','referenceId',pg_temp.rid('guide')),
+  'referenceIds',jsonb_build_array(pg_temp.rid('raw'),pg_temp.rid('mark'),pg_temp.rid('guide'))))||
+ jsonb_build_object('retouch',(pg_temp.approved()->'retouch')||(pg_temp.styled_product()->'retouch')||'{"stage":"accepted"}'::jsonb));
+select throws_ok($$select pg_temp.write_photos(jsonb_set(pg_temp.rv('styled'),'{slots,0,referenceIds}',
+ jsonb_build_array(pg_temp.rid('raw'),pg_temp.rid('guide'),pg_temp.rid('mark'))),1)$$,'40001','retouch_conflict','cannot replace the position of an actual style image');
+select pg_temp.store('styled_saved',pg_temp.write_photos(pg_temp.rv('styled'),1));
+select is(pg_temp.rv('styled_saved')#>'{brief,styleReferenceIds}',jsonb_build_array(pg_temp.rid('mark')),'only the selected style reference occupies the style list');
+select pg_temp.store('styled_paid',pg_temp.buy('look',2));
+select is((select config->'referenceIds' from public.generation_batches where id=(pg_temp.rv('styled_paid')#>>'{runs,1,items,0,batchId}')::uuid),
+ jsonb_build_array(pg_temp.rid('raw'),pg_temp.rid('mark'),pg_temp.rid('guide')),'worker receives the original, actual style reference and approved guide in order');
 select finish();
 rollback;
