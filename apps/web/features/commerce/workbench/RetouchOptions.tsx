@@ -4,6 +4,7 @@ import {
   imageCreditItem,
   retouchRoute,
   type CommercePlan,
+  type RetouchMode,
   type CommerceGateway,
   type CreditCatalog,
 } from '@zimage/domain';
@@ -111,13 +112,30 @@ export function RetouchOptions({
   const noWhole =
     apparel && !form.apparel.selected.some((id) => id === 'hero' || id === 'angles' || id === 'outfit');
   const special = form.clone.mode === 'faithful' && form.tool === 'clone';
+  const firstSupported = apparel
+    ? form.apparel.selected.some((id) => id === 'hero' || id === 'angles')
+    : form.tool === 'product-set' && form.set.mode !== 'custom';
+  const source = goal ?? plan;
+  function check(mode: RetouchMode) {
+    // The user can still be filling out an incomplete draft. Check the real
+    // plan as soon as it is available without making mode changes a dead end.
+    if (!source || form.backgroundOnly || special || noWhole) return;
+    try {
+      return { route: retouchRoute(source, mode) };
+    } catch (e) {
+      return { issue: e instanceof Error ? e.message : '请先核对实拍和画面要求。' };
+    }
+  }
+  const first = firstSupported ? check('first') : undefined;
+  const reference = check('reference');
+  const warnings = [...new Set([first?.issue, reference?.issue].filter(Boolean))];
   const options = [
     { id: 'direct', name: '直接用原片', note: '按原方案生成全部图位' },
+    ...(firstSupported && !special
+      ? ([{ id: 'first', name: '美化首图', note: '先拍一张，采用后计入成品' }] as const)
+      : []),
     ...(!noWhole && !special
-      ? ([
-          { id: 'first', name: '美化首图', note: '先拍一张，采用后计入成品' },
-          { id: 'reference', name: '单独美化作参考', note: '先预拍一张，费用另计' },
-        ] as const)
+      ? ([{ id: 'reference', name: '单独美化作参考', note: '先预拍一张，费用另计' }] as const)
       : []),
     ...(clean || form.backgroundOnly
       ? ([{ id: 'background', name: '只换背景', note: '锁定原机位、光影和姿态' }] as const)
@@ -132,7 +150,7 @@ export function RetouchOptions({
         imageCreditItem({ ...slot, count: 1 }),
       ),
     );
-  const warning = goal && retouchRoute(goal, proof.mode).warning;
+  const warning = (proof?.mode === 'first' ? first : reference)?.route?.warning;
   return (
     <div className={v.options}>
       {apparel && <Grouping form={form} change={change} />}
@@ -152,7 +170,11 @@ export function RetouchOptions({
                   type="radio"
                   name={'treatment-' + form.id}
                   checked={current === option.id}
-                  disabled={option.id !== 'direct' && !available}
+                  disabled={
+                    (option.id !== 'direct' && !available) ||
+                    (option.id === 'first' && !!first?.issue) ||
+                    (option.id === 'reference' && !!reference?.issue)
+                  }
                   onChange={() =>
                     change((d) => ({
                       ...d,
@@ -168,9 +190,13 @@ export function RetouchOptions({
               </label>
             ))}
           </div>
+          {warnings.map((message) => (
+            <p key={message}>{message}</p>
+          ))}
+          {apparel && !noWhole && <small>原片已平整可沿用原片。免费校正只另存副本，不改变生图依据。</small>}
           {noWhole && <p>工艺微距使用实拍局部，尺码图由原资料排版。这些图无需额外美化。</p>}
           {special && <p>高度复刻沿用指定构图和参考顺序。</p>}
-          {form.retouchMode && (
+          {form.retouchMode && (form.retouchMode !== 'first' || firstSupported) && !special && !noWhole && (
             <div aria-live="polite">
               <p>
                 {form.retouchMode === 'first'
