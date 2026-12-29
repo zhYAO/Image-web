@@ -183,7 +183,10 @@ create function public.finish() returns text language sql as $$select 'finished'
     await client.query("insert into private.chat_usage_versions(version,tariff)values('race-token',$1)",[{model:'gpt-6.1-sol',requestModel:'gpt-6.1-sol',responseModels:['gpt-6.1-sol'],meteringVersion:2,serviceTier:'default',cacheTtl:'30m',cacheWritePerMillionNano:'18000000000',inputPerMillionNano:'14400000000',cachedInputPerMillionNano:'720000000',outputPerMillionNano:'72000000000',markupBps:10000,maxInputTokens:32000,maxOutputTokens:4000,evidence:'Synthetic offline concurrency tariff, never production'}]);
     await client.query("update private.chat_usage_settings set enabled=true,version='race-token'where model='gpt-6.1-sol'");
     const relayRequest=crypto.randomUUID();
-    const tokenStart={requestId:relayRequest,operation:'chat',model:'gpt-6.1-sol',billing:{version:'relay-race',rateVersion:'race-token',totalMinor:150},input:{message:'Offline funded relay race'}};
+    // This fixture reserves all 32k input tokens at the cache-write price
+    // (18 versus 14.4), plus 4k output at 72, with 100% markup. Round up.
+    const tokenCap = Math.ceil((32000 * 18 + 4000 * 72) * 2 / 10000);
+    const tokenStart={requestId:relayRequest,operation:'chat',model:'gpt-6.1-sol',billing:{version:'relay-race',rateVersion:'race-token',totalMinor:tokenCap},input:{message:'Offline funded relay race'}};
     const tokenReservations=await Promise.all([client,second].map(c=>c.query("select public.credit_dispatch($1,'text_start',$2)as value",[uid,tokenStart])));
     if(tokenReservations[0].rows[0].value.id!==tokenReservations[1].rows[0].value.id)throw Error('Duplicate token reservation');
     await client.query("select public.credit_dispatch($1,'text_claim',$2)",[uid,{requestId:relayRequest}]);
@@ -221,13 +224,31 @@ create function public.finish() returns text language sql as $$select 'finished'
     const diagnosticCampaign=crypto.randomUUID();
     await client.query("insert into private.provider_diagnostic_campaigns(id,approval_ref,approved_at,expires_at,state)values($1,'synthetic concurrency approval',clock_timestamp(),clock_timestamp()+interval '10 minutes','armed')",[diagnosticCampaign]);
     const diagnostic=(connection,slot,action,result=null)=>connection.query('select public.provider_diagnostic($1,$2,$3,$4) as value',[diagnosticCampaign,slot,action,result]);
-    const diagnosticSolRace=await Promise.all([diagnostic(client,'sol','claim'),diagnostic(second,'sol','claim')]);
-    if(diagnosticSolRace.filter(x=>x.rows[0].value.action==='start').length!==1||!diagnosticSolRace.some(x=>x.rows[0].value.attemptState==='claimed'))throw Error('Diagnostic admitted duplicate provider attempts');
-    const diagnosticReceipt={outcome:'verified',receipt:{providerRequestId:'chatcmpl-concurrent',resolvedModel:'gpt-6.1-sol',serviceTier:'default',requestedCacheTtl:'30m',inputTokens:12,outputTokens:2,totalTokens:14,cachedInputTokens:0,cacheWriteTokens:0,finishReason:'stop'}};
-    await Promise.all([diagnostic(client,'sol','record',diagnosticReceipt),diagnostic(second,'sol','record',diagnosticReceipt)]);
-    const diagnosticReplay=await diagnostic(client,'sol','claim');
-    if(diagnosticReplay.rows[0].value.attemptState!=='verified')throw Error('Diagnostic lost durable receipt');
-    if((await client.query('select count(*)::int n from private.provider_diagnostic_attempts where campaign_id=$1',[diagnosticCampaign])).rows[0].n!==1)throw Error('Diagnostic exceeded one attempt');
+    // This isolated database requires the first verified receipt before sol.
+    // Both synthetic slots must survive a duplicate claim and a lost record response.
+    for (const [slot, model] of [['astra', 'gpt-6-astra'], ['sol', 'gpt-6.1-sol']]) {
+      const claims = await Promise.all([client, second].map(c => diagnostic(c, slot, 'claim')));
+      if (claims.filter(x => x.rows[0].value.action === 'start').length !== 1 ||
+          !claims.some(x => x.rows[0].value.attemptState === 'claimed'))
+        throw Error('Diagnostic admitted duplicate provider attempts');
+      const receipt = {
+        outcome: 'verified',
+        receipt: {
+          providerRequestId: 'chatcmpl-concurrent-' + slot, resolvedModel: model,
+          serviceTier: 'default', requestedCacheTtl: '30m',
+          inputTokens: 12, outputTokens: 2, totalTokens: 14, cachedInputTokens: 0,
+          cacheWriteTokens: 0, finishReason: 'stop',
+        },
+      };
+      await Promise.all([client, second].map(c => diagnostic(c, slot, 'record', receipt)));
+      const replay = await diagnostic(client, slot, 'claim');
+      if (replay.rows[0].value.attemptState !== 'verified') throw Error('Diagnostic lost durable receipt');
+      const attempts = await client.query(
+        'select count(*)::int n from private.provider_diagnostic_attempts where campaign_id=$1 and slot=$2',
+        [diagnosticCampaign, slot],
+      );
+      if (attempts.rows[0].n !== 1) throw Error('Diagnostic exceeded one attempt');
+    }
     console.log('DIAGNOSTIC_TWO_CONNECTION_PASS: one attempt per slot; duplicate receipt idempotent; lost acknowledgement never resends');
 
 

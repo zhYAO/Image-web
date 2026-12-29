@@ -109,6 +109,22 @@ insert into private.generation_work(generation_id,user_id,session_id,lease_until
 update public.generations set status='succeeded',provider_submission_state='submitted'where id=(pg_temp.v('journal-submit')#>>'{state,stages,2,generationId}')::uuid;
 insert into private.generation_work(generation_id,user_id,session_id,claim_token,lease_until,deadline,phase)values((pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')::uuid,pg_temp.k('owner'),pg_temp.k('session'),pg_temp.k('journal-claim'),now()+interval '2 minutes',now()+interval '10 minutes','submitted');
 update public.generations set status='processing',provider_submission_state='submitted'where id=(pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')::uuid;
+-- Count projection calls inside a rollback-only subcase. Restore the real
+-- projection before checking terminal settlement below.
+savepoint checkpoint_projection;
+create temporary table projection_calls (order_id uuid);
+create or replace function private.commerce_package_refresh(oid uuid)
+returns void language plpgsql security definer set search_path='' as $$
+begin insert into pg_temp.projection_calls values (oid); end $$;
+update private.generation_work set phase='result', result='{"bytesBase64":"cHJvYmU="}'
+  where generation_id=(pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')::uuid;
+update private.generation_work set phase='uploaded'
+  where generation_id=(pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')::uuid;
+select is((select count(*)::int from projection_calls),0,'checkpoint and upload do not refresh a processing order');
+update private.generation_work set phase='unknown',provider_outcome='unknown',result=null
+  where generation_id=(pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')::uuid;
+select is((select count(*)::int from projection_calls),1,'unknown still refreshes and freezes its order');
+rollback to checkpoint_projection;
 select public.generation_worker_step((pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')::uuid,pg_temp.k('journal-claim'),'fail',jsonb_build_object('code','provider_error','outcome','rejected','messageId',(select msg_id from pgmq.q_image_generation where message->>'generationId'=pg_temp.v('journal-submit')#>>'{state,stages,3,generationId}')));
 select is((select settled from private.commerce_package_orders where id=(pg_temp.v('journal')#>>'{state,id}')::uuid),true,'last explicit rejection settles without reading the order');
 rollback to journal_case;

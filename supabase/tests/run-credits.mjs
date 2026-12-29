@@ -35,6 +35,8 @@ const db = {
 let phase = "bootstrap";
 try {
   await db.exec(`
+-- The retired batch worker checks the scheduler even without scheduled jobs.
+create schema cron; create table cron.job(jobid bigint,jobname text);
 create role anon; create role authenticated; create role service_role bypassrls;
 create schema auth; create schema storage; create schema extensions; create schema pgmq;
 grant usage on schema public,auth,extensions to anon,authenticated,service_role;
