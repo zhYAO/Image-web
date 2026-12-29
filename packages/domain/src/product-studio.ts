@@ -1,0 +1,162 @@
+import type { SampleProfile, ShotDesign } from './commerce-direction';
+
+type Styling = NonNullable<ShotDesign['styling']>;
+type Subject = Styling['subject'];
+
+// Positive product facts can qualify a use. Pixel statistics can choose
+// a light treatment, never the type of product, a function or material.
+const categories: [Exclude<Subject, 'unknown'>, RegExp][] = [
+  [
+    'footwear',
+    /(?:鞋子|鞋头|鞋身|鞋跟|鞋款|皮鞋|跑鞋|运动鞋|板鞋|靴子|徒步鞋|凉鞋|拖鞋|球鞋|\b(?:shoe|boot|sneaker)s?\b)/iu,
+  ],
+  ['wrist', /(?:手表|腕表|手环|腕带|\b(?:watches|watch|smartwatch|wristwatch|fitness band)\b)/iu],
+  ['packaging', /(?:包装盒|外包装|礼盒|纸盒|袋装|包装袋|软管|\b(?:carton|pouch|packaging|gift box)\b)/iu],
+  [
+    'vessel',
+    /(?:杯子|随行杯|水杯|保温杯|马克杯|玻璃杯|咖啡杯|茶杯|水瓶|保温瓶|花瓶|水壶|\b(?:tumbler|thermos|bottle|flask|vase|mug)\b)/iu,
+  ],
+  [
+    'accessory',
+    /(?:手链|项链|耳环|耳饰|胸针|戒指|吊坠|首饰|\b(?:bracelet|necklace|earrings?|pendant|brooch)\b)/iu,
+  ],
+];
+function singleSubject(text: string): Subject {
+  const positives = text
+    .split(/[，,。；;！!\n]/u)
+    .filter(
+      (t) =>
+        !/(?:并?不是|非本品|不含|不带|不要|排除|除去|移除|去掉|忽略|没有|类似|背景|道具|图案|\b(?:except|remove|ignore|without|not|print)\b)/iu.test(
+          t,
+        ),
+    )
+    .join('。');
+  if (
+    /(?:鞋|杯|表|腕带|瓶)(?:形|状|印花|图案|配件|专用|支架|盒|套|袋|垫|刷|架|链|扣)|表带|杯盖单卖|单卖杯盖|鞋带单卖|\b(?:holder|shaped|pattern)\b/iu.test(
+      positives.replace(/(?:保留|维持|保持)[^。]*$/u, ''),
+    )
+  )
+    return 'unknown';
+  const matched = categories.filter(([, test]) => test.test(positives));
+  return matched.length === 1 ? matched[0]![0] : 'unknown';
+}
+function visualLook(sample: SampleProfile | undefined, night: boolean): Styling['look'] {
+  if (night) return 'edge';
+  if (!sample || sample.clarity !== 'usable') return 'neutral';
+  if (sample.geometry?.busy) return 'natural';
+  if (sample.geometry?.axis === 'diagonal') return 'precise';
+  if (sample.light === 'bright' && sample.contrast !== 'high') return 'diffuse';
+  if (sample.contrast === 'high') return 'contrast';
+  if (sample.tone === 'warm') return 'warm';
+  return 'neutral';
+}
+export function studioStyle(
+  facts: string,
+  sample: SampleProfile | undefined,
+  night: boolean,
+  group: boolean,
+): Styling {
+  return { version: 1, subject: group ? 'unknown' : singleSubject(facts), look: visualLook(sample, night) };
+}
+
+// These alternatives describe the space and the shadow projected into
+// an overhead frame. No use, venue, branded prop or extra item is implied.
+const spaces = [
+  ['偏心圆光', '弧形光斑在远处偏离中轴，前景与后方渐变相接', '一段偏心圆弧的投影', '细腻的无缝纸面'],
+  [
+    '窄窗纵深',
+    '光线从一侧的纵向窄窗穿过，窗壁退向背景深处，前景通透',
+    '两条疏密不同的竖向窗影',
+    '丝绒哑光平面',
+  ],
+  ['层叠纱幕', '垂直半透明薄幕在远处形成前后遮叠的柔边色带，台面清楚', '错位半透明宽带', '浅纹磨砂面'],
+  ['折面转角', '两面折墙相交形成斜向纵深，近侧截光让远端显亮', '不同明度的折角大色块', '一整块细纹板面'],
+  [
+    '流线反光',
+    '深处有一条舒展的曲线反射，亮面与暗面沿曲线自然过渡',
+    '弯曲的反射光带',
+    '有短浅反射的抛光台面',
+  ],
+  [
+    '斜切前景',
+    '台面的真实前沿斜穿近景，后方视野开阔，留出清晰的侧向空间',
+    '倾斜的前沿和下层阴影',
+    '细颗粒的实体厚板',
+  ],
+  [
+    '长投影',
+    '极简平整空间，一束斜光在实物一侧投下可追踪到接触点的长影',
+    '由实物延伸至远处的长影',
+    '低光泽的素色承托面',
+  ],
+  [
+    '圆角凹壁',
+    '背景为宽阔的圆角内凹空间，侧面柔亮，弧形包围线远离主体',
+    '柔和的半环形光带',
+    '微弧边的水平面',
+  ],
+  ['光栅节奏', '一排细密的平行光栅仅出现在远处，靠近实物渐渐变疏', '疏密渐变的短条暗影', '无纹平整表面'],
+  [
+    '水平层次',
+    '宽幅水平低墙后保留大面积虚焦空间，用近远两层的高度差表现尺度',
+    '横向的宽窄光带',
+    '细纹陶板面',
+  ],
+  ['浅浮雕', '背景只有斜向浅浮雕纹理，掠光使凹凸从清晰过渡到虚化', '浅浮雕的细密阴影', '浅肌理的哑光承托面'],
+  [
+    '悬窗框景',
+    '近景只有一道失焦的建筑边缘，实物完全在其后的清晰光区',
+    '一角宽阔的虚化窗影',
+    '带有轻微反射的平面',
+  ],
+  [
+    '漫射天光',
+    '背景上方是宽大的散射天光，沿实体墙角形成包裹式渐层',
+    '从一角向外散开的宽大柔光',
+    '磨砂半透表面',
+  ],
+  ['光影切面', '两束光斜向交汇，明暗切线停在商品后方，前景干净', '窄光与宽光相切的菱形亮区', '细哑光的纸面'],
+  [
+    '岩纹展台',
+    '低矮岩纹承托面在前，背景干净，横向自然纹路引导视线',
+    '由细密砂纹到平滑色块的分界',
+    '平整而略带砂质的表面',
+  ],
+  [
+    '弧线地平',
+    '远端一条弯曲的接缝将立面和地面分开，侧向漫反射照亮轮廓',
+    '两片错位的弧状渐变',
+    '柔和缎光台面',
+  ],
+] as const;
+const looks: Record<Styling['look'], [string, string]> = {
+  edge: ['暗场彩边', '保持样片的深色基调和边光色相，窄轮廓光与柔和中性正面补光分开，暗部仍有材质'],
+  diffuse: ['高调漫射', '以大面积后侧漫射光照亮背景，窄暗边描出轮廓。仅对真实透光处保留透射光和自然折射'],
+  contrast: ['明暗切分', '明净底色搭配方向明确的侧光，用宽柔反光拉开色块与曲面的层次，亮部保留细节'],
+  warm: ['温润侧光', '沿原有暖调使用偏侧的柔和反射，阴影由实及虚，商品本色不受环境光污染'],
+  precise: ['精密掠光', '中性明暗渐变中以细长掠光描出真实边缘，控制反光让深色结构可读'],
+  natural: ['自然质感', '用大块干净背景隔离杂物。柔和斜侧光表现真实表面起伏和使用痕迹'],
+  neutral: ['素净陈列', '背景明度与主体有自然反差，宽幅主光保持真实色泽和边缘层次'],
+};
+const purposes: Record<Subject, string> = {
+  unknown: '以无道具的商品展陈空间表达尺度和材质，不安排用途演示',
+  footwear: '表现鞋身与地面的承重关系，沿鞋底到鞋面展示原有结构与磨损，方向和单双数遵循实拍与选品',
+  wrist: '在精密器物的展示面保留表面反光和腕带自然受力关系，如有屏幕则保持原状态',
+  vessel: '服从指定姿态，保留容器的开合状态、口沿和底缘关系，不增添内容物或配件',
+  accessory: '利用首饰台面的细微反射展示连接和边缘，不新增镶嵌或重复件',
+  packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
+};
+export function studioName(environment: number, style: Styling) {
+  return looks[style.look][0] + ' · ' + spaces[environment]![0];
+}
+export function studioArt(shot: ShotDesign, graphic: boolean) {
+  const style = shot.styling!;
+  const [, space, projection, surface] = spaces[shot.environment]!;
+  const subject = purposes[style.subject];
+  return {
+    name: studioName(shot.environment, style),
+    scene: (graphic ? '承托面铺满画面，表面呈现' + projection : space) + '。' + subject,
+    surface,
+    lighting: looks[style.look][1],
+  };
+}

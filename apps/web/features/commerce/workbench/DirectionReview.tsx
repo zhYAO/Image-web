@@ -162,6 +162,9 @@ export function DirectionReview({
         ) : (
           <small>手工策划 · 按原图与填写内容拍摄，不推测商品功能。</small>
         )}
+        {automatic?.styling?.subject === 'unknown' && (
+          <small>未确认单一用途，按实拍线索选择中性展示。可补充品类、材质或指定场景。</small>
+        )}
         {!reports.pending && reports.incomplete > 0 && (
           <>
             <small role="status">

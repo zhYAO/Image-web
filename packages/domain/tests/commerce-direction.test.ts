@@ -289,40 +289,157 @@ it('leaves commerce-7 prompts byte-compatible for an orientation embedded in a n
   expect(legacy.join('')).not.toContain('鞋跟在画面左侧');
 });
 
-describe('retouched products keep the original style and geometry',()=>{
- it('preserves the first scene, authorizes one auxiliary guide and keeps macros and explicit angles independent',()=>{
-  const p=listing({cameraVersion:4,perspective:1});
-  p.slots[1]!.instruction='正上方垂直俯拍';
-  p.slots.forEach((s,i)=>{s.shoot=planShot(p,s,i)});
-  const plan=commercePlanSchema.parse(p);
-  const proof=retouchPreview(plan,'first');
-  const approved=applyRetouch(proof,{taskId:crypto.randomUUID(),revision:1,generationId:crypto.randomUUID(),selectionVersion:1,referenceId:crypto.randomUUID()});
-  const reopen=commercePlanSchema.parse(JSON.parse(JSON.stringify(approved)));
-  const prompt=(q:typeof plan,n:number)=>compileCommerceSlot(q.brief,q.slots[n]!,q.templateId,q.slots);
-  expect(prompt(reopen,0)).toEqual(prompt(proof,0));
-  expect(prompt(proof,0)).toContain('商品精修');
-  expect(reopen.slots[1]!.referenceIds).toEqual(plan.brief.productReferenceIds);
-  expect(reopen.slots.map(s=>s.shoot)).toEqual(plan.slots.map(s=>s.shoot));
-  expect(reopen.slots.some(s=>s.retouch?.kind==='guide')).toBe(true);
-  for(const [i,s] of plan.slots.entries()){
-    if(shotCamera(plan.brief,s,plan.slots).macro)expect(prompt(reopen,i)).toEqual(prompt(plan,i));
-    if(reopen.slots[i]!.retouch?.kind==='guide')expect(prompt(reopen,i)).toContain('第2张是已确认的美化图');
-  }
-  expect(()=>retouchRoute({...plan,brief:{...plan.brief,productReferenceIds:[]}},'first')).toThrow();
- });
+describe('retouched products keep the original style and geometry', () => {
+  it('preserves the first scene, authorizes one auxiliary guide and keeps macros and explicit angles independent', () => {
+    const p = listing({ cameraVersion: 4, perspective: 1 });
+    p.slots[1]!.instruction = '正上方垂直俯拍';
+    p.slots.forEach((s, i) => {
+      s.shoot = planShot(p, s, i);
+    });
+    const plan = commercePlanSchema.parse(p);
+    const proof = retouchPreview(plan, 'first');
+    const approved = applyRetouch(proof, {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      referenceId: crypto.randomUUID(),
+    });
+    const reopen = commercePlanSchema.parse(JSON.parse(JSON.stringify(approved)));
+    const prompt = (q: typeof plan, n: number) =>
+      compileCommerceSlot(q.brief, q.slots[n]!, q.templateId, q.slots);
+    expect(prompt(reopen, 0)).toEqual(prompt(proof, 0));
+    expect(prompt(proof, 0)).toContain('商品精修');
+    expect(reopen.slots[1]!.referenceIds).toEqual(plan.brief.productReferenceIds);
+    expect(reopen.slots.map((s) => s.shoot)).toEqual(plan.slots.map((s) => s.shoot));
+    expect(reopen.slots.some((s) => s.retouch?.kind === 'guide')).toBe(true);
+    for (const [i, s] of plan.slots.entries()) {
+      if (shotCamera(plan.brief, s, plan.slots).macro) expect(prompt(reopen, i)).toEqual(prompt(plan, i));
+      if (reopen.slots[i]!.retouch?.kind === 'guide')
+        expect(prompt(reopen, i)).toContain('第2张是已确认的美化图');
+    }
+    expect(() =>
+      retouchRoute({ ...plan, brief: { ...plan.brief, productReferenceIds: [] } }, 'first'),
+    ).toThrow();
+  });
 });
 
-it('stores a study separately and never turns it into a product or a purchased shot',()=>{
-  const goal=commercePlanSchema.parse(listing({cameraVersion:4,perspective:1}));
-  const preview=retouchPreview(goal,'reference');
-  const guide=crypto.randomUUID();
+it('stores a study separately and never turns it into a product or a purchased shot', () => {
+  const goal = commercePlanSchema.parse(listing({ cameraVersion: 4, perspective: 1 }));
+  const preview = retouchPreview(goal, 'reference');
+  const guide = crypto.randomUUID();
   expect(preview.scene).toBe('product-main');
   expect(preview.editor?.direction).toBeUndefined();
   expect(preview.brief.styleReferenceIds).toEqual([]);
-  const next=applyRetouch(preview,{taskId:crypto.randomUUID(),revision:1,generationId:crypto.randomUUID(),selectionVersion:1,referenceId:guide});
+  const next = applyRetouch(preview, {
+    taskId: crypto.randomUUID(),
+    revision: 1,
+    generationId: crypto.randomUUID(),
+    selectionVersion: 1,
+    referenceId: guide,
+  });
   expect(next.brief).toEqual(goal.brief);
-  expect(next.slots.map(s=>s.id)).toEqual(goal.slots.map(s=>s.id));
-  expect(next.slots.some(s=>s.id===preview.slots[0]?.id)).toBe(false);
-  expect(next.slots.some(s=>s.referenceIds.includes(guide))).toBe(true);
+  expect(next.slots.map((s) => s.id)).toEqual(goal.slots.map((s) => s.id));
+  expect(next.slots.some((s) => s.id === preview.slots[0]?.id)).toBe(false);
+  expect(next.slots.some((s) => s.referenceIds.includes(guide))).toBe(true);
   expect(commercePlanSchema.safeParse(next).success).toBe(true);
+});
+
+describe('product staging after the seller opts into a new shoot', () => {
+  function stage(description: string, input: SampleProfile, patch: Partial<DirectionPlan> = {}) {
+    const p = listing({ cameraVersion: 4, perspective: 1, styling: 1, ...patch });
+    p.brief.description = description;
+    p.brief.name = '商品套图';
+    p.editor!.direction!.inputs[0]!.profile = input;
+    p.slots.forEach((s, i) => {
+      s.shoot = planShot(p, s, i);
+    });
+    return commercePlanSchema.parse(p);
+  }
+  const warm: SampleProfile = {
+    ...profile,
+    tone: 'warm',
+    light: 'mid',
+    ground: 'light',
+    geometry: { axis: 'vertical', busy: false },
+    palette: ['8c4035'],
+  };
+  const dark: SampleProfile = {
+    ...profile,
+    geometry: { axis: 'balanced', busy: false },
+    edgeColors: ['blue', 'magenta'],
+  };
+  const bright: SampleProfile = {
+    ...warm,
+    tone: 'cool',
+    light: 'bright',
+    ground: 'mixed',
+    contrast: 'soft',
+    palette: ['c6dcef'],
+  };
+  const prompt = (p: ReturnType<typeof stage>, i: number) =>
+    compileCommerceSlot(p.brief, p.slots[i]!, p.templateId, p.slots);
+  it('keeps uncertain samples in purpose-neutral settings and separates the look by the actual light, not a fixed scene', () => {
+    const items = [warm, bright, dark, profile].map((x) => stage('', x, { variant: 12 }));
+    const styles = items.map((p) => shotCamera(p.brief, p.slots[0]!, p.slots).art);
+    expect(new Set(styles.map((x) => x.lighting + ' ' + x.scene)).size).toBe(items.length);
+    for (const p of items) {
+      expect(p.slots[0]!.shoot?.styling?.subject).toBe('unknown');
+      for (let i = 0; i < p.slots.length; i++)
+        expect(prompt(p, i)).not.toMatch(/体育场|跑道|球场|海滩|赛车场|地铁|厨房|化妆台/);
+    }
+    expect(prompt(items[2]!, 0)).toContain('洋红');
+    expect(prompt(items[2]!, 0)).toContain('若实物是直立容器');
+    expect(prompt(items[0]!, 0)).toContain('俯拍透视');
+    expect(prompt(items[1]!, 0)).toContain('透射');
+    expect(prompt(items[1]!, 0)).not.toContain('玻璃花瓶');
+  });
+  it('selects purpose from positive facts, respects visible orientation and leaves study and graphic views independent', () => {
+    const mug = stage('随行杯，杯盖保持关闭', warm);
+    const shoes = stage('只拍一只鞋，鞋头朝右，保留磨损。不要加水杯。', warm);
+    expect(mug.slots[0]!.shoot?.styling?.subject).toBe('vessel');
+    expect(shoes.slots[0]!.shoot?.styling?.subject).toBe('footwear');
+    expect(stage('一只旧徒步鞋，保留磨损、鞋带和侧面细节', warm).slots[0]!.shoot?.styling?.subject).toBe(
+      'footwear',
+    );
+    for (const words of [
+      '单独杯盖',
+      '随行杯套',
+      '手表带',
+      '水瓶形挂件',
+      '马克杯图案的袜子',
+      '鞋带单卖',
+      '不是手表',
+    ]) {
+      expect(stage(words, warm).slots[0]!.shoot?.styling?.subject, words).toBe('unknown');
+    }
+    for (const text of ['装饰花瓶平放，保持横放', '随行杯放倒', '照原图俯拍', '横放']) {
+      expect(prompt(stage(text, dark), 0)).not.toContain('若实物是直立容器');
+      expect(prompt(stage(text, warm), 0)).not.toContain('舍弃原片的俯拍透视');
+    }
+    expect(prompt(shoes, 0)).not.toContain('直立容器');
+    expect(prompt(shoes, 0)).toContain('鞋头');
+    expect(prompt(mug, 0)).toContain('底缘');
+    const r = retouchPreview(mug, 'first').retouch!;
+    expect(r.guideSlotIds).toContain(mug.slots[2]!.id);
+    expect(r.guideSlotIds).not.toContain(mug.slots[1]!.id);
+    expect(r.guideSlotIds).not.toContain(mug.slots[3]!.id);
+    expect(stage('不是手表，不要放入水杯', bright).slots[0]!.shoot?.styling?.subject).toBe('unknown');
+    expect(stage('水杯和腕表各一个', bright, { pieces: 2 }).slots[0]!.shoot?.styling?.subject).toBe(
+      'unknown',
+    );
+  });
+  it('does not attach an invented location to fixed settings or force the camera on a flat lay', () => {
+    const p = stage('放在窗边拍摄，商品横放，镜头垂直俯拍', warm);
+    expect(p.slots[0]!.shoot?.styling).toBeUndefined();
+    expect(prompt(p, 0)).not.toContain('直立容器');
+    const w = stage('器皿', warm, { creativeMain: false });
+    expect(w.slots[0]!.shoot?.styling).toBeUndefined();
+    expect(w.slots[0]!.shoot?.source).toBe('white');
+    const old = listing({ cameraVersion: 4, perspective: 1 });
+    expect(old.slots.every((s) => !s.shoot?.styling)).toBe(true);
+    const edited = structuredClone(w);
+    edited.slots[1]!.shoot!.styling!.subject = 'wrist';
+    expect(commercePlanSchema.safeParse(edited).success).toBe(false);
+  });
 });

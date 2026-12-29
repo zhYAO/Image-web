@@ -36,6 +36,7 @@ function imageKey(plan: CommercePlan, s: CommerceSlot) {
 export function chargeableSlots(form: Form, plan: CommercePlan) {
   const old = form.previousPlan;
   const replayable =
+    (old?.retouch?.stage === 'preview' && plan.retouch?.stage === 'preview') ||
     (old?.editor?.direction && plan.editor?.direction) ||
     (old?.apparel?.presentation && plan.apparel?.presentation);
   if (!old || !replayable || !form.taskId || form.detail.package) return plan.slots.map((s) => s.id);

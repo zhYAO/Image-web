@@ -62,6 +62,27 @@ describe('retouch quote and recovery', () => {
     restored.photos[0]!.id = id();
     expect(chargeableSlots(restored, buildPlan(restored))).toEqual([t.slots[0]!.id]);
   });
+  it.each(['first', 'reference'] as const)(
+    'restores a %s product proof with its complete styling and original quote',
+    (mode) => {
+      const d = draft();
+      d.manual = true;
+      d.retouchMode = mode;
+      d.variant = 3;
+      d.arrangement = [3, 6, 9, 11, 13];
+      const t = completed(d);
+      const restored = fromTask(t, 'adjust');
+      const next = buildPlan(formSchema.parse(restored));
+      expect(next.retouch?.goal.editor?.direction?.styling).toBe(1);
+      expect(JSON.parse(JSON.stringify(next.retouch?.goal))).toEqual(
+        JSON.parse(JSON.stringify(t.retouch?.goal)),
+      );
+      expect(next.slots[0]!.id).toBe(t.slots[0]!.id);
+      expect(chargeableSlots(restored, next)).toEqual([]);
+      restored.description = '新款鞋子';
+      expect(chargeableSlots(restored, buildPlan(restored))).toEqual([t.slots[0]!.id]);
+    },
+  );
   it('uses a stable distinct reference-only id and keeps the separate proof out of downloads', () => {
     const d = draft();
     d.manual = true;

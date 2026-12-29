@@ -151,21 +151,22 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
   )
     throw Error('请用当前版商品全貌方案。高度复刻或只有局部时沿用原流程。');
   const main = goal.slots[0]!;
-  const allows = (s: CommerceSlot) =>
-    s.shoot && !s.shoot.limited && !shotCamera(goal.brief, s, goal.slots).macro;
-  if (mode === 'first' && (goal.scene !== 'product-set' || !allows(main)))
+  const viewFor = (s: CommerceSlot) => s.shoot && !s.shoot.limited && shotCamera(goal.brief, s, goal.slots);
+  const cover = viewFor(main);
+  if (mode === 'first' && (goal.scene !== 'product-set' || !cover || cover.macro))
     throw Error('请选择单独美化作参考，或直接使用原片生成。');
   const first = mode === 'first' ? main.id : undefined;
   const guided = goal.slots
-    .filter(
-      (s) =>
-        s.id !== first &&
-        allows(s) &&
-        !s.shoot?.camera?.angle &&
-        !/(?:特写|细节|工艺|材质|微距|背面|反面|俯拍|鸟瞰|仰拍|close[- ]?up|macro|overhead|rear view)/iu.test(
-          [s.module, s.instruction].join(' '),
-        ),
-    )
+    .filter((s) => {
+      if (s.id === first || s.shoot?.camera?.angle) return false;
+      const camera = viewFor(s);
+      if (!camera || camera.macro) return false;
+      if (d.styling && (camera.view?.graphic || camera.view?.fixed || s.shoot?.source === 'custom'))
+        return false;
+      return !/(?:特写|细节|工艺|材质|微距|背面|反面|俯拍|鸟瞰|仰拍|close[- ]?up|macro|overhead|rear view)/iu.test(
+        [s.module, s.instruction].join(' '),
+      );
+    })
     .map((s) => s.id);
   return { first, guided };
 }

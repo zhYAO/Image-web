@@ -72,10 +72,11 @@ export const customExample = (form: Form, i: number) => {
       prompt: '用侧逆光和深浅渐变映出边缘，完整展示实物。',
     };
   }
-  const legacy = form.previousPlan?.editor?.direction && !form.previousPlan.editor.direction.cameraVersion;
+  const prior = form.previousPlan?.retouch?.goal ?? form.previousPlan;
+  const legacy = prior?.editor?.direction && !prior.editor.direction.cameraVersion;
   const cameraText = [form.description, form.set.source === 'custom' ? form.set.prompt : ''].join('。');
   const flexibleAngle =
-    form.previousPlan && form.previousPlan.editor?.direction?.cameraVersion !== 4
+    prior && prior.editor?.direction?.cameraVersion !== 4
       ? shootConflict(cameraText + '。俯拍') || /只(?:能|要)?平视|固定机位|保持原图机位/u.test(cameraText)
       : !allowsOverheadCamera(cameraText);
   const captions = legacy
@@ -495,7 +496,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     const override = Object.fromEntries(
       Object.entries(draft.alternatives ?? {}).filter(([id]) => plan.slots.some((s) => s.id === id)),
     );
-    const previous = draft.previousPlan?.editor?.direction;
+    const previous = (draft.previousPlan?.retouch?.goal ?? draft.previousPlan)?.editor?.direction;
     const priorPrimary = previous?.inputs.find((p) => p.role === 'primary');
     const sameSubject =
       priorPrimary?.id === products[0] &&
@@ -535,6 +536,14 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       orientation: draft.orientation ?? 'auto',
       variant,
       cameraVersion,
+      styling:
+        cameraVersion === 4 && (plan.scene === 'product-set' || sampleScene)
+          ? draft.retouchMode
+            ? draft.previousPlan?.retouch
+              ? previous?.styling
+              : 1
+            : previous?.styling
+          : undefined,
       perspective:
         tool === 'product-set' && cameraVersion === 4 ? (previous ? previous.perspective : 1) : undefined,
       arrangement,

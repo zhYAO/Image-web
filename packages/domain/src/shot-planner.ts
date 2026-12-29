@@ -1,6 +1,7 @@
 import type { CommercePlan, CommerceSlot } from './commerce';
 import type { DirectionPlan, SampleProfile, ShotDesign } from './commerce-direction';
 import { DETAIL_MODULES } from './commerce-workflows';
+import { studioStyle, studioName, studioArt } from './product-studio';
 import { automaticCaption } from './commerce-caption';
 import { productOrientation } from './product-set';
 import {
@@ -447,6 +448,8 @@ function uprightView(
   if (!camera?.angle && source !== 'white' && kind !== 'signature') return;
   return 1 as const;
 }
+const preservePose =
+  /平放|横放|横躺|放倒|躺放|倒放|平铺|按原角度|原姿态|保持原图|只换底|只换背景|flat[- ]?lay|lying (?:flat|down)|horizontal(?:ly)?|on its side/iu;
 const reprojection =
   '以新机位重新投影商品立面，原照片只提供实物身份和部件位置，舍弃原片的俯拍透视，禁止平面贴图。让实物与背景共用同一透视，立轴竖直，底部贴合承托面，高光和接触阴影跟随现场光线。若为直立圆形容器，顶面透视压缩为一道窄边，几乎看不到顶面，底缘浅弧与机位一致；保持侧壁曲线和原有部件的左右位置，不为露出顶部细节升高机位。';
 
@@ -534,6 +537,23 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
         sample?.clarity !== 'limited'
       ? { revision: d.cameraVersion === 3 ? d.cameraVersion : undefined, kind, axis: sample?.geometry?.axis }
       : undefined;
+  const styling =
+    d.styling && current && staging && (source === 'sample' || source === 'suggested')
+      ? studioStyle(
+          positiveClauses([plan.brief.description, plan.brief.facts].filter(Boolean).join('。')),
+          photo,
+          lockedNight,
+          (d.pieces ?? 1) > 1 || product.some((p) => p.role === 'member'),
+        )
+      : undefined;
+  const perspective =
+    styling &&
+    ((styling.subject !== 'unknown' && styling.subject !== 'vessel') ||
+      preservePose.test(cameraClauses(text)) ||
+      d.orientation !== 'auto' ||
+      !!productOrientation(text))
+      ? undefined
+      : uprightView(sample, text, camera, product, d, source, kind);
   const seriesIndex = current && slot.module ? 0 : index;
   const light =
     (sceneVariant * 3 + seriesIndex * 7 + (photo?.angle === 'left' ? 1 : photo?.angle === 'right' ? 2 : 0)) %
@@ -543,7 +563,8 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   return {
     version: 2,
     referencePosition,
-    perspective: uprightView(sample, text, camera, product, d, source, kind),
+    perspective,
+    ...(styling && { styling }),
     source,
     environment,
     light,
@@ -649,6 +670,7 @@ const daySettings: Partial<Record<number, [string, string]>> = {
 };
 
 export function settingLabel(environment: number, shot?: ShotDesign) {
+  if (shot?.styling) return studioName(environment, shot.styling);
   if (shot?.mood === 'night') return '夜色 · ' + nightScenes[environment]!.split('，')[0];
   return ((shot?.camera?.daylight && daySettings[environment]) || scenes[environment]!)[0];
 }
@@ -704,6 +726,7 @@ export function describeShot(shot: ShotDesign, preserve = false, legacyCompact =
         : stagedFrame(shot, preserve, legacyCompact),
     surface: surfaces[surface]!,
     detail,
+    ...(shot.styling && studioArt(shot, graphic)),
   };
 }
 
@@ -841,7 +864,7 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
       landmark: !!orientation,
     });
     const style = describeShot(shot, !view.graphic);
-    const scene = view.graphic ? projectedScene(shot) : style.scene;
+    const scene = view.graphic && !shot.styling ? projectedScene(shot) : style.scene;
     const excluded =
       (shot.source === 'sample' || shot.source === 'suggested') &&
       excludesLocation(constraints, style.name + ' ' + scene);
@@ -968,6 +991,15 @@ function compileComposition(
       art.frame +
       '。',
     shot.perspective && !macro && reprojection,
+    shot.styling?.subject === 'unknown' &&
+      !shot.perspective &&
+      !shot.limited &&
+      shot.staging?.kind === 'signature' &&
+      shot.staging.axis === 'balanced' &&
+      !view?.userFrame &&
+      !macro &&
+      !preservePose.test(constraints) &&
+      '若实物是直立容器，从器身中段高度重新拍摄，顶缘为低矮椭圆，底缘贴合水平承托面，盖体与主体同轴。其他形态仅按实物可见面调整光线。',
     orientation && '从观看者方向核对，' + orientation + '保持部件的相对位置，禁止翻转。',
     specific && '本张指定画面优先，' + JSON.stringify(specific),
     visual && !background && '本组拍摄要求，' + JSON.stringify(visual),

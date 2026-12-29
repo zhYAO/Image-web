@@ -481,11 +481,22 @@ export function composeFrame(
         if (!plane && (shot.source === 'background' || shot.source === 'custom')) {
           view(location?.far ?? (n & 4 ? '从承托面边缘的低视点向前看' : '从侧上方斜向下拍，露出大片承托面'));
         }
-        if (!lock.size) add(plane ? '背景留出大片空白' : '环境占画面三分之二以上');
+        if (!lock.size)
+          add(
+            plane
+              ? '背景留出大片空白'
+              : shot.styling
+                ? '背景有清楚的空间纵深，实物仍清晰可认'
+                : '环境占画面三分之二以上',
+          );
         size(
-          exactAngle
-            ? '商品最长边约四成'
-            : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
+          shot.styling
+            ? n & 4
+              ? '实物最长边占画幅接近一半'
+              : '实物最长边占画幅约四成'
+            : exactAngle
+              ? '商品最长边约四成'
+              : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
         );
         place('完整实物落在' + side + (n & 8 ? '上方' : '下方') + '的三分交点');
         add(plane ? '用四周留空表现实物的大小和比例' : layout(kind, n));
@@ -500,7 +511,8 @@ export function composeFrame(
         } else {
           view(
             '大角度俯视，相机移到实物斜上方约' +
-              (location?.high ?? (n & 8 ? '七十五度' : '六十度')) +
+              (location?.high ??
+                (shot.styling && stage.axis === 'vertical' ? '四十度' : n & 8 ? '七十五度' : '六十度')) +
               (plane ? '，实物轮廓清晰' : '，画面里只有实物和承托面，没有地平线或远处立面'),
           );
           place('重心位于' + side + (n & 8 ? '下方' : '上方'));
