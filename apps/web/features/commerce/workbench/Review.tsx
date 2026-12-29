@@ -63,6 +63,19 @@ const history = (owner: string, task: CommerceTask) => {
 };
 const isFixed = (o: Output) => o.slot?.shoot?.source === 'white' || o.slot?.shoot?.source === 'faithful';
 const sameModule = (a: Output, b: Output) => !!a.slot?.module && a.slot.module === b.slot?.module;
+// Compare only the outer quarters of the unframed 8×8 sketches. A broad
+// contrast reversal can come from composition too, so ask for a manual check.
+function brighterEdge({ source }: CommerceInspection) {
+  const light = (cell: number) => parseInt(source.structure.slice(2 * cell, 2 * cell + 2), 16);
+  let left = 0;
+  let right = 0;
+  for (let i = 0; i < 64; i += 8) {
+    const contrast = (light(i) + light(i + 1) - light(i + 6) - light(i + 7)) / 2;
+    if (contrast >= 32) left++;
+    if (contrast <= -32) right++;
+  }
+  return left >= 6 ? 1 : right >= 6 ? -1 : 0;
+}
 const roleOf = (o: Output) => [o.slot?.role, o.slot?.outputSpec].join('|');
 const identity = (t: CommerceTask) => {
   const d = t.editor?.direction;
@@ -158,6 +171,17 @@ export function reviewChecks(owner: string, task: CommerceTask, items: Output[])
     }
     for (const sibling of items) {
       if (!sibling.proof?.inspection || sibling.id === item.id) continue;
+      if (task.scene === 'detail' && sameModule(item, sibling)) {
+        const one = item.slot?.outputSpec;
+        const two = sibling.slot?.outputSpec;
+        const paired = (one === 'desktop' && two === 'mobile') || (one === 'mobile' && two === 'desktop');
+        if (paired && brighterEdge(a) * brighterEdge(sibling.proof.inspection) < 0)
+          warnings.push(
+            '与第 ' +
+              (sibling.index + 1) +
+              ' 张同模块的原画两侧明暗方向相反，请核对桌面和移动端的光向及投影。主体位置或背景也会影响判断。',
+          );
+      }
       const skip =
         (!!task.apparel && !shapePair(item.id, sibling.id)) ||
         isFixed(sibling) ||

@@ -204,3 +204,40 @@ it('checks the visible trouser count against the actual field, without assuming 
   expect(screen.getByText(/框内.*裤管数量/)).toBeVisible();
   expect(screen.queryByText(/两只裤脚/)).toBeNull();
 });
+
+it('asks about opposing A+ light only across matching desktop and mobile source canvases', () => {
+  const form = draft('detail');
+  form.detail.advanced = true;
+  const task = completed(form);
+  const rows = outputsOf(task);
+  const wide = rows.find((o) => o.slot?.outputSpec === 'desktop')!;
+  const narrow = rows.find((o) => o.slot?.outputSpec === 'mobile' && o.slot.module === wide.slot!.module)!;
+  const other = rows.find((o) => o.slot?.outputSpec === 'mobile' && o.slot.module !== wide.slot!.module)!;
+  const left = 'e0e0808080802020';
+  const right = '202080808080e0e0';
+  const fill = '8888888888888888';
+  const light = (row: string, count = 8) => ({
+    inspection: {
+      ...inspection,
+      source: { ...sample, digest: row[0]!.repeat(64), structure: row.repeat(count) + fill.repeat(8 - count) },
+    },
+  });
+  const notes = (row = wide) => reviewChecks('owner', task, rows)[row.id]?.join('') ?? '';
+  wide.proof = light(left, 6);
+  other.proof = light(right);
+  expect(notes()).not.toContain('光向');
+  narrow.proof = light(right, 6);
+  expect(notes()).toContain('第 ' + (narrow.index + 1) + ' 张同模块');
+  expect(notes(narrow)).toContain('光向');
+  expect(notes(other)).not.toContain('光向');
+  narrow.proof = light(right, 5);
+  expect(notes()).not.toContain('光向');
+  narrow.proof = light('7171808080809090');
+  expect(notes()).not.toContain('光向');
+  narrow.proof = { inspection: { ...light(left).inspection, final: light(right).inspection.source } };
+  expect(notes()).not.toContain('光向');
+  narrow.proof = light(right);
+  narrow.slot!.outputSpec = 'standard';
+  expect(notes()).not.toContain('光向');
+  expect(task.runs).toHaveLength(1);
+});
