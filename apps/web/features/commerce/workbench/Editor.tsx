@@ -148,6 +148,7 @@ export function Editor({
     !saved;
   const verified = checkedSource === preview.plan;
   const problem =
+    (form.retouchMode && gateway.retouchAccess && !access ? '正在核对美化权限…' : undefined) ??
     (form.retouchMode && !access?.submit ? '先美化尚未开放或已暂停，可切换为直接用原片。' : undefined) ??
     preview.problem ??
     (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined) ??
@@ -527,7 +528,9 @@ export function Editor({
           <Coins size={20} />
           <strong>积分不足</strong>
           <span>{shortage(currentQuote.totalMinor, credits.wallet.availableMinor)}</span>
-          <small>{summary} · 已保留填写内容，调整方案后可重新确认。</small>
+          <small>
+            {form.retouchMode ? '本次仅美化 1 张，余图另行确认' : summary} · 已保留填写内容，调整方案后可重新确认。
+          </small>
         </div>
         <div className={s.inline}>
           <Link className={s.secondary} href="/account">

@@ -104,6 +104,32 @@ afterEach(() => {
 });
 
 describe('V2.1 editor', () => {
+  it('waits for access on a restored draft and explains exactly what the wallet shortage covers', async () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog', 0);
+    ready();
+    initial.retouchMode = 'first';
+    initial.photos[0]!.garmentView = 'front';
+    initial.apparel.productName = '夹克';
+    initial.apparel.selected = ['hero', 'angles'];
+    let enable!: () => void;
+    data.gateway.retouchAccess = () =>
+      new Promise((resolve) => {
+        enable = () => resolve({ enabled: true, submit: true });
+      });
+    render(<Editor {...data} />);
+    expect(screen.getByText(/正在核对美化权限/)).toBeVisible();
+    expect(screen.queryByText(/已暂停/)).toBeNull();
+    expect(button('确认美化 1 张')).toBeDisabled();
+    await act(async () => enable());
+    const alert = (await screen.findByText('积分不足')).closest('[role="alert"]')!;
+    expect(alert).toHaveTextContent('本次仅美化 1 张');
+    expect(alert).toHaveTextContent('余图另行确认');
+    expect(alert).not.toHaveTextContent('2 张 AI 图');
+    fireEvent.click(screen.getByRole('radio', { name: /直接用原片/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('2 张 AI 图');
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('estimates both stages while buying just one approved garment proof', async () => {
     const { data, ready, initial, submit, create, task, quote: confirm } = props('apparel-catalog');
     ready();

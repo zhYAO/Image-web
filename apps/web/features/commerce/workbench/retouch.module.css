@@ -156,6 +156,17 @@
   margin-left: auto;
   color: var(--active);
 }
+.terms {
+  display: grid;
+  gap: 8px;
+}
+.options .confirmation {
+  min-height: 44px;
+}
+.options .confirmation,
+.options .confirmation input {
+  scroll-margin-block: 96px 185px;
+}
 .confirmation {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -181,7 +192,8 @@
     min-height: 60px;
     align-content: center;
   }
-  .decision label {
+  .decision label,
+  .options .confirmation {
     font-size: 14px;
   }
 }

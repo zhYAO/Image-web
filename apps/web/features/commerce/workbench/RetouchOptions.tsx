@@ -65,7 +65,7 @@ function Grouping({ form, change }: { form: Form; change: Change }) {
           </label>
         ))}
       {form.retouchMode && roots.length < 2 && (
-        <label className={s.inline}>
+        <label className={v.confirmation}>
           <input
             type="checkbox"
             disabled={ids.length !== photos.length}
@@ -203,7 +203,7 @@ export function RetouchOptions({
           {noWhole && form.apparel.selected.includes('size') && <p>尺码图按原资料排版，无需美化。</p>}
           {special && <p>高度复刻沿用指定构图和参考顺序。</p>}
           {form.retouchMode && (form.retouchMode !== 'first' || firstSupported) && !special && !noWhole && (
-            <div aria-live="polite">
+            <div className={v.terms} aria-live="polite">
               <p>
                 {form.retouchMode === 'first'
                   ? `首图计入成品，共 ${count} 张，采用后最多再拍 ${Math.max(0, count - 1)} 张。`
@@ -233,7 +233,7 @@ export function RetouchOptions({
                 </p>
               )}
               {sourceCheck && (
-                <label className={s.inline}>
+                <label className={v.confirmation}>
                   <input
                     type="checkbox"
                     checked={sourceCheck.verified}
