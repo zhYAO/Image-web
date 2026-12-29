@@ -373,7 +373,7 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(4);
+    expect(proof.retouch?.version).toBe(5);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
     expect(first).toContain('褶谷形成细长的同色暗线');
@@ -421,6 +421,27 @@ describe('curated second edition and legacy proofs', () => {
     expect(render(retouchPreview(g, 'first'))[0]).not.toContain('两只脚口互不相切');
     const single = catalog('连脚裤', [profile], ['angles']);
     expect(render(retouchPreview(single, 'first'))[0]).not.toContain('两只脚口互不相切');
+  });
+  it('preserves a finished studio garment and applies directional fill to supported shoulders or flat back legs only', () => {
+    const studio = catalog('黑色短袖上衣', [front], ['hero']);
+    const selected = retouchPreview(studio, 'first');
+    expect(render(selected)[0]).toContain('原片已平整');
+    expect(render(selected)[0]).toContain('肩峰');
+    expect(render(selected)[0]).toContain('侧后方');
+    expect(render(selected)[0]).toContain('深色');
+    const old = retouchPreview(studio, 'first', undefined, undefined, 4);
+    expect(render(commercePlanSchema.parse(old))[0]).not.toContain('肩峰');
+    studio.brief.description = '保留现有光线，以正面平光拍摄';
+    expect(render(retouchPreview(studio, 'first'))[0]).not.toContain('侧后方');
+    const jeans = retouchPreview(catalog('浅蓝牛仔裤', [back], ['angles']), 'first');
+    expect(render(jeans)[0]).toContain('后膝');
+    expect(render(jeans)[0]).toContain('胯部到裤脚');
+    expect(render(jeans)[0]).not.toContain('肩峰');
+    const silhouette = retouchPreview(catalog('白色直筒裤', [profile], ['angles']), 'first');
+    expect(render(silhouette)[0]).not.toContain('胯部到裤脚');
+    const wornShot = retouchPreview(catalog('长袖夹克', [worn], ['hero']), 'first');
+    expect(render(wornShot)[0]).toContain('穿着时');
+    expect(render(wornShot)[0]).not.toContain('原片已平整');
   });
   it('asks the secondary angle to show different construction information without importing framing', () => {
     const g = catalog('系带短夹克', [front], ['hero', 'angles', 'fabric']);

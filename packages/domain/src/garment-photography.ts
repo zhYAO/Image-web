@@ -1,3 +1,4 @@
+import type { RetouchEdition } from './commerce-retouch';
 import {
   garmentConstruction,
   constructionNotes,
@@ -534,7 +535,7 @@ export function garmentFrame(
   id: GarmentShot,
   description: string,
   edit: string,
-  edition?: 2 | 3 | 4,
+  edition?: RetouchEdition,
 ) {
   const p = apparel.presentation!;
   const current = p.version >= 2;
@@ -828,7 +829,35 @@ function trouserField(bottom: number, text: string, onTable: boolean) {
 // Give the stylist a visible target before the camera instructions. This
 // wording only applies to newly issued proofs and their approved companions.
 // Honor intentional movement, asymmetric cuts and explicit overlap first.
-function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, edition: 2 | 3 | 4) {
+// For a complete garment, adjust supported material and light. A clean
+// front is not evidence for a different cut or unseen inside construction.
+function finishGarment(frame: ReturnType<typeof garmentFrame>, request: string) {
+  if (frame.motion || frame.cutout || frame.hem === 'natural') return;
+  if (frame.support === 'flat' && frame.trousers && !frame.preserveLegs && frame.view === 'back')
+    return '后片朝上，理直外缝和内缝。沿胯部到裤脚展开两条裤管，把受力造成的后膝横向褶串放松。保留永久压线、原有洗色和卷边厚度，不拉长裤腿。';
+  if (frame.support !== 'volume' || frame.kind === 'bottom') return;
+  const control =
+    /(?:光线|光向|自然光|平光|逆光|补光|主光|顶光|侧光|灯光|阴影|照明|打光|明暗|高光|暗部|不改光|不要光|\blight(?:s|ing)?\b|\bshadow)/iu.test(
+      request,
+    );
+  return [
+    frame.view === 'worn'
+      ? '松开穿着时肩臂和腰胯牵拉出的紧褶，把布量还给原裁片，人体的曲线不成为新的收腰或束口。'
+      : '若原片已平整且比例正确，保持原有外轮廓、缝线与内部结构，精修重点是表面受光。若有外力拉扯，顺布纹释放张力。',
+    '以真实肩宽支撑衣物。若有肩袖，让肩峰平缓转入袖山，袖管外侧有体积，内侧与衣身间的暗缝从腋下自然过渡。只展现已有的翻边和折量。保留原有落肩或不对称设计。',
+    !control &&
+      '大柔光从斜上方掠过布面，用柔和的侧后方反射分离边缘。最亮处仍有织纹，深色衣片之间由细小明度差分层，不描边。',
+  ]
+    .filter(Boolean)
+    .join('');
+}
+
+function restyle(
+  frame: ReturnType<typeof garmentFrame>,
+  id: GarmentShot,
+  edition: RetouchEdition,
+  request: string,
+) {
   const rest = frame.hem === 'natural' && id !== 'outfit' && !frame.motion;
   const display = frame.support === 'volume' && id === 'angles' && frame.oblique;
   const separated =
@@ -839,11 +868,11 @@ function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, editio
     frame.arrangedLegs;
   const directions = [
     rest &&
-      edition === 4 &&
+      edition >= 4 &&
       frame.support === 'hanger' &&
       '拍摄一件完整悬挂在高处的空裙，背景是一整面垂直墙，地板在取景框外。整圈裙边自然悬空，最低点下缘到画面底边约留八分之一画幅的空墙。将相机后退来留空，不改变衣长。裙下只有连续的墙面底色。',
     rest &&
-      edition === 4 &&
+      edition >= 4 &&
       '静物型录。将临时提起的前片放回，衣片顺着原有褶向一层覆盖一层，从腰部到下缘呈连续的布面。褶谷形成细长的同色暗线，最下缘收为浅弧，轮廓沿原长自然结束。层数、厚薄与透光性来自实物；只有原片能跟踪的包边或裁边才是结构线。上身原有连接点与细小配件一一保留。',
     rest &&
       edition === 3 &&
@@ -851,10 +880,11 @@ function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, editio
     rest &&
       edition === 2 &&
       '这是一件在无风摄影室静置整理好的裙装。整理前片使上下层充分搭合，从腰线顺着纵向自然褶谷一直覆盖到下缘，正对镜头是连续的布面。整条下缘落在同一条浅弧上，布量收在细密的纵褶里。保留实物的轻薄质感、已有包边和叠穿层次。肩带和垂袖各沿原连接点归位。取下人体和所有搭配品。',
+    edition >= 5 && id !== 'outfit' && finishGarment(frame, request),
     separated &&
       '先认腰头、育克线、外侧缝和可见袋口，按实拍保留它们的方位和可见面积。腰胯重叠关系固定。把两条空裤管从大腿下端分向两旁，平整放下，呈窄人字。两只脚口互不相切，中间露出半个脚口宽的背景，两条完整裤管都能沿长边追踪。裤长、裤口原宽、左右翻折和接缝均依原片。',
     display &&
-      edition === 4 &&
+      edition >= 4 &&
       '主画面是衣物的立体四分之三视图。使近侧肩部向镜头展开，远肩沿进深缩短。近侧肩线、腰侧和下缘顺着同一缓弧转折。若有袖，按面料厚薄让袖管在肘处自然回弯，近侧袖口的内缘带少量空腔，远袖被衣身部分遮住。按已知一面保留原有扣位、缝线方向和松量。全件完整入镜。',
     display &&
       edition === 3 &&
@@ -885,7 +915,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   const flat = p.version >= 4 && frame.support === 'flat';
   const styling =
     slot.retouch?.version && !frame.locked && !frame.macro
-      ? restyle(frame, mod.id, slot.retouch.version)
+      ? restyle(frame, mod.id, slot.retouch.version, [description, edit, brief.visualStrategy].join('。'))
       : undefined;
   const separateScarf =
     (mod.id === 'outfit' || slot.retouch?.kind === 'sample') &&
