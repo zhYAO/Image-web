@@ -573,7 +573,17 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     last?.mode === 'reference'
       ? last.sampleId
       : draft.id.slice(0, -2) + (Number.parseInt(draft.id.slice(-2), 16) ^ 255).toString(16).padStart(2, '0');
-  const preview = retouchPreview(parsed.data, draft.retouchMode, separateId, draft.approvedOriginalIds);
+  const preview = retouchPreview(
+    parsed.data,
+    draft.retouchMode,
+    separateId,
+    draft.approvedOriginalIds,
+    last?.stage === 'preview' &&
+      last.mode === draft.retouchMode &&
+      !!last.goal.apparel === !!parsed.data.apparel
+      ? last.version
+      : undefined,
+  );
   validateCommercePlan(
     preview.brief,
     preview.scene,

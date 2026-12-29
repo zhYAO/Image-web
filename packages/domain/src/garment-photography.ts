@@ -534,7 +534,7 @@ export function garmentFrame(
   id: GarmentShot,
   description: string,
   edit: string,
-  edition?: 2 | 3,
+  edition?: 2 | 3 | 4,
 ) {
   const p = apparel.presentation!;
   const current = p.version >= 2;
@@ -828,7 +828,7 @@ function trouserField(bottom: number, text: string, onTable: boolean) {
 // Give the stylist a visible target before the camera instructions. This
 // wording only applies to newly issued proofs and their approved companions.
 // Honor intentional movement, asymmetric cuts and explicit overlap first.
-function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, edition: 2 | 3) {
+function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, edition: 2 | 3 | 4) {
   const rest = frame.hem === 'natural' && id !== 'outfit' && !frame.motion;
   const display = frame.support === 'volume' && id === 'angles' && frame.oblique;
   const separated =
@@ -839,6 +839,13 @@ function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, editio
     frame.arrangedLegs;
   const directions = [
     rest &&
+      edition === 4 &&
+      frame.support === 'hanger' &&
+      '拍摄一件完整悬挂在高处的空裙，背景是一整面垂直墙，地板在取景框外。整圈裙边自然悬空，最低点下缘到画面底边约留八分之一画幅的空墙。将相机后退来留空，不改变衣长。裙下只有连续的墙面底色。',
+    rest &&
+      edition === 4 &&
+      '静物型录。将临时提起的前片放回，衣片顺着原有褶向一层覆盖一层，从腰部到下缘呈连续的布面。褶谷形成细长的同色暗线，最下缘收为浅弧，轮廓沿原长自然结束。层数、厚薄与透光性来自实物；只有原片能跟踪的包边或裁边才是结构线。上身原有连接点与细小配件一一保留。',
+    rest &&
       edition === 3 &&
       '像专业型录一样整理静置的空裙。把实拍中受手势、跨步影响的前片放下，按真实裁片的自然重力归位。让前后裙片层层覆盖，形成从腰部直到下缘连续的布面。褶谷形成细长的同色暗线，细褶从上向下舒展，整幅下缘呈自然浅弧，只有轻纱最外沿隐约透光。保留已证实的细褶、衣片分层、上身结构与连接点，若能追踪到真实裁边则原样保留。',
     rest &&
@@ -846,6 +853,9 @@ function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot, editio
       '这是一件在无风摄影室静置整理好的裙装。整理前片使上下层充分搭合，从腰线顺着纵向自然褶谷一直覆盖到下缘，正对镜头是连续的布面。整条下缘落在同一条浅弧上，布量收在细密的纵褶里。保留实物的轻薄质感、已有包边和叠穿层次。肩带和垂袖各沿原连接点归位。取下人体和所有搭配品。',
     separated &&
       '先认腰头、育克线、外侧缝和可见袋口，按实拍保留它们的方位和可见面积。腰胯重叠关系固定。把两条空裤管从大腿下端分向两旁，平整放下，呈窄人字。两只脚口互不相切，中间露出半个脚口宽的背景，两条完整裤管都能沿长边追踪。裤长、裤口原宽、左右翻折和接缝均依原片。',
+    display &&
+      edition === 4 &&
+      '主画面是衣物的立体四分之三视图。使近侧肩部向镜头展开，远肩沿进深缩短。近侧肩线、腰侧和下缘顺着同一缓弧转折。若有袖，按面料厚薄让袖管在肘处自然回弯，近侧袖口的内缘带少量空腔，远袖被衣身部分遮住。按已知一面保留原有扣位、缝线方向和松量。全件完整入镜。',
     display &&
       edition === 3 &&
       '主画面为立体衣物四分之三视图。用隐形支撑展开原版松量，相机在原有展示面向能核实的一侧移约30度，保持水平。用近侧肩部到腰侧连续的窄亮面展现侧向厚度。若有袖，让近侧袖口的内缘可见，远侧自然被衣身遮住一小部分。门襟或中线若可见应落在视轴一侧，领口、腰线和下摆的透视相符。整件仍须完整入镜。',

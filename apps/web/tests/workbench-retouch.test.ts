@@ -83,6 +83,15 @@ describe('retouch quote and recovery', () => {
       expect(chargeableSlots(restored, buildPlan(restored))).toEqual([t.slots[0]!.id]);
     },
   );
+  it('restores the actual proof edition before repricing an unchanged earlier shoot', () => {
+    const t = completed(garment());
+    t.retouch!.version = 2;
+    t.slots[0]!.retouch!.version = 2;
+    const restored = fromTask(t, 'adjust');
+    const next = buildPlan(formSchema.parse(restored));
+    expect(next.retouch?.version).toBe(2);
+    expect(chargeableSlots(restored, next)).toEqual([]);
+  });
   it('uses a stable distinct reference-only id and keeps the separate proof out of downloads', () => {
     const d = draft();
     d.manual = true;

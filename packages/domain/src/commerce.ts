@@ -340,7 +340,7 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
 }
 const targetSchema = targetFields.strict().superRefine(validateTarget);
 const retouchBase = z.strictObject({
-  version: z.union([z.literal(1),z.literal(2),z.literal(3)]), goal: targetSchema, mode: z.enum(['first', 'reference']), sampleId: z.uuid(),
+  version: z.union([z.literal(1),z.literal(2),z.literal(3),z.literal(4)]), goal: targetSchema, mode: z.enum(['first', 'reference']), sampleId: z.uuid(),
   guideSlotIds:z.array(z.uuid()).max(32),
   approvedOriginalIds:z.array(z.uuid()).min(2).max(10).optional(),
 });

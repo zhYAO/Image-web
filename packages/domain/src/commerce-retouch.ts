@@ -20,7 +20,7 @@ export function lastRetouchAttempt(task: CommerceTask, slotId: string) {
     .at(-1);
 }
 
-const retouchEdition = z.union([z.literal(2), z.literal(3)]);
+const retouchEdition = z.union([z.literal(2), z.literal(3), z.literal(4)]);
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: retouchEdition.optional() }),
   z.strictObject({ kind: z.literal('guide'), referenceId: z.uuid(), version: retouchEdition.optional() }),
@@ -234,11 +234,12 @@ export function retouchPreview(
   mode: RetouchMode,
   newId: string = crypto.randomUUID(),
   approvedOriginalIds?: string[],
+  version: Retouch['version'] = goal.apparel ? 4 : 2,
 ): CommercePlan {
   if (goal.retouch) throw Error('请从实拍原图开始美化。');
   const { first, guided } = retouchRoute(goal, mode);
   return projection({
-    version: goal.apparel ? 3 : 2,
+    version,
     goal,
     mode,
     guideSlotIds: guided,

@@ -106,7 +106,7 @@ export function compileCommerceSlot(
     const direct = {...slot,referenceIds:slot.referenceIds.filter(id=>id!==guide)};
     const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel) :
       compileDesignedShot(material,direct,slots);
-    if (apparel && slot.retouch.version === 3)
+    if (apparel && (slot.retouch.version ?? 1) >= 3)
       return checkLength([
         photo,
         '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，作为用色与表面质感对照。仅按本张指定机位拍摄。凡涉及结构、数量、朝向与磨损均以实拍为准。'

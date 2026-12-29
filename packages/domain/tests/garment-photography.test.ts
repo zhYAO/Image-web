@@ -373,10 +373,26 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(3);
+    expect(proof.retouch?.version).toBe(4);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
     expect(first).toContain('褶谷形成细长的同色暗线');
+    const third = structuredClone(proof);
+    third.retouch!.version = 3;
+    third.slots[0]!.retouch!.version = 3;
+    expect(render(commercePlanSchema.parse(third))[0]).toContain('轻纱最外沿');
+    expect(first).not.toContain('轻纱最外沿');
+    const accept = (p: CommercePlan) =>
+      applyRetouch(p, {
+        taskId: crypto.randomUUID(),
+        generationId: crypto.randomUUID(),
+        revision: 1,
+        selectionVersion: 1,
+        referenceId: crypto.randomUUID(),
+      });
+    expect(render(accept(proof))[1]).toContain('下缘到画面底边');
+    expect(render(accept(third))[1]).not.toContain('下缘到画面底边');
+    expect(render(accept(shot('缎面拖尾长裙')))[1]).not.toContain('下缘到画面底边');
     const second = structuredClone(proof);
     second.retouch!.version = 2;
     second.slots[0]!.retouch!.version = 2;
