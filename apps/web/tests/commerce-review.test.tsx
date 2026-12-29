@@ -24,6 +24,14 @@ it('keeps raw comparison warnings separate from manual keep, reject and owner st
   );
   const { rerender } = render(view(owner));
   fireEvent.click(screen.getByText(/处请核对/));
+  fireEvent.click(screen.getByText('待核实'));
+  expect(screen.getByText('待核实，需补充实物依据')).toBeVisible();
+  rerender(view(id()));
+  expect(screen.queryByText('待核实，需补充实物依据')).toBeNull();
+  rerender(view(owner));
+  expect(screen.getByText('待核实，需补充实物依据')).toBeVisible();
+  fireEvent.click(screen.getByText('撤销'));
+  expect(screen.getByText(/处请核对/)).toBeVisible();
   fireEvent.click(screen.getByText('需要调整'));
   expect(screen.getByText(/有问题，暂不用于上架/)).toBeVisible();
   rerender(view(id()));

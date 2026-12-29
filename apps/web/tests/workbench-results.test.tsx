@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   WorkspaceError,
+  applyRetouch,
   type CommerceTask,
   type CommerceGateway,
   TRIAL_CREDIT_CATALOG,
@@ -664,6 +665,34 @@ describe('inspection before purchase', () => {
       recreate: false,
       retouch: { stage: 'accepted' },
     });
+  });
+  it('keeps the original, approved image and new output side by side without enabling another purchase', async () => {
+    const { task, props, get, submit } = pair();
+    const guide = id();
+    const plan = applyRetouch(task, {
+      taskId: task.id,
+      revision: 1,
+      generationId: task.selections[0]!.generationId,
+      selectionVersion: 1,
+      referenceId: guide,
+    });
+    const slotId = plan.slots[1]!.id;
+    const item = { ...task.runs[0]!.items[0]!, generationId: id(), compatibilityHash: slotId, slotId };
+    get.mockResolvedValue({
+      ...task,
+      ...plan,
+      revision: 2,
+      slotHashes: { ...task.slotHashes, [slotId]: slotId },
+      referenceExpiresAt: { ...task.referenceExpiresAt, [guide]: item.assetExpiresAt! },
+      selections: [...task.selections, { ...item, version: 1 }],
+      runs: [...task.runs, { ...task.runs[0]!, id: id(), requestId: id(), revision: 2, items: [item] }],
+    });
+    render(<TaskPage {...props} />);
+    const panel = await screen.findByRole('region', { name: '对照美化图' });
+    await waitFor(() => expect(within(panel).getAllByRole('img')).toHaveLength(3));
+    expect(within(panel).queryByRole('button', { name: /确认生成剩余/ })).toBeNull();
+    expect(within(panel).getByText(/核对成品/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
   });
   it('does not adopt expired photos or auto-buy when the switch is off', async () => {
     const { gateway, task, props, submit } = pair();

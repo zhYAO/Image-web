@@ -58,6 +58,7 @@ export function RetouchDecision({
   const [original, loadOriginal] = useState('');
   const [decoded, decode] = useState(false);
   const [index, setIndex] = useState(0);
+  const [comparison, choose] = useState('');
   const data = task.retouch!;
   const approved = data.stage === 'accepted';
   const source = data.goal;
@@ -76,7 +77,11 @@ export function RetouchDecision({
   const actions = taskActions(task);
   const waiting = !!actions.receipt || actions.pending || actions.review;
   const still = actions.canAdjust && !busy && !waiting;
-  const picture = items.find((item) => item.id === data.sampleId);
+  const products = approved
+    ? items.filter((item) => item.image && !item.review && !item.image.expired && item.id !== data.sampleId)
+    : [];
+  const output = products.find((item) => item.id === comparison) ?? products[0];
+  const picture = output ?? items.find((item) => item.id === data.sampleId);
   const productIds = source.brief.productReferenceIds;
   const first = picture && comparisons(task, picture).find((p) => productIds.includes(p.id))?.id;
   const originals = first ? [first, ...productIds.filter((id) => id !== first)] : productIds;
@@ -154,12 +159,16 @@ export function RetouchDecision({
       persistForm(owner, draft);
       navigate(draftLink(draft));
     });
-  const tries = task.runs.filter((r) => r.revision === task.revision).length;
+  const tries = task.runs.filter((run) =>
+    run.items.some(
+      (item) => item.slotId === data.sampleId && item.compatibilityHash === task.slotHashes[data.sampleId],
+    ),
+  ).length;
   return (
     <section className={s.paper + ' ' + v.decision} aria-label="对照美化图">
       <div className={v.heading}>
         <h3>{approved ? '已采用美化图' : '先核对美化图'}</h3>
-        <span>{approved ? '第 2 步 · 确认余图' : '第 1 步 · 单张美化'}</span>
+        <span>{!approved ? '第 1 步 · 单张美化' : remaining.length ? '第 2 步 · 确认余图' : '核对成品'}</span>
       </div>
       <p>
         {data.mode === 'first'
@@ -172,7 +181,7 @@ export function RetouchDecision({
       {missing && <p role="alert">原片或参考图已过期，请补照片再确认。已购结果仍可下载。</p>}
       {approved && !validSample && <p role="alert">美化原画已失效，不能继续按此版本购买余图。</p>}
       {comparable && sample && (
-        <div className={v.compare}>
+        <div className={v.compare} data-output={!!output}>
           <figure>
             <figcaption>
               实拍原片
@@ -204,7 +213,7 @@ export function RetouchDecision({
           <figure>
             <figcaption>美化原画</figcaption>
             <div onLoadCapture={() => decode(true)} onErrorCapture={() => decode(false)}>
-              <GarmentZoom label="成图">
+              <GarmentZoom label="美化图">
                 <PhotoView
                   raw
                   gateway={gateway}
@@ -214,7 +223,44 @@ export function RetouchDecision({
               </GarmentZoom>
             </div>
           </figure>
+          {output && (
+            <figure>
+              <figcaption>
+                {output.proof?.blob ? '成品预览' : '成图原画'}
+                {products.length > 1 ? (
+                  <select
+                    aria-label="切换对照成品"
+                    value={output.id}
+                    onChange={(e) => {
+                      choose(e.target.value);
+                      setIndex(0);
+                    }}
+                  >
+                    {products.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        第 {item.index + 1} 张 · {item.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <small>{output.label}</small>
+                )}
+              </figcaption>
+              <div key={[output.id, output.image?.generationId, !!output.proof?.blob].join(':')}>
+                <GarmentZoom label="成品">
+                  <PhotoView gateway={gateway} raw={!output.proof?.blob} item={output} className={v.image} />
+                </GarmentZoom>
+              </div>
+            </figure>
+          )}
         </div>
+      )}
+      {output && comparable && (
+        <small>
+          {output.slot?.retouch?.kind === 'guide'
+            ? '此图采用了已确认的美化参考，核对颜色和质感，检查是否展示了新角度或新细节。'
+            : '该机位未附加美化图，请按原片核对可见面和局部。'}
+        </small>
       )}
       {validSample && !approved && access?.enabled && (
         <>

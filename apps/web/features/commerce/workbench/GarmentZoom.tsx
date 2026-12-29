@@ -20,7 +20,13 @@ export function inspectionOffset(width: number, height: number, aspect: number, 
 
 // Both panes use the image already on screen. Neither the proof selection nor
 // its export framing should change when inspecting a seam.
-export function GarmentZoom({ label, children }: { label?: '实拍' | '成图'; children: ReactNode }) {
+export function GarmentZoom({
+  label,
+  children,
+}: {
+  label?: '实拍' | '成图' | '美化图' | '成品';
+  children: ReactNode;
+}) {
   const surface = useRef<HTMLDivElement>(null);
   const help = useId();
   const drag = useRef<{ id: number; start: Point; origin: Point; moved: boolean } | undefined>(undefined);

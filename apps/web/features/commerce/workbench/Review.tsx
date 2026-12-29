@@ -195,7 +195,7 @@ export function reviewChecks(owner: string, task: CommerceTask, items: Output[])
   return result;
 }
 
-const status = z.enum(['keep', 'adjust']);
+const status = z.enum(['keep', 'adjust', 'verify']);
 function read(key: string) {
   try {
     return status.safeParse(sessionStorage.getItem(key)).data;
@@ -242,16 +242,18 @@ export function Review({
   return (
     <details
       className={s.quality}
-      data-level={value === 'adjust' || (notes.length && !value) ? 'check' : 'normal'}
+      data-level={value === 'verify' || value === 'adjust' || (notes.length && !value) ? 'check' : 'normal'}
     >
       <summary>
         {value === 'adjust'
           ? '有问题，暂不用于上架'
-          : value === 'keep'
-            ? '人工已核对，保留此图'
-            : notes.length
-              ? '有 ' + notes.length + ' 处请核对'
-              : '核对实物与成品'}
+          : value === 'verify'
+            ? '待核实，需补充实物依据'
+            : value === 'keep'
+              ? '人工已核对，保留此图'
+              : notes.length
+                ? '有 ' + notes.length + ' 处请核对'
+                : '核对实物与成品'}
       </summary>
       {notes.map((n) => (
         <p key={n}>{n}</p>
@@ -280,6 +282,9 @@ export function Review({
             已对照，保留
           </button>
         )}
+        <button type="button" className={s.link} onClick={() => choose('verify')}>
+          待核实
+        </button>
         <button type="button" className={s.link} onClick={() => choose('adjust')}>
           需要调整
         </button>
@@ -332,6 +337,13 @@ function GarmentCheck({ task, item }: { task: CommerceTask; item: Output }) {
       {frame.check}
       {frame.layers && '检查' + frame.layers.labels.join('、') + '的纹理和边缘是否误画在衣物上。'}
       {bottom && frame.view === 'side' && '请对照前后方向和侧缝，检查裤脚是否重合或裙摆是否变形。'}
+      {frame.macro &&
+        (frame.focus
+          ? '生成纹理仅供展示。核对织法、针脚或印花时，请在对照中下载实拍选区。'
+          : '生成纹理仅供展示。工艺与针脚请以清晰的实拍局部为准。')}
+      {frame.support === 'hanger' &&
+        frame.hem === 'natural' &&
+        '检查挂钩受力和下缘离地距离，确认没有出现额外拖尾。'}
       {frame.focus &&
         '请核对原图' +
           garmentFocusLabel(frame.focus) +
