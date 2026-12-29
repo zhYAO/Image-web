@@ -122,7 +122,65 @@ describe('V2.1 editor', () => {
     expect(confirm.mock.calls[0]![0]).toHaveLength(1);
     expect(create.mock.calls[0]![0].plan.slots).toHaveLength(1);
     expect(create.mock.calls[0]![0].plan.retouch?.goal.slots).toHaveLength(3);
-    expect(submit.mock.calls[0]![1]).toMatchObject({ recreate: false, retouch: { stage: 'preview' } });
+    expect(submit.mock.calls[0]![1]).toMatchObject({
+      recreate: false,
+      retouch: { stage: 'preview' },
+    });
+  });
+  it.each(['worn', 'auto'] as const)(
+    'reviews ambiguous %s inputs before buying and binds the check to the current view',
+    async (view) => {
+      const { data, ready, initial, submit, create, quote: confirm } = props('apparel-catalog');
+      ready();
+      initial.photos[0]!.garmentView = view;
+      initial.apparel.productName = '上衣';
+      initial.apparel.selected = ['hero'];
+      data.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+      render(<Editor {...data} />);
+      fireEvent.click(await screen.findByRole('radio', { name: /美化首图/ }));
+      const evidence = () => screen.getByRole('checkbox', { name: /已核对可见面/ });
+      expect(screen.getByText(/独立配饰/)).toHaveTextContent(/侧面/);
+      expect(evidence()).not.toBeChecked();
+      expect(button('确认美化 1 张')).toBeDisabled();
+      fireEvent.click(evidence());
+      expect(button('确认美化 1 张')).toBeEnabled();
+      set('第 1 张服装照片的视图', view === 'auto' ? 'worn' : 'auto');
+      expect(evidence()).not.toBeChecked();
+      expect(button('确认美化 1 张')).toBeDisabled();
+      set('第 1 张服装照片的视图', 'back');
+      expect(screen.queryByRole('checkbox', { name: /已核对可见面/ })).toBeNull();
+      expect(button('确认美化 1 张')).toBeEnabled();
+      set('第 1 张服装照片的视图', view);
+      expect(evidence()).not.toBeChecked();
+      fireEvent.click(screen.getByRole('radio', { name: /直接用原片/ }));
+      expect(screen.queryByRole('checkbox', { name: /已核对可见面/ })).toBeNull();
+      expect(button('确认生成 1 张 AI 图')).toBeEnabled();
+      expect(confirm).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
+  it('asks again after re-entering an on-body proof and submits only the confirmed preview', async () => {
+    const { data, ready, initial, submit, create, task } = props('apparel-catalog');
+    ready();
+    initial.photos[0]!.garmentView = 'worn';
+    initial.apparel.productName = '有袖上衣';
+    initial.apparel.selected = ['hero', 'angles'];
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+    create.mockImplementation(async (input) => task(input.plan));
+    render(<Editor {...data} />);
+    fireEvent.click(await screen.findByRole('radio', { name: /美化首图/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /已核对可见面/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /单独美化/ }));
+    expect(screen.getByRole('checkbox', { name: /已核对可见面/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /美化首图/ }));
+    expect(button('确认美化 1 张')).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /已核对可见面/ }));
+    click('确认美化 1 张');
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]![0].plan.retouch?.stage).toBe('preview');
+    expect(create.mock.calls[0]![0].plan.slots).toHaveLength(1);
   });
   it('requires explicit confirmation for a second garment and removes it on changes', async () => {
     const { data, ready, initial, submit } = props('apparel-catalog');
@@ -134,7 +192,9 @@ describe('V2.1 editor', () => {
     render(<Editor {...data} />);
     fireEvent.click(await screen.findByRole('radio', { name: /美化首图/ }));
     expect(button('确认美化 1 张')).toBeDisabled();
-    fireEvent.click(screen.getByRole('checkbox', { name: /同款同色/ }));
+    const groupConfirm = screen.getByRole('checkbox', { name: /同款同色/ });
+    expect(groupConfirm).toHaveAccessibleName(/配饰与遮挡/);
+    fireEvent.click(groupConfirm);
     expect(button('确认美化 1 张')).toBeEnabled();
     click(/选择第 2 张服装照片/);
     set('第 2 张服装照片的视图', 'back');

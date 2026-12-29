@@ -3,8 +3,15 @@ import {
   applyRetouch,
   commerceSaveSchema,
   type CommerceGateway,
+  type CommercePlan,
   type CommerceTask,
 } from '@zimage/domain';
+
+export function hasUnconfirmedView(plan?: CommercePlan) {
+  return !!plan?.retouch?.goal.apparel?.presentation?.inputs.some(
+    (p) => !p.extract && (p.view === 'auto' || p.view === 'worn'),
+  );
+}
 
 export function retouchRemainder(task: CommerceTask) {
   const proof = task.retouch;

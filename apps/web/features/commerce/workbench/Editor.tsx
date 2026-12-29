@@ -11,6 +11,7 @@ import {
   packageOrderViewSchema,
   type PackageQuoteView,
   type CommerceGateway,
+  type CommercePlan,
   type CommerceTask,
   type PackageOrderView,
 } from '@zimage/domain';
@@ -34,6 +35,7 @@ import { ProductGroups, groupQuote, Siblings } from './ProductGroups';
 import { needsSplit, splitProducts, groupProblem } from './groups';
 import { useSampleReports } from './useSampleReports';
 import { RetouchOptions } from './RetouchOptions';
+import { hasUnconfirmedView } from './retouch-order';
 import { useRetouch } from './useRetouch';
 import { DirectionReview } from './DirectionReview';
 import { useDraft } from './useDraft';
@@ -132,12 +134,24 @@ export function Editor({
     }
   }, [form, order, packages]);
   const goal = preview.plan?.retouch?.goal ?? preview.plan;
+  const changed = preview.plan && !packages ? chargeableSlots(form, preview.plan) : undefined;
+  const savingOnly = !!changed && changed.length === 0;
+  // This is a local visual check, never an authorization to submit or adopt.
+  // A new draft, edit or reload needs a fresh look at the actual photograph.
+  const [checkedSource, setCheckedSource] = useState<CommercePlan>();
+  const checkSource =
+    hasUnconfirmedView(preview.plan) &&
+    !preview.plan?.retouch?.approvedOriginalIds &&
+    !split &&
+    !savingOnly &&
+    !creation &&
+    !saved;
+  const verified = checkedSource === preview.plan;
   const problem =
     (form.retouchMode && !access?.submit ? '先美化尚未开放或已暂停，可切换为直接用原片。' : undefined) ??
     preview.problem ??
-    (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined);
-  const changed = preview.plan && !packages ? chargeableSlots(form, preview.plan) : undefined;
-  const savingOnly = !!changed && changed.length === 0;
+    (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined) ??
+    (checkSource && !verified ? '请在商品展示方式中核对可见面与遮挡。' : undefined);
   const items =
     changed && preview.plan
       ? preview.plan.slots
@@ -701,6 +715,14 @@ export function Editor({
                 catalog={credits.catalog}
                 available={!!access?.submit}
                 split={split}
+                sourceCheck={
+                  checkSource
+                    ? {
+                        verified,
+                        update: (v) => setCheckedSource(v ? preview.plan : undefined),
+                      }
+                    : undefined
+                }
               />
             </fieldset>
           )}

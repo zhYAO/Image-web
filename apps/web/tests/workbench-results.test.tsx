@@ -617,12 +617,12 @@ describe('V2.1 handoff', () => {
 });
 
 describe('inspection before purchase', () => {
-  const pair = () => {
+  const pair = (view: 'worn' | 'front' = 'front') => {
     const d = draft('apparel-catalog');
     d.apparel.selected = ['hero', 'outfit'];
     d.retouchMode = 'first';
     d.apparel.productName = '翻领夹克';
-    d.photos[0]!.garmentView = 'front';
+    d.photos[0]!.garmentView = view;
     const t = completed(d);
     t.runs[0]!.items[0]!.assetExpiresAt = new Date(Date.now() + 600_000).toISOString();
     t.referenceExpiresAt = { [d.photos[0]!.id!]: new Date(Date.now() + 600_000).toISOString() };
@@ -630,6 +630,14 @@ describe('inspection before purchase', () => {
     ctx.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
     return ctx;
   };
+  it('calls out accessory transfer and unsupported features on the actual on-body receipt', async () => {
+    const { props, submit } = pair('worn');
+    render(<TaskPage {...props} />);
+    const panel = await screen.findByRole('region', { name: '对照美化图' });
+    expect(await within(panel).findByText(/配饰.*印花/)).toHaveTextContent(/补画/);
+    expect(within(panel).getByRole('button', { name: '采用美化图' })).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('compares both decoded images, records approval without spending, and quotes only the remaining scene', async () => {
     const { gateway, task, props, submit } = pair();
     const guide = id();

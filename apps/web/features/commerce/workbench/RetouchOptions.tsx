@@ -9,6 +9,7 @@ import {
   type CreditCatalog,
 } from '@zimage/domain';
 import { PhotoCorrection } from './PhotoCorrection';
+import { hasUnconfirmedView } from './retouch-order';
 import { quote } from './billing';
 import { originalGarments, garmentGroupKey, primaries } from './groups';
 import { type Change, type Form } from './draft';
@@ -76,7 +77,7 @@ function Grouping({ form, change }: { form: Form; change: Change }) {
               }))
             }
           />
-          已核对全部实拍属于同款同色，正背面和局部没有串款
+          已核对全部实拍属于同款同色，已检查可见面、配饰与遮挡，局部没有串款
         </label>
       )}
     </div>
@@ -90,6 +91,7 @@ export function RetouchOptions({
   catalog,
   available,
   split,
+  sourceCheck,
 }: {
   form: Form;
   gateway: CommerceGateway;
@@ -98,6 +100,7 @@ export function RetouchOptions({
   catalog?: CreditCatalog;
   available: boolean;
   split: boolean;
+  sourceCheck?: { verified: boolean; update: (checked: boolean) => void };
 }) {
   const proof = plan?.retouch;
   const goal = proof?.goal;
@@ -221,9 +224,23 @@ export function RetouchOptions({
                 </p>
               )}
               {!!proof?.guideSlotIds.length && (
+                <p>采纳时转存美化图会占用一次上传额度。原画超过 10 MB 或名额不足时，可保留预拍，改用原片。</p>
+              )}
+              {hasUnconfirmedView(plan) && (
                 <p>
-                  采纳时转存美化图会占用一次上传额度。原画超过 10 MB 或名额不足时，可保留预拍，改用原片。
+                  上身参考和自动判断不能保证拍摄方向。只看见侧面或背面，请先在相应照片上选好视图。
+                  独立配饰可能被画成衣服的图案。领口、门襟、腰头或下摆被挡住时，请先补同款清晰照片。
                 </p>
+              )}
+              {sourceCheck && (
+                <label className={s.inline}>
+                  <input
+                    type="checkbox"
+                    checked={sourceCheck.verified}
+                    onChange={(event) => sourceCheck.update(event.currentTarget.checked)}
+                  />
+                  已核对可见面和配饰，关键结构能从实拍中看清
+                </label>
               )}
               <small>无色卡时请人工核对色差、文字与细小结构。</small>
             </div>

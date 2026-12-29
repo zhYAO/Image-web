@@ -18,7 +18,7 @@ import { fromTask } from './draft';
 import { type Navigate } from './Editor';
 import { Reference } from './Fields';
 import { GarmentZoom } from './GarmentZoom';
-import { adoptionInput, proofSelection, retouchRemainder } from './retouch-order';
+import { adoptionInput, hasUnconfirmedView, proofSelection, retouchRemainder } from './retouch-order';
 import { draftLink, latestDraft, lockedDraft, persistForm } from './storage';
 import { toolFor } from './tools';
 import { deadlinePassed, taskActions } from './useTask';
@@ -285,6 +285,9 @@ export function RetouchDecision({
         <p role="alert">
           美化图已标为待核实或需要调整，暂缓采纳或生成余图。请核实后在该图的审核栏保留或撤销标记。
         </p>
+      )}
+      {hasUnconfirmedView(task) && (
+        <p>请确认配饰没有变成印花或五金，遮住的部位没有补画。若侧面变成正面，请改回实拍视图后再核对。</p>
       )}
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
