@@ -409,6 +409,7 @@ export const commerceExportSchema = z.object({
 const coordinate = z.number().min(0).max(1);
 export const commerceFrameSchema = z.discriminatedUnion('fit', [
   z.object({ fit: z.literal('contain') }).strict(),
+  z.object({ fit: z.literal('detail') }).strict(),
   z.object({ fit: z.literal('cover'), x: coordinate, y: coordinate }).strict(),
 ]);
 export type CommerceFrame = z.infer<typeof commerceFrameSchema>;

@@ -15,6 +15,9 @@ export function SubjectRegion({
   save,
   canSplit,
   fabric = false,
+  detailOnly = false,
+  actions,
+  hasDetail,
 }: {
   photo: Photo;
   gateway: CommerceGateway;
@@ -22,7 +25,11 @@ export function SubjectRegion({
   save: (region?: ProductRegion, split?: boolean) => void;
   canSplit: boolean;
   fabric?: boolean;
+  detailOnly?: boolean;
+  actions?: (box: ProductRegion, size?: { width: number; height: number }) => React.ReactNode;
+  hasDetail?: (box: ProductRegion) => boolean;
 }) {
+  const [size, measure] = useState<{ width: number; height: number }>();
   const [box, set] = useState<ProductRegion>(photo.region ?? { x: 0.15, y: 0.15, w: 0.7, h: 0.7 });
   const start = useRef<Point | undefined>(undefined);
   const point = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -31,11 +38,14 @@ export function SubjectRegion({
     return { x: clip((e.clientX - rect.left) / rect.width), y: clip((e.clientY - rect.top) / rect.height) };
   };
   return (
-    <Modal title={fabric ? '框选微距位置' : '选择商品位置'} onClose={close}>
+    <Modal title={detailOnly ? '补充实拍细节' : fabric ? '框选微距位置' : '选择商品位置'} onClose={close}>
       <p>
-        {fabric
-          ? '拖动框选或用滑块调整。选区只影响面料与工艺微距，原图完整保留。生成后请对照原图核对左右与细节。'
-          : '拖动框选，或使用滑块调整。选区用于定位主体，原图会完整保留。请同时核对件数和朝向。'}
+        {detailOnly
+          ? '框住一处关键工艺，如扣位、袖口或裤脚。选区与原图一起供拍摄参考。'
+          : fabric
+            ? '拖动框选或用滑块调整。位置只影响面料与工艺微距，原图完整保留。' +
+              (actions ? '仅标位置可能拍到框外。针脚以实拍为准。' : '')
+            : '拖动框选，或使用滑块调整。选区用于定位主体，原图会完整保留。请同时核对件数和朝向。'}
       </p>
       <div className={s.regionOuter}>
         <div
@@ -56,11 +66,24 @@ export function SubjectRegion({
             start.current = undefined;
           }}
         >
-          <Reference gateway={gateway} name="选区原图" id={photo.id!} className={s.regionSource} />
-          <span style={{ left: pct(box.x), top: pct(box.y), width: pct(box.w), height: pct(box.h) }} />
+          <Reference
+            gateway={gateway}
+            name="选区原图"
+            id={photo.id!}
+            className={s.regionSource}
+            onDimensions={actions ? (width, height) => measure({ width, height }) : undefined}
+          />
+          <span
+            style={{
+              left: box.x * 100 + '%',
+              top: box.y * 100 + '%',
+              width: box.w * 100 + '%',
+              height: box.h * 100 + '%',
+            }}
+          />
         </div>
       </div>
-      <div className={s.inline}>
+      <div className={actions ? s.regionControls : s.inline}>
         {(['x', 'y', 'w', 'h'] as const).map((key, i) => (
           <label key={key}>
             {['左', '上', '宽度', '高度'][i]} {pct(box[key])}
@@ -84,19 +107,22 @@ export function SubjectRegion({
           </label>
         ))}
       </div>
-      <div className={s.inline}>
-        <button type="button" className={s.secondary} onClick={() => save()}>
-          使用整张
-        </button>
-        {canSplit && photo.region && (
-          <button type="button" className={s.secondary} onClick={() => save(box, true)}>
-            另存为独立商品
+      {!detailOnly && (
+        <div className={s.inline}>
+          <button type="button" className={s.secondary} onClick={() => save()}>
+            使用整张
           </button>
-        )}
-        <button type="button" className={s.primary} onClick={() => save(box)}>
-          确认选区
-        </button>
-      </div>
+          {canSplit && photo.region && (
+            <button type="button" className={s.secondary} onClick={() => save(box, true)}>
+              另存为独立商品
+            </button>
+          )}
+          <button type="button" className={actions ? s.secondary : s.primary} onClick={() => save(box)}>
+            {fabric && actions ? (hasDetail?.(box) ? '使用已附局部' : '仅标位置') : '确认选区'}
+          </button>
+        </div>
+      )}
+      {actions?.(box, size)}
     </Modal>
   );
 }

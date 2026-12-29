@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { productSetPlan } from '@zimage/domain';
+import { completed, draft } from './workbench-fixtures';
 import { solid, rgb } from './raster-fixture';
 import { POST } from '@/app/api/creative-tasks/[id]/download/route';
 import { safeExportIds as ids, safeExportTask } from './commerce-safe-export-fixtures';
@@ -110,6 +111,52 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     expect(await proof.arrayBuffer()).toEqual(await single.arrayBuffer());
     expect((await POST(request({ ...spec, frames: { [ids.user]: { fit:'contain' } } }),context())).status).toBe(400);
     expect((await POST(request({ ...spec, revision: 3 }),context())).status).toBe(409);
+    assertNoExternalWritesOrGeneration();
+  });
+
+  it('restricts detail fitting to unlocked new fabric shots before fetching assets or recording exports', async () => {
+    const check = (mode: string) =>
+      POST(
+        request({
+          safeExport: undefined,
+          mode,
+          frames: { [task.slots[0]!.id]: { fit: 'detail' } },
+          selections: task.selections.map(({ slotId, generationId }) => ({ slotId, generationId })),
+        }),
+        context(),
+      );
+    useListing();
+    expect((await check('proof')).status).toBe(400);
+    const d = draft('apparel-catalog');
+    d.description = '';
+    d.apparel.productName = '针织开衫';
+    d.apparel.selected = ['hero'];
+    task = { ...completed(d), id: ids.task };
+    expect((await check('single')).status).toBe(400);
+    d.apparel.selected = ['fabric'];
+    task = { ...completed(d), id: ids.task };
+    task.apparel!.presentation!.version = 7;
+    expect((await check('zip')).status).toBe(400);
+    d.description = '保持原图角度';
+    task = { ...completed(d), id: ids.task };
+    expect((await check('proof')).status).toBe(400);
+    expect(boundary.generation).not.toHaveBeenCalled();
+    expect(boundary.rpc.mock.calls.every(([, args]) => args.p_operation === 'get')).toBe(true);
+    d.description = '';
+    task = { ...completed(d), id: ids.task };
+    source = await solid(240, 360, '#123456', [[0, 0, 240, 18, '#00ff00']]);
+    const proof = await check('proof');
+    expect(proof.status).toBe(200);
+    const single = await check('single');
+    expect(single.status).toBe(200);
+    const rendered = await proof.arrayBuffer();
+    expect(rendered).toEqual(await single.arrayBuffer());
+    delete task.editor;
+    const implicit = { safeExport: undefined, selections: task.selections };
+    const implicitProof = await POST(request({ ...implicit, mode: 'proof' }), context());
+    const implicitExport = await POST(request({ ...implicit, mode: 'single' }), context());
+    expect(await implicitProof.arrayBuffer()).toEqual(rendered);
+    expect(await implicitExport.arrayBuffer()).toEqual(rendered);
     assertNoExternalWritesOrGeneration();
   });
 

@@ -46,8 +46,8 @@
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "c433dba452fae6adf28b75178478169f2905a927d37cc0bf7b1ee1ad176932cf",
-      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals."
+      "afterSha256": "7d42f0e638fbaffbbb1bac9069f88e9ee8a1876b0aa62a3d28bc84bd12509519",
+      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals. Restrict detail to eligible apparel fabric shots and use the same default fit for proof and export on version 8 or newer."
     },
     {
       "path": "/api/creative-batches/[id]/download",

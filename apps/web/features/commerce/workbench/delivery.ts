@@ -1,5 +1,6 @@
 import {
   isListingSet,
+  garmentDefaultFrame,
   type CommerceGateway,
   type CommerceFrame,
   type CommerceInspection,
@@ -72,7 +73,9 @@ async function single(gateway: CommerceGateway, task: CommerceTask, item: Output
       revision: task.revision,
       mode: 'single',
       format,
-      frames: { [item.slot.id]: item.frame ?? { fit: 'contain' } },
+      frames: {
+        [item.slot.id]: item.frame ?? garmentDefaultFrame(task.apparel, item.slot, task.brief.description),
+      },
       selections: [{ slotId: item.slot.id, generationId: item.image.generationId }],
     });
   const result = await gateway.assetUrl?.(item.image.generationId);

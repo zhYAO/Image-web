@@ -40,6 +40,23 @@ export function frameCommerceRaster(
 ) {
   const { width, height } = target;
   if (frame.fit === 'cover') return fitCoverRaster(source, width, height, frame);
+  if (frame.fit === 'detail') {
+    // A 2:3 source on a 3:4 proof needs 5.56% removed at each end.
+    // Never sacrifice a larger band or trim the silhouette of a transparent item.
+    // Check the larger half of the actual, rounded crop used by fitCoverRaster.
+    const scale = Math.max(width / source.width, height / source.height);
+    const withinLimit = (sourceSize: number, targetSize: number) => {
+      const scaled = Math.ceil(sourceSize * scale);
+      return Math.ceil((scaled - targetSize) / 2) * 100 <= 6 * scaled;
+    };
+    if (
+      source.width * height !== source.height * width &&
+      withinLimit(source.width, width) &&
+      withinLimit(source.height, height) &&
+      !source.data.some((v, i) => i % 4 === 3 && v < 255)
+    )
+      return fitCoverRaster(source, width, height, { x: 0.5, y: 0.5 });
+  }
   const image = fitInsideRaster(source, width, height);
   if (image.width === width && image.height === height) return image;
   const canvas = whiteRaster(width, height);

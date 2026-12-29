@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   commerceFrameSchema,
+  garmentDefaultFrame,
   type CommerceFrame,
   type CommerceGateway,
   type CommerceTask,
@@ -8,12 +9,14 @@ import {
 import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
 import type { Format, Output } from './delivery';
 
-const full = { fit: 'contain' } as const;
-function readFrame(key: string): CommerceFrame {
+function readFrame(key: string, fallback: CommerceFrame): CommerceFrame {
   try {
-    return commerceFrameSchema.parse(JSON.parse(sessionStorage.getItem(key) ?? 'null'));
+    const value = sessionStorage.getItem(key);
+    if (!value) return fallback;
+    const stored = commerceFrameSchema.parse(JSON.parse(value));
+    return stored.fit === 'detail' ? fallback : stored;
   } catch {
-    return full;
+    return fallback;
   }
 }
 type Proof = NonNullable<Output['proof']>;
@@ -55,13 +58,15 @@ export function useProofs(
     const items = outputs.map((o): Output => {
       if (!o.image || !(gateway instanceof HttpCommerceGateway)) return o;
       const key = frameKey(root, o);
-      const frame = frames[key] ?? readFrame(key);
+      const fallback = garmentDefaultFrame(task.apparel, o.slot, task.brief.description);
+      const currentFrame = frames[key] ?? readFrame(key, fallback);
+      const frame = currentFrame.fit === 'detail' ? fallback : currentFrame;
       const identifier = proofKey(key, format, frame);
       requests.push({ key: identifier, slotId: o.id, generationId: o.image.generationId, frame });
       return { ...o, frame, proof: proofs[identifier] ?? {} };
     });
     return { items, signature: JSON.stringify(requests) };
-  }, [outputs, root, frames, proofs, format, gateway]);
+  }, [outputs, root, frames, proofs, format, gateway, task.apparel, task.brief.description]);
   useEffect(() => {
     if (!(gateway instanceof HttpCommerceGateway)) return;
     const batch: Request[] = JSON.parse(signature);

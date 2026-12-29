@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { WorkspaceError, type CommerceGateway } from '@zimage/domain';
+import { garmentExtractKey, WorkspaceError, type CommerceGateway } from '@zimage/domain';
 import { normalizeReferenceUploadFile, withReferenceImage } from '@/gateways/reference-upload-file';
+import { prepareGarmentUpload } from '@/gateways/garment-upload';
 import { promotePhoto } from './groups';
-import { moved, titleFor, type Form, type Change, type Photo } from './draft';
+import { garmentVersion, moved, titleFor, type Form, type Change, type Photo } from './draft';
 
 type Role = Photo['role'];
 export const countRole = (form: Form, role: Role) => form.photos.filter((p) => p.role === role).length;
@@ -94,7 +95,10 @@ export function useUploads(
       files.current.get(photo.key) === file;
     if (!file || !isCurrent()) return;
     try {
-      const prepared = await normalizeReferenceUploadFile(file);
+      const garment = current.current.tool === 'apparel-catalog' && photo.role === 'product';
+      const prepared = await (garment
+        ? prepareGarmentUpload(file, isCurrent)
+        : normalizeReferenceUploadFile(file));
       if (photo.role === 'logo') await validateLogo(prepared);
       if (!isCurrent()) return;
       const id = await sessionId();
@@ -106,7 +110,7 @@ export function useUploads(
       );
       if (!isCurrent()) return;
       files.current.delete(photo.key);
-      setPhoto(photo.key, { id: refId, error: undefined });
+      setPhoto(photo.key, { id: refId, error: undefined, ...(garment && { name: prepared.name }) });
     } catch (error) {
       if (isCurrent()) setPhoto(photo.key, { error: messageOf(error, '上传失败，请重试这一张。') });
     }
@@ -121,10 +125,38 @@ export function useUploads(
       });
     }
   }
-  function choose(role: Role, list: File[], replace?: string) {
+  function release(key: string) {
+    const source = current.current.photos.find((p) => p.key === key);
+    files.current.delete(key);
+    if (source?.id)
+      for (const photo of current.current.photos)
+        if (photo.extract?.id === source.id) files.current.delete(photo.key);
+  }
+  function choose(
+    role: Role,
+    list: File[],
+    replace?: string,
+    detail?: { extract: NonNullable<Photo['extract']>; focus: boolean },
+  ) {
     if (!alive.current || !list.length) return false;
     const draft = current.current;
     if (replace && !draft.photos.some((p) => p.key === replace && p.role === role)) return false;
+    if (detail) {
+      const { extract } = detail;
+      const parent = draft.photos.find((p) => p.role === 'product' && p.id === extract.id);
+      if (
+        draft.tool !== 'apparel-catalog' ||
+        draft.apparel.legacyCamera ||
+        garmentVersion(draft) < 8 ||
+        !parent ||
+        parent.garmentView === 'detail' ||
+        parent.error ||
+        parent.extract ||
+        parent.purpose === 'excluded' ||
+        draft.photos.some((p) => p.extract && garmentExtractKey(p.extract) === garmentExtractKey(extract))
+      )
+        return false;
+    }
     const room = replace ? 1 : uploadLimit(draft, role) - countRole(draft, role);
     if (list.length > room) {
       setNotice(
@@ -134,13 +166,20 @@ export function useUploads(
     }
     setNotice('');
     const added = list.map((file) => {
-      const photo = { key: crypto.randomUUID(), role, name: file.name };
+      const photo: Photo = { key: crypto.randomUUID(), role, name: file.name };
+      if (detail) {
+        photo.garmentView = 'detail';
+        photo.extract = detail.extract;
+      } else if (replace && draft.photos.find((p) => p.key === replace)?.extract)
+        photo.garmentView = 'detail';
       files.current.set(photo.key, file);
       return photo;
     });
-    if (replace) files.current.delete(replace);
+    if (replace) release(replace);
     change((d) => ({
       ...d,
+      ...(detail?.focus &&
+        d.apparel.selected.includes('fabric') && { apparel: { ...d.apparel, fabricFocus: detail.extract } }),
       photos: replace ? d.photos.map((p) => (p.key === replace ? added[0]! : p)) : [...d.photos, ...added],
     }));
     jobs.current.push(...added);
@@ -148,7 +187,7 @@ export function useUploads(
     return true;
   }
   function remove(key: string) {
-    files.current.delete(key);
+    release(key);
     change((d) => ({ ...d, photos: d.photos.filter((p) => p.key !== key) }));
   }
   function retry(photo: Photo) {
@@ -171,6 +210,8 @@ export function useUploads(
   }
   return {
     choose,
+    addDetail: (file: File, extract: NonNullable<Photo['extract']>, focus: boolean) =>
+      choose('product', [file], undefined, { extract, focus }),
     promote: (key: string) => change((d) => promotePhoto(d, key)),
     remove,
     retry,

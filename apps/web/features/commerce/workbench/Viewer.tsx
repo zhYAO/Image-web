@@ -3,12 +3,15 @@ import { ChevronLeft, ChevronRight, Download, ImagePlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   garmentSlotFrame,
+  garmentDefaultFrame,
   garmentFocusLabel,
+  garmentExtractKey,
   garmentViews,
   type CommerceFrame,
   type CommerceGateway,
   type CommerceTask,
 } from '@zimage/domain';
+import { GarmentDetailPreview } from './GarmentDetailPreview';
 import { Modal } from './Shell';
 import { Choices, Reference } from './Fields';
 import { deadlinePassed } from './useTask';
@@ -246,6 +249,8 @@ export function Viewer({
     (options.find((o) => o.label === side) ??
       options.find((o) => !task.apparel?.presentation || task.brief.productReferenceIds.includes(o.id)));
   const frame = garmentSlotFrame(task.apparel, selected.slot, task.brief.description);
+  const canFitDetail =
+    garmentDefaultFrame(task.apparel, selected.slot, task.brief.description).fit === 'detail';
   const area =
     frame?.focus && source && source.id === task.apparel?.presentation?.fabricFocus?.id
       ? frame.focus
@@ -279,36 +284,43 @@ export function Viewer({
         </button>
         {source && (
           <figure>
-            <figcaption>{source.label}</figcaption>
-            <Reference
-              key={source.id}
+            <GarmentDetailPreview
               gateway={gateway}
               id={source.id}
-              name={source.label}
-              className={s.preview}
-              onDimensions={frame ? (width, height) => scale({ id: source.id, width, height }) : undefined}
-              onExpired={() => mark((ids) => [...ids, source.id])}
-            />
-            {area && referenceSize?.id === source.id && (
-              <svg
-                className={s.garmentMarker}
-                role="img"
-                aria-label={'微距选区 · ' + garmentFocusLabel(area)}
-                viewBox={'0 0 ' + referenceSize.width + ' ' + referenceSize.height}
-                preserveAspectRatio="xMidYMid meet"
-              >
-                <rect
-                  x={area.x * referenceSize.width}
-                  y={area.y * referenceSize.height}
-                  width={area.w * referenceSize.width}
-                  height={area.h * referenceSize.height}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-            )}
+              box={area}
+              key={area ? garmentExtractKey({ id: source.id, box: area }) : source.id}
+            >
+              <figcaption>{source.label}</figcaption>
+              <Reference
+                key={source.id}
+                gateway={gateway}
+                id={source.id}
+                name={source.label}
+                className={s.preview}
+                onDimensions={frame ? (width, height) => scale({ id: source.id, width, height }) : undefined}
+                onExpired={() => mark((ids) => [...ids, source.id])}
+              />
+              {area && referenceSize?.id === source.id && (
+                <svg
+                  className={s.garmentMarker}
+                  role="img"
+                  aria-label={'微距选区 · ' + garmentFocusLabel(area)}
+                  viewBox={'0 0 ' + referenceSize.width + ' ' + referenceSize.height}
+                  preserveAspectRatio="xMidYMid meet"
+                >
+                  <rect
+                    x={area.x * referenceSize.width}
+                    y={area.y * referenceSize.height}
+                    width={area.w * referenceSize.width}
+                    height={area.h * referenceSize.height}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+              )}
+            </GarmentDetailPreview>
           </figure>
         )}
         <figure>
@@ -340,6 +352,7 @@ export function Viewer({
               name="成品画幅"
               value={raw ? 'raw' : selected.frame.fit}
               options={[
+                ...(canFitDetail ? [['detail', '微距适配'] as const] : []),
                 ['contain', '完整适配'],
                 ['cover', '手动裁切'],
                 ['raw', '原始画布'],
@@ -349,8 +362,8 @@ export function Viewer({
                 if (value !== 'raw')
                   onFrame(
                     selected,
-                    value === 'contain'
-                      ? { fit: 'contain' }
+                    value === 'contain' || value === 'detail'
+                      ? { fit: value }
                       : selected.frame?.fit === 'cover'
                         ? selected.frame
                         : { fit: 'cover', x: 0.5, y: 0.5 },
@@ -371,6 +384,11 @@ export function Viewer({
               </button>
             )}
           </div>
+          {!raw && selected.frame.fit === 'detail' && (
+            <small className={s.detailFit}>
+              两端各裁至多 6%，请核对边缘。比例差较大或有透明像素时保留全图。
+            </small>
+          )}
           {!raw && selected.frame.fit === 'cover' && (
             <div className={s.inline}>
               {(['x', 'y'] as const).map((axis) => {

@@ -59,16 +59,24 @@ export const garmentViewSchema = z.enum(['auto', 'front', 'back', 'side', 'worn'
 export const garmentKindSchema = z.enum(['auto', 'top', 'bottom', 'dress', 'set']);
 export const garmentHeroSchema = z.enum(['auto', 'flat', 'volume', 'hanger']);
 export const garmentFocusSchema = z.strictObject({ id: z.uuid(), box: productRegionSchema });
+// Keep coordinates on the upright source. Normalize floating point noise
+// after pointer drags before checking for a duplicate on the same photo.
+export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema>) {
+  return [id, ...[box.x, box.y, box.w, box.h].map((n) => Math.round(n * 100000))].join(':');
+}
 // Every change to a paid prompt preserves its previous compiler for replay.
 // 1 views, 2 constraints, 3 fabric focus, 4 pose, 5 rail, 6 layers, 7 rear and profile support.
-export const GARMENT_PHOTO_VERSION = 7;
+// 8 binds optional detail extracts to their original and separates garment construction from pose.
+// 9 separates posing from garment cuts, and respects the visible face of each extract.
+// 10 positions unverified sleeves and frames tight details independently from full shots.
+export const GARMENT_PHOTO_VERSION = 10;
 export const garmentPresentationSchema = z.strictObject({
-  version: z.literal([1, 2, 3, 4, 5, 6, GARMENT_PHOTO_VERSION]),
+  version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, GARMENT_PHOTO_VERSION]),
   fabricFocus: garmentFocusSchema.optional(),
   garment: garmentKindSchema,
   heroStyle: garmentHeroSchema,
   inputs: z
-    .array(z.strictObject({ id: z.uuid(), view: garmentViewSchema }))
+    .array(z.strictObject({ id: z.uuid(), view: garmentViewSchema, extract: garmentFocusSchema.optional() }))
     .min(1)
     .max(10),
 });
@@ -95,7 +103,31 @@ export const commerceApparelSchema = sizingSchema
   })
   .strict()
   .superRefine((data, ctx) => {
-    const focus = data.presentation?.fabricFocus;
+    const presentation = data.presentation;
+    const seen = new Set<string>();
+    for (const photo of presentation?.inputs ?? []) {
+      if (!photo.extract) continue;
+      const { id, box } = photo.extract;
+      const parent = presentation!.inputs.find((p) => p.id === id);
+      if (
+        presentation!.version < 8 ||
+        photo.view !== 'detail' ||
+        !parent ||
+        parent.view === 'detail' ||
+        parent.extract ||
+        id === photo.id
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '实拍局部须来自同组服装全图，不能来自 Logo、另一张局部或旧版方案。',
+        });
+      }
+      const key = garmentExtractKey(photo.extract);
+      if (seen.has(key) || (box.w === 1 && box.h === 1))
+        ctx.addIssue({ code: 'custom', message: '请勿重复添加相同选区或整张原图。' });
+      seen.add(key);
+    }
+    const focus = presentation?.fabricFocus;
     if (
       focus &&
       (!data.presentation ||

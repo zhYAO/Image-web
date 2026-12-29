@@ -137,8 +137,11 @@ it('only reloads the chosen failed proof when two fail, including after an unrel
     task = completed(draft()),
     gateway = new HttpCommerceGateway(vi.fn());
   const png = new Blob(['asset'], { type: 'image/png' });
-  const download = vi.spyOn(gateway, 'downloadFile').mockRejectedValueOnce(new Error('503'))
-    .mockRejectedValueOnce(new Error('storage')).mockResolvedValue(png);
+  const download = vi
+    .spyOn(gateway, 'downloadFile')
+    .mockRejectedValueOnce(new Error('503'))
+    .mockRejectedValueOnce(new Error('storage'))
+    .mockResolvedValue(png);
   const { result } = renderHook(() => useProofs(owner, gateway, task, outputsOf(task), 'png'));
   await waitFor(() => expect(result.current.items.every((o) => o.proof?.blob || o.proof?.error)).toBe(true));
   const [first, second, third] = result.current.items;
@@ -161,4 +164,29 @@ it('only reloads the chosen failed proof when two fail, including after an unrel
     mode: 'proof',
     selections: [{ slotId: third!.id, generationId: third!.image!.generationId }],
   });
+});
+
+it('opts only new, unbranded fabric proofs into bounded detail framing and keeps a manual override', async () => {
+  const d = draft('apparel-catalog');
+  const t = completed(d),
+    owner = id();
+  const mock = new HttpCommerceGateway(vi.fn());
+  vi.spyOn(mock, 'downloadFile').mockResolvedValue(new Blob(['image'], { type: 'image/png' }));
+  const { result, rerender } = renderHook(
+    ({ task }) => useProofs(owner, mock, task, outputsOf(task), 'png'),
+    { initialProps: { task: t } },
+  );
+  const fit = () => result.current.items.map((o) => o.frame?.fit);
+  expect(fit()).toEqual(['contain', 'contain', 'detail', 'contain']);
+  const prior = structuredClone(t);
+  prior.apparel!.presentation!.version = 7;
+  rerender({ task: prior });
+  expect(fit()).not.toContain('detail');
+  const branded = structuredClone(t);
+  branded.apparel!.logoReferenceId = id();
+  rerender({ task: branded });
+  expect(fit()).not.toContain('detail');
+  rerender({ task: t });
+  act(() => result.current.setFrame(result.current.items[2]!, { fit: 'contain' }));
+  expect(fit()).not.toContain('detail');
 });

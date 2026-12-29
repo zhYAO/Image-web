@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { captionFor, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
+import { captionFor, garmentDefaultFrame, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
@@ -47,6 +47,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const input = requestSchema.parse(raw);
     const service = createCommerceService(admin);
     const task = await service.dispatch(userId, 'get', id, {}, correlationId) as CommerceTask;
+    const framing = (slotId: string) =>
+      garmentDefaultFrame(task.apparel, task.slots.find(slot => slot.id === slotId), task.brief.description);
+    if (Object.entries(input.frames ?? {}).some(([key, frame]) => frame.fit === 'detail' && framing(key).fit !== 'detail')) {
+      throw new ApiRouteError({
+        code: 'bad_request', status: 400, retryable: false,
+        message: '微距适配仅支持未锁定构图且不含 Logo 的新版服装微距图。',
+      });
+    }
     const listing = isListingSet(task);
     const proof = input.mode === 'proof';
     if (input.mode === 'preview' || proof) {
@@ -116,7 +124,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       try {
         const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
           : !input.safeExport && slot.model.startsWith('gpt-image-') ? commerceCropTarget(source, slot.aspectRatio) : undefined;
-        const frame = input.frames?.[slot.id] ?? (!input.focus && (proof || task.editor) ? {fit:'contain'} as const : undefined);
+        const frame = input.frames?.[slot.id] ?? (!input.focus && (proof || task.editor || (task.apparel?.presentation?.version ?? 0) >= 8)
+          ? framing(slot.id) : undefined);
         const caption=captionFor(slot);
         const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus,frame,caption) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport,frame,caption,proof);
         const index = task.apparel

@@ -9,7 +9,6 @@ import {
   shootConflict,
   forbidsPlatform,
   APPAREL_SHOTS,
-  GARMENT_PHOTO_VERSION,
   aPlusAspectRatio,
   commercePlanSchema,
   hasSizing,
@@ -21,7 +20,16 @@ import {
   type CommerceSlot,
   type PackageOrderView,
 } from '@zimage/domain';
-import { assignSlotIds, garmentInputs, idsFor, titleFor, usesPhoto, type Form, type Photo } from './draft';
+import {
+  assignSlotIds,
+  garmentInputs,
+  garmentVersion,
+  idsFor,
+  titleFor,
+  usesPhoto,
+  type Form,
+  type Photo,
+} from './draft';
 import {
   allocateScenes,
   groupProblem,
@@ -440,7 +448,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         presentation: apparel.legacyCamera
           ? undefined
           : {
-              version: draft.previousPlan?.apparel?.presentation?.version ?? GARMENT_PHOTO_VERSION,
+              version: garmentVersion(draft),
               fabricFocus:
                 modules.some((m) => m.id === 'fabric') &&
                 apparel.fabricFocus &&

@@ -26,6 +26,9 @@ export function quote(catalog: CreditCatalog | undefined, items: CreditItem[]) {
 function imageKey(plan: CommercePlan, s: CommerceSlot) {
   return JSON.stringify([
     plan.templateId,
+    // The server includes the garment compiler version in the paid slot hash,
+    // including when a background-only prompt is otherwise byte-identical.
+    plan.apparel?.presentation?.version,
     commerceImageInputs(s),
     compileCommerceSlot({ ...plan.brief, name: '' }, s, plan.templateId, plan.slots, plan.apparel),
   ]);

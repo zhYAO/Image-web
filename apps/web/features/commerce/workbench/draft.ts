@@ -3,6 +3,7 @@ import {
   directionSchema,
   garmentViewSchema,
   garmentFocusSchema,
+  GARMENT_PHOTO_VERSION,
   garmentCoverId,
   garmentHeroSchema,
   garmentKindSchema,
@@ -37,6 +38,7 @@ export const photoSchema = z.object({
   region: productRegionSchema.optional(),
   view: photoViewSchema.optional(),
   garmentView: garmentViewSchema.optional(),
+  extract: garmentFocusSchema.optional(),
   report: sampleReportSchema.optional(),
   // Public camera choices only, never the source receipt or its prices.
   priorShoot: z
@@ -124,6 +126,7 @@ export const formSchema = z.object({
     garment: garmentKindSchema.optional(),
     heroStyle: garmentHeroSchema.optional(),
     legacyCamera: z.boolean().optional(),
+    latestCamera: z.boolean().optional(),
     fabricFocus: garmentFocusSchema.optional(),
     sizeColumns: z
       .array(z.object({ key: z.string(), label: z.string(), unit: z.string().optional() }))
@@ -155,10 +158,14 @@ export type Recovery = z.infer<typeof recoverySchema>;
 
 export const idsFor = (form: Form, role: Photo['role']) =>
   form.photos.filter((p) => p.role === role && p.purpose !== 'excluded').flatMap((p) => (p.id ? [p.id] : []));
+export const garmentVersion = (form: Form) =>
+  form.apparel.latestCamera
+    ? GARMENT_PHOTO_VERSION
+    : (form.previousPlan?.apparel?.presentation?.version ?? GARMENT_PHOTO_VERSION);
 export const garmentInputs = (form: Form) =>
   form.photos.flatMap((p) =>
     p.role === 'product' && p.purpose !== 'excluded' && p.id
-      ? [{ id: p.id, view: p.garmentView ?? ('auto' as const) }]
+      ? [{ id: p.id, view: p.garmentView ?? ('auto' as const), ...(p.extract && { extract: p.extract }) }]
       : [],
   );
 export const sizePhotoId = (form: Form) =>
@@ -171,6 +178,22 @@ const firstSubject = (d: Form) =>
 export function withSubjectUpdate(before: Form, next: Form): Form {
   if (before.photos === next.photos) return next;
   if (next.tool === 'apparel-catalog') {
+    // A removed or replaced whole photo must not leave an old product's
+    // cropped details in the next order. The relation is id-based on reorder.
+    const whole = new Set(
+      next.photos
+        .filter(
+          (p) =>
+            p.role === 'product' &&
+            p.id &&
+            !p.extract &&
+            p.garmentView !== 'detail' &&
+            p.purpose !== 'excluded',
+        )
+        .map((p) => p.id),
+    );
+    const photos = next.photos.filter((p) => !p.extract || whole.has(p.extract.id));
+    if (photos.length !== next.photos.length) next = { ...next, photos };
     const focus = next.apparel.fabricFocus;
     if (focus && !idsFor(next, 'product').includes(focus.id))
       return { ...next, apparel: { ...next.apparel, fabricFocus: undefined } };
@@ -464,8 +487,11 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
       draft.apparel.legacyCamera = !apparel.presentation;
       draft.apparel.garment = apparel.presentation?.garment;
       draft.apparel.fabricFocus = apparel.presentation?.fabricFocus;
-      for (const photo of draft.photos)
-        photo.garmentView = apparel.presentation?.inputs.find((input) => input.id === photo.id)?.view;
+      for (const photo of draft.photos) {
+        const input = apparel.presentation?.inputs.find((input) => input.id === photo.id);
+        photo.garmentView = input?.view;
+        if (input?.extract) photo.extract = input.extract;
+      }
       Object.assign(draft.apparel, {
         sizeRows: apparel.sizeRows,
         productName: apparel.productName ?? '',

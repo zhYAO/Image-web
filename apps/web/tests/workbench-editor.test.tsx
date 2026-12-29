@@ -13,6 +13,7 @@ import {
 import { createTestGateway } from './workspace-test-fixtures';
 import * as credit from '@/features/credits/CreditsProvider';
 import * as files from '@/gateways/reference-upload-file';
+import * as details from '@/features/commerce/workbench/garment-detail';
 import * as sizing from '@/features/commerce/workbench/sizing';
 import { defaultPackageClient } from '@/gateways/commerce-package-gateway';
 import { Editor } from '@/features/commerce/workbench/Editor';
@@ -103,6 +104,18 @@ afterEach(() => {
 });
 
 describe('V2.1 editor', () => {
+  it('shows the motion and hem warning before a purchase and removes it for a verified full front', () => {
+    const { data, ready, initial, submit } = props('apparel-catalog');
+    ready();
+    initial.photos[0]!.garmentView = 'worn';
+    initial.apparel.productName = '三层吊带连衣裙';
+    initial.apparel.selected = ['hero', 'angles'];
+    render(<Editor {...data} />);
+    expect(screen.getAllByText(/核对开衩、拖尾时/)).toHaveLength(1);
+    set('第 1 张服装照片的视图', 'front');
+    expect(screen.queryByText(/核对开衩、拖尾时/)).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('uses the linked garment for each module instead of showing the sample shirt for uploaded trousers', async () => {
     const { data, ready, initial, submit } = props('apparel-catalog');
     ready();
@@ -130,12 +143,123 @@ describe('V2.1 editor', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/只影响面料与工艺微距/)).toBeVisible();
     fireEvent.change(within(dialog).getByLabelText(/宽度/), { target: { value: '24' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: '确认选区' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '仅标位置' }));
     expect(await screen.findByText(/已框选.*左侧/)).toBeVisible();
+    expect(screen.getByText(/已框选图/)).toHaveTextContent(/仅标位置，可能拍到框外/);
+    expect(screen.getByRole('button', { name: '查看面料与工艺微距的参考图 1' })).toBeVisible();
+    expect(screen.getByText('微距 · 仅标位置 · 图 1')).toBeVisible();
     click('调整微距选区');
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '使用整张' }));
     expect(await screen.findByRole('button', { name: '框选微距位置' })).toBeEnabled();
     expect(upload).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  async function seeRegion(action: string) {
+    click(action);
+    const dialog = await screen.findByRole('dialog');
+    const img = await within(dialog).findByRole('img', { name: '选区原图' });
+    Object.defineProperties(img, { naturalWidth: { value: 1000 }, naturalHeight: { value: 1500 } });
+    fireEvent.load(img);
+    return within(dialog);
+  }
+  it('keeps a real detail download local and adds a bound reference only by explicit request', async () => {
+    const { data, ready, upload, submit, create, initial } = props('apparel-catalog');
+    ready();
+    const copy = new File(['pixels'], '实拍局部.png', { type: 'image/png' });
+    const read = vi.spyOn(details, 'garmentDetail').mockResolvedValue(copy);
+    const save = vi.spyOn(sizing, 'saveFile').mockImplementation(() => {});
+    render(<Editor {...data} />);
+    const dialog = await seeRegion('框选微距位置');
+    fireEvent.click(dialog.getByRole('button', { name: '下载实拍局部' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(copy, expect.stringMatching(/\.png$/)));
+    expect(upload).not.toHaveBeenCalled();
+    fireEvent.change(dialog.getByLabelText(/宽度/), { target: { value: '26' } });
+    fireEvent.click(dialog.getByRole('button', { name: '添加局部并定位微距' }));
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    expect(read).toHaveBeenLastCalledWith(
+      data.gateway,
+      initial.photos[0]!.id,
+      expect.objectContaining({ w: 0.26 }),
+    );
+    await screen.findByText(/已框选.*左侧/);
+    expect(await screen.findByText(/已附选区实拍/)).toBeVisible();
+    expect(screen.queryByText(/可能拍到框外/)).toBeNull();
+    expect(screen.getByText('微距 · 图 2 局部，取自图 1')).toBeVisible();
+    click('查看面料与工艺微距的参考图 2');
+    const evidence = within(await screen.findByRole('dialog'));
+    expect(await evidence.findByRole('img', { name: '图 2 · 实拍局部，取自图 1' })).toBeVisible();
+    fireEvent.click(evidence.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    click(/选择第 2 张服装照片/);
+    expect(screen.getByLabelText('第 2 张服装照片的视图')).toBeDisabled();
+    expect(screen.getByText(/实拍局部，取自图 1，随原图一起移除/)).toBeVisible();
+    click(/选择第 1 张服装照片/);
+    const again = await seeRegion('调整微距选区');
+    expect(again.getByRole('button', { name: '添加局部并定位微距' })).toBeDisabled();
+    expect(again.getByText(/已添加这个局部/)).toBeVisible();
+    expect(again.getByRole('button', { name: '使用已附局部' })).toBeEnabled();
+    fireEvent.change(again.getByLabelText(/宽度/), { target: { value: '32' } });
+    fireEvent.click(again.getByRole('button', { name: '仅标位置' }));
+    expect(await screen.findByText(/可能拍到框外/)).toBeVisible();
+    expect(screen.queryByText(/已附选区实拍/)).toBeNull();
+    expect(screen.getByRole('button', { name: '查看面料与工艺微距的参考图 1' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '查看面料与工艺微距的参考图 2' })).toBeNull();
+    expect(upload).toHaveBeenCalledOnce();
+  });
+  it('can add a detail without requesting a macro but never from a closed dialog or replaced source', async () => {
+    const { initial, data, ready, upload, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.selected = ['hero', 'angles'];
+    let release!: (file: File) => void;
+    const read = vi.spyOn(details, 'garmentDetail').mockImplementation(
+      () =>
+        new Promise<File>((r) => {
+          release = r;
+        }),
+    );
+    render(<Editor {...data} />);
+    const dialog = await seeRegion('补充实拍细节');
+    fireEvent.click(dialog.getByRole('button', { name: '添加为局部参考' }));
+    expect(read).toHaveBeenCalledOnce();
+    fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => {
+      release(file('detail.png'));
+      await Promise.resolve();
+    });
+    expect(upload).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('shares ten references with logos while still allowing local evidence downloads', async () => {
+    const { initial, data, ready, upload } = props('apparel-catalog');
+    ready();
+    initial.photos.push(
+      ...Array.from({ length: 8 }, () => refPhoto(id(), 'product')),
+      refPhoto(id(), 'logo'),
+    );
+    render(<Editor {...data} />);
+    const dialog = await seeRegion('框选微距位置');
+    expect(dialog.getByRole('button', { name: '添加局部并定位微距' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: '下载实拍局部' })).toBeEnabled();
+    expect(dialog.getByText(/已满/)).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: '仅标位置' }));
+    expect(await screen.findByText(/已框选图/)).toHaveTextContent(/可能拍到框外/);
+    expect(screen.getByText(/已框选图/)).not.toHaveTextContent(/添加局部/);
+    expect(upload).not.toHaveBeenCalled();
+  });
+  it('allows a user to retry a rejected garment photo without replacing other images or submitting a plan', async () => {
+    const { data, ready, upload, create, submit } = props('apparel-catalog');
+    ready();
+    upload.mockRejectedValueOnce(new Error('参考图元数据保存失败，请稍后重试。')).mockResolvedValueOnce(id());
+    render(<Editor {...data} />);
+    const input = document.querySelector('[data-upload="product"] input[type=file]')!;
+    fireEvent.change(input, { target: { files: [file('夹克.png')] } });
+    click(await screen.findByRole('button', { name: /第 2 张上传失败/ }).then((b) => b.textContent!));
+    fireEvent.click(await screen.findByRole('button', { name: '重试这张' }));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    expect(create).not.toHaveBeenCalled();
     expect(submit).not.toHaveBeenCalled();
   });
   it('explains visible clothing under removed accessories before the order', async () => {

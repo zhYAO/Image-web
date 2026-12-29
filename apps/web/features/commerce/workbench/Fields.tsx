@@ -252,6 +252,7 @@ export function Pictures({
   hint,
   compact = false,
   focusFabric,
+  detailOnly,
 }: {
   form: Form;
   uploads: Uploads;
@@ -260,6 +261,7 @@ export function Pictures({
   hint?: string;
   compact?: boolean;
   focusFabric?: (id: string) => void;
+  detailOnly?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const replace = useRef<string | undefined>(undefined);
@@ -268,6 +270,7 @@ export function Pictures({
   const list = form.photos.filter((p) => p.role === role);
   const index = Math.max(0, Math.min(selected, list.length - 1));
   const current = list[index];
+  const linked = current?.id && list.some((p) => p.extract?.id === current.id);
   const multiple = list.length > 1;
   const queued = list.filter((p) => !p.id && !p.error).length;
   const otherError = list.findIndex((p, i) => i !== index && !!p.error);
@@ -360,7 +363,11 @@ export function Pictures({
           <ImagePlus size={23} />
           <span>
             上传{title}
-            <small>点击或拖入 JPG、PNG、WebP，每张不超过 10 MB</small>
+            <small>
+              {form.tool === 'apparel-catalog' && role === 'product'
+                ? '点击或拖入 JPG、PNG、WebP，单张最多 32 MB'
+                : '点击或拖入 JPG、PNG、WebP，每张不超过 10 MB'}
+            </small>
           </span>
         </button>
       )}
@@ -499,21 +506,32 @@ export function Pictures({
                 <select
                   aria-label={`第 ${index + 1} 张服装照片的视图`}
                   value={current.garmentView ?? 'auto'}
+                  disabled={!!current.extract}
                   onChange={(e) =>
                     uploads.setPhoto(current.key, { garmentView: garmentViewSchema.parse(e.target.value) })
                   }
                 >
                   {garmentViewSchema.options.map((view) => (
-                    <option key={view} value={view}>
+                    <option key={view} value={view} disabled={!!linked && view === 'detail'}>
                       {garmentViews[view]}
                     </option>
                   ))}
                 </select>
               </label>
             )}
+          {current.extract && (
+            <small>
+              实拍局部，取自图 {list.findIndex((p) => p.id === current.extract?.id) + 1}，随原图一起移除。
+            </small>
+          )}
+          {linked && <small>删除或替换这张图时，会同时移除从它提取的局部。</small>}
           {focusFabric && current.id && !current.error && (
             <button type="button" className={s.link} onClick={() => focusFabric(current.id!)}>
-              {form.apparel.fabricFocus?.id === current.id ? '调整微距选区' : '框选微距位置'}
+              {detailOnly
+                ? '补充实拍细节'
+                : form.apparel.fabricFocus?.id === current.id
+                  ? '调整微距选区'
+                  : '框选微距位置'}
             </button>
           )}
           {queued > 0 && (

@@ -86,3 +86,30 @@ describe('original canvas protection', () => {
     ).toBe(false);
   });
 });
+
+it('fills a small fabric gutter without blurring a second edge, never trims an extreme ratio or transparent design', async () => {
+  const source = await solid(200, 300, '#aaaaaa', [
+    [0, 0, 200, 16, '#ff0000'],
+    [0, 284, 200, 16, '#00ff00'],
+  ]);
+  const render = (
+    bytes: Uint8Array,
+    target: { width: number; height: number },
+    frame: import('@zimage/domain').CommerceFrame,
+  ) => renderCommerceImage(bytes, 'png', target, undefined, undefined, frame);
+  const detail = { fit: 'detail' } as const;
+  const cut = await render(source, { width: 150, height: 200 }, detail);
+  const center = await render(source, { width: 150, height: 200 }, { fit: 'cover', x: 0.5, y: 0.5 });
+  expect(Buffer.compare(cut.bytes, center.bytes)).toBe(0);
+  const wide = { width: 300, height: 100 };
+  const transparent = await solid(200, 300, '#aaaaaa', [[0, 0, 140, 16, '#ff0000']], 0);
+  for (const [bytes, target] of [
+    [source, wide],
+    // 21 rows on a 180 px scaled height would put 11/180 (>6%) on one edge.
+    [source, { width: 120, height: 159 }],
+    [transparent, { width: 150, height: 200 }],
+  ] as const) {
+    const safe = await render(bytes, target, { fit: 'contain' });
+    expect(Buffer.compare((await render(bytes, target, detail)).bytes, safe.bytes)).toBe(0);
+  }
+});

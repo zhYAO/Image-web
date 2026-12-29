@@ -2214,6 +2214,7 @@ button.garmentSource > svg {
   text-overflow: ellipsis;
 }
 .modalToolbar .choices button {
+  flex-basis: auto;
   min-width: 116px;
   padding-inline: 12px;
 }
@@ -2250,6 +2251,22 @@ button.garmentSource > svg {
   justify-content: center;
   width: 100%;
   object-fit: contain;
+}
+.detailControls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 14px;
+  background: var(--paper);
+  padding: 0 8px;
+}
+.detailControls small { flex-basis: 100%; }
+.detailControls .link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  min-height: 36px;
 }
 .garmentMarker {
   position: absolute;
@@ -2330,7 +2347,6 @@ button.garmentSource > svg {
     grid-area: 2 / 1 / 3 / -1;
   }
   .modalToolbar .choices button {
-    flex-basis: auto;
     min-width: 0;
     padding-inline: 2px;
     font-size: 12px;
@@ -2470,6 +2486,57 @@ button.garmentSource > svg {
   }
 }
 
+/* Captions and controls must not hide real stitches or the selected area. */
+.viewer:has(.detailControls) {
+  align-items: start;
+}
+.viewer:has(.detailControls) figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.viewer:has(.detailControls) figure figcaption {
+  position: static;
+  padding: 5px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: transparent;
+  box-shadow: none;
+}
+.viewer:has(.detailControls) .garmentMarker {
+  grid-area: 2 / 1 / 3 / 2;
+}
+.viewer:has(.detailControls) .icon { align-self: center; }
+.viewer:has(.detailControls) figure .preview {
+  height: clamp(160px, 100dvh - 442px, 700px);
+}
+@media (max-width: 930px) {
+  .modal:has(.detailControls) .film:has(> :only-child) { display: none; }
+}
+@media (max-width: 760px) {
+  .modal:has(.viewer) .modalToolbar .choices { flex-wrap: wrap; }
+  .viewer + .group .choices:has(button:nth-child(4)) button {
+    font-size: 12px;
+    padding-inline: 1px;
+  }
+}
+@media (max-width: 599px) {
+  .viewer:has(.detailControls) figure:first-of-type,
+  .viewer:has(.detailControls) figure + figure {
+    grid-row: 1;
+    grid-column: auto;
+  }
+  .viewer:has(.detailControls) figure .preview {
+    height: clamp(120px, min(62vw, 100dvh - 493px), 340px);
+  }
+  .viewer:has(.detailControls) .icon { grid-row: 2; }
+  .viewer:has(.detailControls) .icon:disabled { display: none; }
+  .viewer .detailControls {
+    padding: 0 3px;
+    gap: 0 8px;
+  }
+  .viewer .detailControls .link { font-size: 12px; }
+}
 .bindings summary {
   font-size: 15px;
   font-weight: 600;
@@ -2510,6 +2577,67 @@ button.garmentSource > svg {
   cursor:crosshair;
   overflow:hidden;
   line-height:0;
+}
+.regionControls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 18px;
+}
+.regionControls label {
+  display: grid;
+  grid-template-columns: 5.8em minmax(0, 1fr);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.modal .regionControls input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  height: 32px;
+  accent-color: var(--brand);
+}
+.regionTools {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.modal[open]:has(.regionControls) {
+  gap: 12px;
+}
+.modal:has(.regionControls) .regionOuter { margin: 0; }
+.modal:has(.regionControls) .regionSource {
+  max-height: clamp(144px, 100dvh - 464px, 45dvh);
+}
+@media (max-width: 599px) {
+  .modal[open]:has(.regionControls) {
+    padding: 12px;
+    gap: 8px;
+    max-height: calc(100dvh - 24px);
+  }
+  .regionControls {
+    gap: 0 16px;
+  }
+  .regionControls label {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 13px;
+  }
+  .regionTools .inline,
+  .regionControls + .inline {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .regionTools button:only-child { grid-column: 1/-1; }
+  .modal:has(.regionControls) .inline button {
+    min-height: 42px;
+    font-size: 13px;
+    padding: 6px 2px;
+    text-wrap: balance;
+  }
+  .modal:has(.detailFit) .viewer:not(:has(figure + figure)) .preview {
+    height: clamp(164px, 100dvh - 480px, 510px);
+  }
 }
 .regionSource { max-height:45dvh; max-width:100%; width:auto; height:auto; pointer-events:none; }
 .regionImage > span:last-child {

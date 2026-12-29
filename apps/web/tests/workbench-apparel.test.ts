@@ -128,7 +128,7 @@ describe('garment photography', () => {
     expect(buildPlan(a).apparel).toEqual(t.apparel);
     expect(chargeableSlots(a, buildPlan(a))).toHaveLength(4);
     a.apparel.legacyCamera = false;
-    expect(buildPlan(a).apparel?.presentation?.version).toBe(7);
+    expect(buildPlan(a).apparel?.presentation?.version).toBe(10);
   });
 });
 
@@ -191,7 +191,7 @@ describe('evidence-driven garment constraints', () => {
   it('lays out trousers and sets automatically, without inflating hips or rotating an unknown front into view', () => {
     const f = bottoms();
     const plan = buildPlan(f);
-    expect(plan.apparel!.presentation!.version).toBe(7);
+    expect(plan.apparel!.presentation!.version).toBe(10);
     const [hero, angle] = prompts(plan);
     expect(hero).toContain('垂直俯拍');
     expect(hero).toContain('背面');
@@ -450,7 +450,7 @@ it('keeps the same side of side-rear trousers facing the lens and does not displ
   d.photos[0]!.garmentView = 'side';
   d.description = '';
   const p = buildPlan(d);
-  expect(p.apparel!.presentation!.version).toBe(7);
+  expect(p.apparel!.presentation!.version).toBe(10);
   const [hero, angle] = prompts(p);
   for (const t of [hero, angle]) {
     expect(t).toContain('侧后');

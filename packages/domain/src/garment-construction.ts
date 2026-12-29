@@ -1,0 +1,275 @@
+import {
+  garmentExtractKey,
+  type GarmentPresentation,
+  type GarmentShot,
+  type GarmentView,
+} from './commerce-apparel';
+
+type Kind = GarmentPresentation['garment'];
+type Support = Exclude<GarmentPresentation['heroStyle'], 'auto'> | 'model';
+type Construction = {
+  check: string;
+  photo: string;
+  flatCover?: boolean;
+  hangingDress?: boolean;
+  hem?: 'natural' | 'designed' | 'conditional';
+  motion?: boolean;
+  caution?: string;
+  rearPants?: boolean;
+  trousers?: boolean;
+  strapless?: boolean;
+  openNeck?: boolean;
+};
+
+// Only the target noun selects a construction. A styling brief may mention
+// many unrelated articles. A named feature is a cue to check, not proof.
+export function garmentConstruction(
+  kind: Kind,
+  name: string,
+  view: GarmentView,
+  request: string,
+  intent?: { positive: string },
+): Construction | undefined {
+  if (kind === 'set') return;
+  const knit =
+    /针织|毛衣|镂空|钩花|钩织|蕾丝|羊绒|罗纹|编织|\b(?:knit(?:ted|wear)?|crochet|lace|sweater)\b/iu.test(
+      name,
+    );
+  const placket = /开衫|衬[衣衫]|扣衫|门襟|cardigan|\b(?:blouse|shirt)\b/iu.test(name);
+  const coat =
+    /风衣|外套|夹克|茄克|大衣|棉服|羽绒|西装|皮衣|冲锋衣|\b(?:coat|jacket|parka|blazer|trench)\b/iu.test(
+      name,
+    );
+  const belt = /腰带|系带|束带|绑带|系结|束腰|belted|tie[- ]waist/iu.test(name);
+  const skirt = intent
+    ? !/\bdress[- ](?:shirts?|pants?|trousers|shorts)\b/iu.test(name) &&
+      /裙|旗袍|\b(?:skirt|(?:sun|maxi|mini|midi)?dress|gown)\b/iu.test(name)
+    : /裙|skirt|dress\b|gown/iu.test(name);
+  const uncertain = view === 'worn' || view === 'auto';
+  if (kind === 'bottom' && !skirt && /裤|牛仔|jeans|trousers|pants|shorts|denim/iu.test(name)) {
+    const unrolled =
+      /(?:无|没有|不要|不做|取消|不带|放下|放开|禁止)(?:再|将|把)?(?:裤脚|裤口)?(?:卷边|翻边|卷裤脚|卷起|翻折)|\b(?:unrolled|uncuffed|no cuffs?)\b/iu.test(
+        request,
+      );
+    return {
+      rearPants: !!intent && view === 'back',
+      trousers: true,
+      check: '比较两只裤脚的翻折宽度、洗水及口袋位置，区分外翻层和一道缝线。',
+      photo:
+        (unrolled
+          ? '保持原始长度与未翻起的裤脚收边，不增折层。'
+          : '先逐只核对裤口。实拍有翻折时，裤长量到折线，照实保留翻起的整条布层、内外色差、上沿和下折线的间隔，不能熨成一道车线或放长裤管。没有翻折则沿用原边。') +
+        (view === 'back' ? '按后腰、育克线与后袋的相对位置还原，口袋不随着人体弯曲，洗水不左右复制。' : ''),
+    };
+  }
+  if ((kind === 'dress' || kind === 'bottom') && skirt && !coat) {
+    const strapless = !!intent && /抹胸|无肩带|无吊带|strapless|bandeau/iu.test(name);
+    const motion =
+      !!intent &&
+      /(?:保留|保持|表现|拍出|需要|希望|让|要有|呈现|展示|带有).{0,10}(?:风吹|飘动|飞扬|扬起|飘起|飘逸感|动态|动感)|(?:裙摆|裙角)(?:随风|飘动|飞扬|扬起)|\b(?:windswept|blowing in the wind|keep (?:the )?motion)\b/iu.test(
+        intent.positive,
+      );
+    const designed =
+      !!intent &&
+      /开[叉衩]|拖尾|高低[摆边]|前短后长|不等长|非对称|不对称|燕尾|包臀|鱼尾|裹身|公主蓬|蓬蓬|撑裙|撑开|展开裙摆|摆开|\b(?:slit|train|asymmetri\w*|high.low|mermaid|wrap dress)\b/iu.test(
+        name + '。' + intent.positive,
+      );
+    return {
+      flatCover: kind === 'dress' && !motion && (view === 'worn' || (!!intent && view === 'auto')),
+      hangingDress: kind === 'dress' && !motion && !strapless,
+      strapless,
+      motion,
+      hem: intent && !motion && uncertain ? (designed ? 'designed' : 'natural') : undefined,
+      caution:
+        intent && uncertain
+          ? '手提、走动或风吹可能遮住真实裙边。核对开衩、拖尾时，请补一张静止全貌。'
+          : undefined,
+      check: '沿腰线检查裙片的交叠和收边，确认开衩、透光和拖尾有实拍依据。',
+      photo:
+        '保留可追踪到缝边的真实开衩、裹片及不等长设计。亮暗交界、风吹或手提露出的空隙无法证明剪裁，沿已有褶向让裙片自然相叠。若有肩带或落肩袖带，分别追踪连接点，不合并或补带。',
+    };
+  }
+  if ((kind === 'top' || kind === 'dress') && coat) {
+    return {
+      check: '核对领口、拉链、暗门襟、袋口与袖袢。' + (belt ? '检查腰带的两端和穿绕顺序。' : ''),
+      photo:
+        '分开核对领部扣袢、衣身开合、袋口和袖口。按实拍保留拉链止点、露出的扣位和原有拼缝，暗门襟不增明扣，不把反光当成新接缝。' +
+        (belt ? '按原穿绕方式追踪带尾至各自端点，保持结的位置、宽度和长短差，不加环扣。' : '') +
+        (intent ? '斜看时新露出的袖口或门襟窄边只延续可见材质，未见的暗扣、明扣、袋口与标签不露出。' : ''),
+    };
+  }
+  if (intent && !name && (kind === 'dress' || kind === 'auto' || kind === 'bottom')) {
+    return {
+      hem: uncertain ? 'conditional' : undefined,
+      check: '先对照可见面和实际品类，再检查收边、开合与层次。',
+      photo:
+        '若为裙装，区分已缝制的裙片边缘和姿态造成的临时褶缝。若为裤装，保留裤脚原有的翻折状态。其他款式按实拍的下摆和开合处理。',
+    };
+  }
+  if (kind !== 'top' || (!knit && !placket)) return;
+  const openNeck =
+    !!intent &&
+    uncertain &&
+    /开衫|cardigan/iu.test(name) &&
+    !/假两件|连缀|拼接内搭|一体(?:式|成型)|两件套|mock.layer|built.in/iu.test(name) &&
+    !/(?:保留|带上|包括|搭配|留下|连同).{0,8}(?:内搭|内衬|背心|打底)|\bkeep (?:the )?(?:camisole|inner layer|lining)\b/iu.test(
+      intent.positive,
+    );
+  return {
+    openNeck,
+    caution: openNeck ? '对照领口区分内搭与连缀花边。遮住的扣件、袖口和印花建议补近照。' : undefined,
+    flatCover: knit && view === 'worn',
+    check:
+      (placket ? '对照每组扣件的位置、组间空白和门襟方向。' : '') +
+      (knit ? '核对透空、花边宽度和纹样重复位置。' : '核对口袋和袋盖的原始轮廓。'),
+    photo:
+      (placket
+        ? '把可见扣位当作固定点，沿门襟逐段核对数量、组内小间距和组间留空，不重排成等距，不增加下摆末扣。'
+        : '') +
+      (knit
+        ? '保留原针路与透空，分清缝在衣物上的花边和领口后方的独立内搭。沿实物保持花型疏密、层数、袖口与下摆的宽度。'
+        : '沿可见缝线核对袋盖、口袋和衣摆，不补第二套对称结构。'),
+  };
+}
+
+type Capture = {
+  subject?: Construction;
+  support?: Support;
+  locked: boolean;
+  version: GarmentPresentation['version'];
+  instructions: string;
+  id: GarmentShot;
+  view: GarmentView;
+  kind: Kind;
+};
+// An unverified outer seam can stay out of view without inventing a plain or matching sleeve.
+function positionSleeves(text: string) {
+  if (
+    /无袖|背心|马甲|吊带|抹胸|双袖|左右袖|两(?:边|侧|只)?袖|(?:禁止|不要|不能|不可|不许|避免|保持|保留|不转|不动).{0,6}袖|袖.{0,5}(?:不动|不要|不得|保持|朝外)|\b(?:sleeveless|strapless|vest|tank top|both sleeves|keep the sleeves|(?:not|never|avoid).{0,16}sleeves?)\b/iu.test(
+      text,
+    )
+  )
+    return '';
+  return '如果一侧外袖的装饰能看清、另一侧被遮挡或转向背后，把未核实的外袖面轻轻转向衣身后侧，只露可见的内袖面，完整保留袖长和真实袖口。两袖的外沿不要为构图对称而同时翻向镜头。两侧装饰都确有依据时照实保留。';
+}
+export function constructionNotes({
+  subject,
+  support,
+  locked,
+  id,
+  view,
+  kind,
+  version,
+  instructions,
+}: Capture) {
+  if (id === 'fabric') return;
+  const staticShot = id !== 'outfit' && !locked && !subject?.motion;
+  const precise = version >= 9;
+  return [
+    staticShot &&
+      precise &&
+      kind === 'top' &&
+      (view === 'worn' || view === 'auto') &&
+      '若有衣袖，独立核对两袖。仅一侧可见的条带、贴饰和开口只在有依据的一侧出现，不向另一袖镜像。' +
+        (id === 'angles'
+          ? '若有单侧装饰，优先让已证实的条带所在侧靠近镜头，未看清的一侧自然收在远处。'
+          : version >= 10 && support === 'volume'
+            ? positionSleeves(instructions)
+            : ''),
+    staticShot &&
+      precise &&
+      subject?.trousers &&
+      view === 'side' &&
+      support === 'hanger' &&
+      '以近侧裤管的外缝定位，远侧裤脚平行错开，不能只露细线。同长款两道下沿在同一高度，各见一段完整收边，两处独立接缝都清楚可辨，裤脚离地。',
+    staticShot && subject?.hem && restingHem(subject.hem, support),
+    staticShot &&
+      subject?.rearPants &&
+      support === 'flat' &&
+      '整条裤子脱下平放。后腰到大腿铺成一张薄而宽的平整布片，可见的后袋与育克线共面。两条裤腿同样平顺，后膝处不留屈腿堆褶。只保留实拍的磨白和永久压纹。',
+    staticShot &&
+      !subject?.hem &&
+      subject?.hangingDress &&
+      '按无风、无人提拉的静止状态陈列，裙身从腰线顺中轴收落，两侧不飘起，最低边缘收在衣身下方。',
+    staticShot &&
+      support === 'flat' &&
+      kind === 'bottom' &&
+      '移除蹬地、屈膝和步态压出的褶串，衣内无填充，接缝与折叠层保留本来的厚度。',
+    staticShot &&
+      subject?.strapless &&
+      support === 'hanger' &&
+      '无肩带款用两只软夹从上缘稳定承托，不补吊带、不刺穿衣片。',
+    staticShot &&
+      subject?.openNeck &&
+      '开衫单独陈列。沿两条前襟连续追踪到交接处，领口内的空隙只见本件内侧。不要把另一件衣服画成横跨开口的衬片，缝接在边缘的花边照实保留。对照可见裁片，不左右复制印花，遮挡处借自然垂褶收住。',
+    subject?.photo,
+    id !== 'outfit' &&
+      kind !== 'set' &&
+      (view === 'worn' || view === 'auto') &&
+      '如有人穿着，沿肩缝、袖窿和实际收边分离目标单品。独立内搭、挂包、手臂和饰品不并入领口或衣片。成衣自带的贴边和连缀设计保留。遮挡处沿已知轮廓自然过渡，不补猜花样。',
+  ]
+    .filter(Boolean)
+    .join('');
+}
+
+function restingHem(hem: NonNullable<Construction['hem']>, support?: Support) {
+  if (hem === 'conditional')
+    return '若为裙装且有手提或风吹痕迹，仅理顺临时褶缝，按可见的结构陈列，保留有依据的开衩与长短差。';
+  const settle =
+    hem === 'designed'
+      ? '静止展示真实剪裁。让整件不受外力，按实拍保留真实开衩、裹片或长短差，原有裙量按结构展开，不人为收口或拉平。'
+      : '按静止的实物整理。如有手提或风吹，把扬起的布片放回。沿原腰褶排出连续纵褶，裙量收在褶里。无褶款按原有裁片线理顺，不添加褶裥。两侧顺势向下，裙片自然重叠，即使有真实开口也只露相叠的窄缝。除有明确缝边的设计外，下缘接近同一高度形成松缓浅弧，无飞起的尾角。';
+  const placement =
+    support === 'hanger'
+      ? '下摆离地，下方保留约一成画幅的干净留白。'
+      : support === 'flat' && hem !== 'designed'
+        ? '顺着中轴轻柔贴底，保持原宽，不向两侧拉开。'
+        : '';
+  return settle + placement;
+}
+
+export function extractNotes(
+  p: GarmentPresentation,
+  shot: GarmentShot,
+  source: number,
+  allowed?: (view: GarmentView) => boolean,
+) {
+  const focus = shot === 'fabric' ? p.fabricFocus : undefined;
+  const photos = p.inputs;
+  const lines = photos.flatMap(({ extract }, i) => {
+    if (!extract) return [];
+    const parent = photos.findIndex((v) => v.id === extract.id);
+    if (parent < 0 || (allowed && !allowed(photos[parent]!.view))) return [];
+    const { x, y, w, h } = extract.box;
+    const pct = (a: number) => Math.round(1000 * a) / 10 + '%';
+    const primary =
+      shot === 'fabric' && (focus ? garmentExtractKey(focus) === garmentExtractKey(extract) : source === i);
+    return [
+      '第' +
+        (i + 1) +
+        '张是第' +
+        (parent + 1) +
+        '张的实拍裁片，左上角(' +
+        pct(x) +
+        ',' +
+        pct(y) +
+        ')，宽' +
+        pct(w) +
+        '、高' +
+        pct(h) +
+        '。' +
+        (primary
+          ? '以这张实拍裁片限定取景和纹理，参照全图辨别朝向，不扩大到选区外。'
+          : shot === 'fabric'
+            ? '仅供定位，不能覆盖已选取景。'
+            : p.version >= 9
+              ? '裁片只说明该处的材质、边界与构造，不复制穿着姿态、折痕或光斑。整件比例仍按全图，保持真实的褶裥与工艺。'
+              : '只核对此处的结构与相对位置，完整廓形按全图。'),
+    ];
+  });
+  if (focus)
+    lines.push(
+      '选区外的人体、头发、领口或其他结构不进画面。仅用已有布面填满四边，保留中央工艺原有的宽度、方向和终止点，不延长、增织或补花。',
+    );
+  return lines.join('');
+}

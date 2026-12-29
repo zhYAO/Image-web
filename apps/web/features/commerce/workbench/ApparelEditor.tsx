@@ -11,8 +11,10 @@ import {
   garmentSlotFrame,
   garmentViews,
   garmentFocusLabel,
+  garmentExtractKey,
   hasSizing,
   type ApparelModuleId,
+  type ProductRegion,
 } from '@zimage/domain';
 import {
   Download,
@@ -37,7 +39,8 @@ import {
   Reference,
   type EditorFields,
 } from './Fields';
-import { sizePhotoId, moved, type Form } from './draft';
+import { GarmentDetailActions } from './GarmentDetailActions';
+import { garmentVersion, sizePhotoId, moved, type Form } from './draft';
 import { selectedApparel } from './plans';
 import { messageOf, uploadLimit } from './uploads';
 import { originalBlob, renderSize, saveFile } from './sizing';
@@ -252,6 +255,20 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
   const area = apparel.fabricFocus;
   const focusPhoto = focusId && form.photos.find((p) => p.id === focusId && p.role === 'product' && !p.error);
   const hasPhoto = !apparel.legacyCamera && form.photos.some((photo) => photo.role === 'product');
+  // A detail from another photo or a previous box is not the active macro.
+  function attachedTo(id: string, box: ProductRegion) {
+    const key = garmentExtractKey({ id, box });
+    return form.photos.find(
+      (p) =>
+        p.role === 'product' &&
+        p.id &&
+        !p.error &&
+        p.purpose !== 'excluded' &&
+        p.extract &&
+        garmentExtractKey(p.extract) === key,
+    );
+  }
+  const attached = area && attachedTo(area.id, area.box);
   const frameOf = (id: ApparelModuleId) => {
     const part = plan?.apparel?.modules.find((m) => m.id === id);
     const slotId = part?.kind === 'ai' ? part.slotId : undefined;
@@ -260,11 +277,30 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
       plan?.slots.find((s) => s.id === slotId),
       plan?.brief.description,
     );
+    const presentation = plan?.apparel?.presentation;
+    const inputs = presentation?.inputs;
+    const macro = id === 'fabric' && frame?.focus && presentation && presentation.version >= 8;
+    const origin = frame && '图 ' + (frame.index + 1);
+    if (macro && attached && inputs) {
+      const index = inputs.findIndex((p) => p.id === attached.id);
+      if (index >= 0) {
+        const photo = '图 ' + (index + 1);
+        return {
+          frame,
+          slotId,
+          input: inputs[index],
+          index,
+          label: photo + ' · 实拍局部，取自' + origin,
+          hint: '微距 · ' + photo + ' 局部，取自' + origin,
+        };
+      }
+    }
     const index =
       id === 'size' ? plan?.brief.productReferenceIds.indexOf(sizePhotoId(form) ?? '') : frame?.index;
-    const input = index === undefined ? undefined : plan?.apparel?.presentation?.inputs[index];
+    const input = index === undefined ? undefined : inputs?.[index];
     const label = index !== undefined && input ? '图 ' + (index + 1) + ' · ' + garmentViews[input.view] : '';
-    return { frame, slotId, input, index, label };
+    const hint = frame && (macro ? '微距 · 仅标位置' : frame.title) + ' · ' + origin;
+    return { frame, slotId, input, index, label, hint };
   };
   const preview = source && frameOf(source);
   const editing = edit && frameOf(edit);
@@ -273,6 +309,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
   const selected = selectedApparel(form);
   const cover = frameOf('hero').frame;
   const angle = frameOf('angles').frame;
+  const caution = cover?.caution ?? angle?.caution;
   const excluded = [...new Set(selected.flatMap((id) => frameOf(id).frame?.layers?.labels ?? []))];
   const sameSetup =
     cover &&
@@ -280,11 +317,12 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
     cover.index === angle.index &&
     !angle.oblique &&
     cover.support === angle.support &&
-    (cover.support === 'hanger' || cover.support === 'flat');
-  const canFocus =
-    selected.includes('fabric') &&
-    !apparel.legacyCamera &&
-    (form.previousPlan?.apparel?.presentation?.version ?? GARMENT_PHOTO_VERSION) >= 3;
+    (cover.support === 'hanger' || cover.support === 'flat' || cover.support === 'volume');
+  const version = garmentVersion(form);
+  const previousVersion = form.previousPlan?.apparel?.presentation?.version;
+  const removeDetails = !!previousVersion && previousVersion < 8 && form.photos.some((p) => p.extract);
+  const canFocus = selected.includes('fabric') && !apparel.legacyCamera && version >= 3;
+  const canExtract = !apparel.legacyCamera && version >= 8;
   const sizing = hasSizing(apparel);
   const room = uploadLimit(form, 'product') - form.photos.filter((p) => p.role === 'product').length;
   function focusTable() {
@@ -310,7 +348,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
           form={form}
           uploads={uploads}
           hint={'必填 · 还可上传 ' + room + ' 张'}
-          focusFabric={canFocus ? selectFocus : undefined}
+          focusFabric={canFocus || canExtract ? selectFocus : undefined}
+          detailOnly={!canFocus}
           compact
         />
         {canFocus && area && (
@@ -319,16 +358,36 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
               已框选图{' '}
               {form.photos.filter((p) => p.role === 'product').findIndex((p) => p.id === area.id) + 1} ·{' '}
               {garmentFocusLabel(area.box)}
+              {canExtract && (attached ? ' · 已附选区实拍' : ' · 仅标位置，可能拍到框外。')}
             </small>
             <button type="button" className={s.link} onClick={() => update({ fabricFocus: undefined })}>
               清除微距选区
             </button>
           </div>
         )}
-        {canFocus && focusPhoto && focusId && (
+        {(canFocus || canExtract) && focusPhoto && focusId && (
           <SubjectRegion
             key={focusId}
             fabric
+            detailOnly={!canFocus}
+            hasDetail={(box) => !!attachedTo(focusId, box)}
+            actions={
+              canExtract
+                ? (box, size) => (
+                    <GarmentDetailActions
+                      key={form.id + garmentExtractKey({ id: focusId, box })}
+                      id={focusId}
+                      box={box}
+                      size={size}
+                      form={form}
+                      uploads={uploads}
+                      focus={canFocus}
+                      room={room}
+                      close={() => selectFocus(undefined)}
+                    />
+                  )
+                : undefined
+            }
             gateway={uploads.gateway}
             photo={{ ...focusPhoto, region: area?.id === focusId ? area.box : undefined }}
             canSplit={false}
@@ -339,7 +398,10 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
             }}
           />
         )}
-        <small className={s.fileLimit}>JPG / PNG / WebP · 单张 ≤ 10 MB · 照片与 Logo 合计最多 10 张</small>
+        <small className={s.fileLimit}>
+          照片与 Logo 合计最多 10 张。服装照不超过 32 MB、3600 万像素，超过 10 MB 会在本机等比缩小副本。Logo
+          不超过 10 MB。
+        </small>
         {apparel.legacyCamera ? (
           <div className={s.group}>
             <small>此任务沿用旧版机位。切换后按所选 AI 模块重新报价。</small>
@@ -351,6 +413,24 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
           <small>
             同款同色放在一起。请标明背面、侧面和局部图。穿搭照请写清目标单品，需要核实的遮挡部位请补图。
           </small>
+        )}
+        {previousVersion && previousVersion < GARMENT_PHOTO_VERSION && !apparel.legacyCamera && (
+          <div className={s.group}>
+            <small>
+              {apparel.latestCamera
+                ? '新版会按实物安排机位，已选 AI 图将重新报价。' +
+                  (removeDetails ? '恢复前请先移除新增的实拍局部。' : '')
+                : '此任务沿用原拍摄方式。升级后会重新安排机位，已选 AI 图将重新报价。'}
+            </small>
+            <button
+              type="button"
+              className={s.secondary}
+              disabled={!!apparel.latestCamera && removeDetails}
+              onClick={() => update({ latestCamera: !apparel.latestCamera })}
+            >
+              {apparel.latestCamera ? '恢复原拍摄方式' : '升级拍摄方式'}
+            </button>
+          </div>
         )}
         <Pictures title="透明 PNG Logo（选填）" role="logo" form={form} uploads={uploads} />
         <div className={s.double}>
@@ -466,6 +546,11 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
             ? '缩略图为拍摄依据，点击可核对原图。勾选需要的模块，用箭头调序。'
             : '独立勾选模块，使用上下箭头调序。选中项按当前顺序自动编号。'}
         </p>
+        {caution && (
+          <p className={s.muted} role="status">
+            {caution}
+          </p>
+        )}
         {excluded.length > 0 && (
           <p className={s.muted} role="status">
             按拍摄要求会分开处理{excluded.join('、')}
@@ -474,7 +559,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
         )}
         {sameSetup && (
           <p className={s.muted} role="status">
-            首屏和版型两张都按图 {cover.index + 1} {cover.support === 'hanger' ? '挂拍' : '平铺'}
+            首屏和版型两张都按图 {cover.index + 1}{' '}
+            {cover.support === 'hanger' ? '挂拍' : cover.support === 'flat' ? '平铺' : '立体棚拍'}
             ，画面可能相似。可换首屏展示方式、补充其他视图或只选其中一张。
           </p>
         )}
@@ -483,7 +569,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
             const shot = APPAREL_SHOTS[id];
             const on = selected.includes(id);
             const render = id === 'size';
-            const { frame, slotId, input, index, label } = frameOf(id);
+            const { frame, slotId, input, index, label, hint } = frameOf(id);
             const Icon = icons[id];
             return (
               <div key={id} className={s.line} data-active={on}>
@@ -538,9 +624,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
                         unit && <small>{unit} 积分/张</small>
                       )}
                     </div>
-                    <span className={s.hint}>
-                      {frame ? `${frame.title} · 图 ${frame.index + 1}` : apparel.edits[id] || shot.caption}
-                    </span>
+                    <span className={s.hint}>{hint || apparel.edits[id] || shot.caption}</span>
                     {frame && apparel.edits[id] && <span className={s.hint}>{apparel.edits[id]}</span>}
                   </div>
                   <button
