@@ -694,6 +694,38 @@ describe('inspection before purchase', () => {
     expect(identity).toBeDisabled();
     expect(submit).not.toHaveBeenCalled();
   });
+  it('shows the other views but only confirms against the matching full photo', async () => {
+    const d = draft('apparel-catalog', 2);
+    d.apparel.selected = ['hero', 'angles'];
+    d.apparel.productName = '拼色夹克';
+    d.photos[0]!.garmentView = 'front';
+    d.photos[1]!.garmentView = 'back';
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    d.retouchMode = 'first';
+    const task = completed(d);
+    const expiry = new Date(Date.now() + 600_000).toISOString();
+    task.runs[0]!.items[0]!.assetExpiresAt = expiry;
+    task.referenceExpiresAt = Object.fromEntries(d.photos.map((p) => [p.id!, expiry]));
+    const { gateway, props, submit } = setup(task);
+    gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+    render(<TaskPage {...props} />);
+    const panel = within(await screen.findByRole('region', { name: '对照美化图' }));
+    const select = panel.getByLabelText('切换实拍原片');
+    const identity = () => panel.getByRole('checkbox', { name: /款式/ });
+    await waitFor(() => expect(panel.getAllByRole('img')).toHaveLength(2));
+    for (const img of panel.getAllByRole('img')) fireEvent.load(img);
+    fireEvent.click(identity());
+    fireEvent.change(select, { target: { value: '1' } });
+    fireEvent.load(await panel.findByAltText('美化前的实拍原片'));
+    expect(identity()).not.toBeChecked();
+    expect(identity()).toBeDisabled();
+    expect(panel.getByText(/切回图 1/)).toBeVisible();
+    fireEvent.change(select, { target: { value: '0' } });
+    fireEvent.load(await panel.findByAltText('美化前的实拍原片'));
+    expect(identity()).toBeEnabled();
+    expect(identity()).not.toBeChecked();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('compares both decoded images, records approval without spending, and quotes only the remaining scene', async () => {
     const { gateway, task, props, submit } = pair();
     const guide = id();

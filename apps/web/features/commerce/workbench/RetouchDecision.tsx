@@ -94,7 +94,10 @@ export function RetouchDecision({
   const marks = picture?.slot?.shoot?.styling?.marks;
   const markCheck = !approved && checkMarks(marks, picture?.proof?.inspection?.source.marks);
   const productIds = source.brief.productReferenceIds;
-  const first = picture && comparisons(task, picture).find((p) => productIds.includes(p.id))?.id;
+  const matching = picture ? comparisons(task, picture).filter((p) => productIds.includes(p.id)) : [];
+  const first = matching[0]?.id;
+  const labelFor = (id: string) =>
+    (task.apparel && matching.find((p) => p.id === id)?.label) ?? '图 ' + (productIds.indexOf(id) + 1);
   const originals = first ? [first, ...productIds.filter((id) => id !== first)] : productIds;
   const ref = originals[index] ?? originals[0]!;
   const requiredRefs = [
@@ -109,7 +112,8 @@ export function RetouchDecision({
     (!!sample && sample.status === 'succeeded' && !Number.isFinite(Date.parse(sample.assetExpiresAt ?? '')));
   const missing = expiredRef || unverified;
   const comparable = validSample && !deadlinePassed(task.referenceExpiresAt?.[ref]);
-  const ready = !held && !!choice && original === ref && decoded && !missing && !approved;
+  const supporting = ref !== originals[0];
+  const ready = !held && !!choice && !supporting && original === ref && decoded && !missing && !approved;
   const inspected = ready && identity && view;
   const resetChecks = () => {
     checkIdentity(false);
@@ -228,7 +232,7 @@ export function RetouchDecision({
                 >
                   {originals.map((id, n) => (
                     <option key={id} value={n}>
-                      图 {productIds.indexOf(id) + 1}
+                      {labelFor(id)}
                     </option>
                   ))}
                 </select>
@@ -316,7 +320,13 @@ export function RetouchDecision({
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
         <>
-          {!missing && !held && !ready && <small>请等实拍和美化原画都显示后再核对。</small>}
+          {!missing && !held && !ready && (
+            <small role="status">
+              {supporting
+                ? '这是辅助照片，请切回图 ' + (productIds.indexOf(originals[0]!) + 1) + ' 对照该机位后再确认。'
+                : '请等实拍和美化原画都显示后再核对。'}
+            </small>
+          )}
           <label className={v.confirmation}>
             <input
               type="checkbox"
