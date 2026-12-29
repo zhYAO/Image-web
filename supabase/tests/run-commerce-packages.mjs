@@ -1,5 +1,6 @@
 // Run only against a disposable local database; never accepts a remote URL.
 import fs from "node:fs";
+import { retouchConcurrency } from "./commerce-retouch-concurrency.mjs";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { default: EmbeddedPostgres } = await import(
@@ -250,8 +251,8 @@ create function public.finish() returns text language sql as $$select 'finished'
       if (attempts.rows[0].n !== 1) throw Error('Diagnostic exceeded one attempt');
     }
     console.log('DIAGNOSTIC_TWO_CONNECTION_PASS: one attempt per slot; duplicate receipt idempotent; lost acknowledgement never resends');
-
-
+    phase='two_connection_retouch';
+    await retouchConcurrency(client, second);
   }finally{await second.end();}
   console.log("SQL_ASSERTIONS_PASS", count);
   console.log("PASS", count, (await db.query("select version()")).rows);
