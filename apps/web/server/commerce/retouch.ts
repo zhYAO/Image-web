@@ -92,9 +92,10 @@ export function guardAdoption(task: CommerceTask, plan: CommercePlan, expectedRe
     task.retouch?.stage !== 'preview'
   )
     conflict();
-  const { version, mode, sampleId, goal, guideSlotIds } = r;
-  if (!isDeepStrictEqual({ version, mode, sampleId, goal, guideSlotIds, stage: 'preview' }, task.retouch))
-    conflict();
+  const { version, mode, sampleId, goal, guideSlotIds, approvedOriginalIds } = r;
+  const expected = { version, mode, sampleId, goal, guideSlotIds, stage:'preview',
+    ...(approvedOriginalIds && { approvedOriginalIds }) };
+  if (!isDeepStrictEqual(expected, task.retouch)) conflict();
   proofSource(task, r);
 }
 

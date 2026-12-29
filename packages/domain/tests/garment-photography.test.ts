@@ -290,9 +290,12 @@ describe('retouching follows the garment evidence', () => {
   it('withholds the guide on other faces, constrained retakes, close views and full reference sets', () => {
     const goal = catalog('外套',[front,back],['hero','angles','fabric']);
     expect(retouchRoute(goal,'first').guided).toEqual([]);
-    const approved=applyRetouch(retouchPreview(goal,'first'),source());
+    expect(()=>retouchPreview(goal,'first')).toThrow(/同款同色/);
+    const checked = retouchPreview(goal,'first',crypto.randomUUID(),goal.brief.productReferenceIds);
+    expect(commercePlanSchema.safeParse({...checked,retouch:{...checked.retouch,approvedOriginalIds:[back.id,front.id]}}).success).toBe(false);
+    const approved=applyRetouch(checked,source());
     expect(render(approved).slice(1)).toEqual(render(goal).slice(1));
-    expect(()=>applyRetouch(retouchPreview(goal,'first'),{...source(),referenceId:crypto.randomUUID()})).toThrow();
+    expect(()=>applyRetouch(checked,{...source(),referenceId:crypto.randomUUID()})).toThrow();
     const full=catalog('上衣', Array.from({length:10},()=>({...front,id:crypto.randomUUID()})), ['hero','outfit']);
     expect(retouchRoute(full,'first').guided).toEqual([]);
     expect(retouchRoute(full,'first').warning).toMatch(/名额|上限/);

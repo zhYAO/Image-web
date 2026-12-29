@@ -158,6 +158,11 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
 // proposal, never a set of jobs queued before the merchant accepts it.
 function projection(retouch: Retouch): CommercePlan {
   const { goal, mode, sampleId } = retouch;
+  const photos = goal.apparel?.presentation?.inputs.filter(p=>!p.extract).map(p=>p.id);
+  if (photos && photos.length > 1) {
+    if (photos.join() !== retouch.approvedOriginalIds?.join())
+      throw Error('请逐张核对是否同款同色，其他款式或颜色请分开生成。');
+  } else if (retouch.approvedOriginalIds) throw Error('商品照片已变化，请重新核对。');
   // Issued snapshots retain their actual compatible slots even when a model
   // retires or its advertised input limit changes.
   const { first, guided: eligible } = routeFor(goal, mode, () => 10);
@@ -210,6 +215,7 @@ export function retouchPreview(
   goal: CommercePlan,
   mode: RetouchMode,
   newId: string = crypto.randomUUID(),
+  approvedOriginalIds?: string[],
 ): CommercePlan {
   if (goal.retouch) throw Error('请从实拍原图开始美化。');
   const { first, guided } = retouchRoute(goal, mode);
@@ -218,6 +224,7 @@ export function retouchPreview(
     goal,
     mode,
     guideSlotIds: guided,
+    ...(approvedOriginalIds && { approvedOriginalIds: [...approvedOriginalIds] }),
     stage: 'preview',
     sampleId: first ?? newId,
   });

@@ -340,6 +340,7 @@ const targetSchema = targetFields.strict().superRefine(validateTarget);
 const retouchBase = z.strictObject({
   version: z.literal(1), goal: targetSchema, mode: z.enum(['first', 'reference']), sampleId: z.uuid(),
   guideSlotIds:z.array(z.uuid()).max(32),
+  approvedOriginalIds:z.array(z.uuid()).min(2).max(10).optional(),
 });
 const retouchSchema = z.discriminatedUnion('stage', [
   retouchBase.extend({stage:z.literal('preview')}),
