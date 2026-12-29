@@ -40,6 +40,7 @@ export const sampleProfileSchema = z
     // Photo measurements only. Old paid references omit both.
     emphasis: emphasis.optional(),
     edgeColors: edgeColors.optional(),
+    marks: z.number().int().min(5).max(16).optional(),
     structure: z.string().regex(/^[0-9a-f]{16}$/),
   })
   .strict();
@@ -109,7 +110,7 @@ export const directionSchema = z
     // Opt in only for new product photographs. Never re-direct a paid v4 shot.
     perspective: z.literal(1).optional(),
     // Only the new opt-in route can select a purpose-compatible studio.
-    styling: z.literal(1).optional(),
+    styling: z.literal([1, 2]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
     sampleScene: z.literal(true).optional(),
     referencePositions: z.record(z.uuid(), z.number().int().min(0).max(19)).optional(),
@@ -128,7 +129,8 @@ export const shotDesignSchema = z
     perspective: directionSchema.shape.perspective,
     styling: z
       .strictObject({
-        version: z.literal(1),
+        version: z.literal([1, 2]),
+        marks: sampleProfileSchema.shape.marks,
         subject: z.enum(['unknown', 'vessel', 'wrist', 'footwear', 'packaging', 'accessory']),
         look: z.enum(['neutral', 'edge', 'contrast', 'diffuse', 'warm', 'precise', 'natural']),
       })

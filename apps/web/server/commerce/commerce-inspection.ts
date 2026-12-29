@@ -1,3 +1,4 @@
+import { alignedMarks } from '../images/aligned-marks';
 import { photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
 import type { PictureSketch } from '@zimage/domain';
@@ -59,7 +60,15 @@ export function pictureSketch({ data, width, height }: RasterPixels): PictureSke
     luma(((i % 80) + 0.5) / 80, (Math.floor(i / 80) + 0.5) / 80),
   );
   const { axis, busy } = photoGeometry(map, width, height);
-  return { digest, structure, texture, chroma, edges, axis: busy || axis === 'balanced' ? undefined : axis };
+  return {
+    digest,
+    marks: alignedMarks({ data, width, height }),
+    structure,
+    texture,
+    chroma,
+    edges,
+    axis: busy || axis === 'balanced' ? undefined : axis,
+  };
 }
 
 function median(values: number[]) {

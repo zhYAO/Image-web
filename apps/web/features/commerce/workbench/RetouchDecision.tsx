@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import {
+  checkMarks,
   formatCredits,
   imageCreditItem,
   WorkspaceError,
@@ -82,6 +83,8 @@ export function RetouchDecision({
     : [];
   const output = products.find((item) => item.id === comparison) ?? products[0];
   const picture = output ?? items.find((item) => item.id === data.sampleId);
+  const marks = picture?.slot?.shoot?.styling?.marks;
+  const markCheck = !approved && checkMarks(marks, picture?.proof?.inspection?.source.marks);
   const productIds = source.brief.productReferenceIds;
   const first = picture && comparisons(task, picture).find((p) => productIds.includes(p.id))?.id;
   const originals = first ? [first, ...productIds.filter((id) => id !== first)] : productIds;
@@ -262,6 +265,7 @@ export function RetouchDecision({
             : '该机位未附加美化图，请按原片核对可见面和局部。'}
         </small>
       )}
+      {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
         <>
           <label className={s.inline}>

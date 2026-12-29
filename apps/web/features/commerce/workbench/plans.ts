@@ -541,7 +541,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
           ? draft.retouchMode
             ? draft.previousPlan?.retouch
               ? previous?.styling
-              : 1
+              : 2
             : previous?.styling
           : undefined,
       perspective:

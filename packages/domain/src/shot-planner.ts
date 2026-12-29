@@ -448,6 +448,9 @@ function uprightView(
   if (!camera?.angle && source !== 'white' && kind !== 'signature') return;
   return 1 as const;
 }
+// Do not use a negated product word as evidence for moving the camera.
+const restrictedView =
+  /(?:不是|不含|没有|非本品|侧面|仅拍|取正面|上方|平拍|锁定|不变|[背侧]视|保持原|只换|\b(?:not|without|side view|unchanged|same angle)\b)/iu;
 const preservePose =
   /平放|横放|横躺|放倒|躺放|倒放|平铺|按原角度|原姿态|保持原图|只换底|只换背景|flat[- ]?lay|lying (?:flat|down)|horizontal(?:ly)?|on its side/iu;
 const reprojection =
@@ -544,11 +547,16 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
           photo,
           lockedNight,
           (d.pieces ?? 1) > 1 || product.some((p) => p.role === 'member'),
+          d.styling,
+          product.length === 1 && !product[0]!.region && sample?.clarity === 'usable'
+            ? sample.marks
+            : undefined,
         )
       : undefined;
   const perspective =
     styling &&
     ((styling.subject !== 'unknown' && styling.subject !== 'vessel') ||
+      (styling.version === 2 && restrictedView.test(cameraClauses(text))) ||
       preservePose.test(cameraClauses(text)) ||
       d.orientation !== 'auto' ||
       !!productOrientation(text))
@@ -990,7 +998,16 @@ function compileComposition(
       explicit +
       art.frame +
       '。',
-    shot.perspective && !macro && reprojection,
+    shot.perspective &&
+      !macro &&
+      (shot.styling?.version === 2
+        ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
+        : reprojection),
+    shot.styling?.marks &&
+      !macro &&
+      '实拍上疑似可见一列 ' +
+        shot.styling.marks +
+        ' 个等距暗点。如果对应商品上的开孔或标记，按原片逐个对齐，数量、间距和位置不变。若属背景或不清楚则不要添加，不写数字。',
     shot.styling?.subject === 'unknown' &&
       !shot.perspective &&
       !shot.limited &&
@@ -999,7 +1016,19 @@ function compileComposition(
       !view?.userFrame &&
       !macro &&
       !preservePose.test(constraints) &&
-      '若实物是直立容器，从器身中段高度重新拍摄，顶缘为低矮椭圆，底缘贴合水平承托面，盖体与主体同轴。其他形态仅按实物可见面调整光线。',
+      (shot.styling.version !== 2 ||
+        (!orientation &&
+          !view?.fixed &&
+          !shot.camera?.angle &&
+          shot.orientation === 'auto' &&
+          !restrictedView.test(constraints))) &&
+      (shot.styling.version === 2
+        ? '仅当实物为竖立的容器，放低相机至与口沿同高，光轴水平。顶面压缩成一条窄边，盖体和器身同轴，底缘浅弧着地。其余商品仅整理可见面。'
+        : '若实物是直立容器，从器身中段高度重新拍摄，顶缘为低矮椭圆，底缘贴合水平承托面，盖体与主体同轴。其他形态仅按实物可见面调整光线。'),
+    shot.styling?.version === 2 &&
+      shot.styling.subject === 'footwear' &&
+      /横躺|侧躺|侧放|lying on (?:its|the) side/iu.test(positiveClauses(constraints)) &&
+      '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。',
     orientation && '从观看者方向核对，' + orientation + '保持部件的相对位置，禁止翻转。',
     specific && '本张指定画面优先，' + JSON.stringify(specific),
     visual && !background && '本组拍摄要求，' + JSON.stringify(visual),

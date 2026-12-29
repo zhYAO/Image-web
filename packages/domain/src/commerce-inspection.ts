@@ -4,6 +4,7 @@ const hex = (n: number) => z.string().regex(new RegExp('^[0-9a-f]{' + n + '}$'))
 const sketch = z
   .object({
     digest: hex(64),
+    marks: z.number().int().min(5).max(16).optional(),
     structure: hex(128),
     texture: hex(64),
     chroma: hex(128).optional(),
@@ -14,6 +15,19 @@ const sketch = z
 export const inspectionSchema = z.object({ version: z.literal(1), source: sketch, final: sketch }).strict();
 export type PictureSketch = z.infer<typeof sketch>;
 export type CommerceInspection = z.infer<typeof inspectionSchema>;
+
+// Compare the uploaded photograph with the generated canvas. The two
+// sketches on an export alone are pre/post framing of the same generation.
+export function checkMarks(original?: number, canvas?: number) {
+  if (!original) return;
+  const cue = '原片疑似有一排 ' + original + ' 个等距暗点，';
+  if (canvas === original) return;
+  return (
+    cue +
+    (canvas ? '生成原画疑似有 ' + canvas + ' 个。' : '生成原画未辨清。') +
+    '可能受背景或视角影响，请放大核对实物细节。'
+  );
+}
 
 export function decodeInspection(header?: string | null) {
   if (!header || header.length > 1600) return;

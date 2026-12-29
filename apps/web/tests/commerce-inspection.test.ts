@@ -1,6 +1,6 @@
 import { it, expect, describe } from 'vitest';
 import { pictureSketch } from '@/server/commerce/commerce-inspection';
-import { comparePhotos, inspectPair, decodeInspection } from '@zimage/domain';
+import { checkMarks, comparePhotos, inspectPair, decodeInspection } from '@zimage/domain';
 import { whiteRaster } from '@/server/images/raster-engine';
 import { renderCommerceImage } from '@/server/commerce/commerce-export';
 import { writeRaster } from '@/server/images/raster-engine';
@@ -105,4 +105,11 @@ describe('paid images are reviewed independently of settlement', () => {
     expect(inspectPair(full, cropped, true)).toEqual({});
     expect(inspectPair(full, full, true)).toMatchObject({ final: 'exact' });
   });
+});
+
+it('uses the uploaded image as the source of an advisory, never guesses from the framed result', () => {
+  expect(checkMarks(7, 6)).toMatch(/原片.*7.*生成原画.*6.*核对/);
+  expect(checkMarks(8)).toContain('未辨清');
+  expect(checkMarks(undefined, 6)).toBeUndefined();
+  expect(checkMarks(6, 6)).toBeUndefined();
 });

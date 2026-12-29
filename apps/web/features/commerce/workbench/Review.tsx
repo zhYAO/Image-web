@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { z } from 'zod';
 import {
+  checkMarks,
   inspectionSchema,
   inspectPair,
   garmentSlotFrame,
@@ -137,7 +138,9 @@ export function reviewChecks(owner: string, task: CommerceTask, items: Output[])
     const warnings: string[] = [];
     if (item.frame?.fit === 'cover') warnings.push('手动裁切可能移除边缘内容，请核对主体、标识和文案。');
     if (item.slot?.shoot && !task.apparel) {
-      const expected = shotCamera(task.brief, item.slot, task.slots).expectedAxis;
+      const { expectedAxis: expected, macro } = shotCamera(task.brief, item.slot, task.slots);
+      const marks = !macro && checkMarks(item.slot.shoot.styling?.marks, a.source.marks);
+      if (marks) warnings.push(marks);
       if (expected && a.source.axis && a.source.axis !== expected) {
         const target = expected === 'vertical' ? '纵向' : '水平';
         warnings.push(

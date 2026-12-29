@@ -91,6 +91,10 @@ export function compileCommerceSlot(
             ...sourceMaterial(material,slot,'none'),
             '不添加文字、道具或第二件商品。画幅 '+slot.aspectRatio+'，'+slot.resolution+'。',
           ].filter(Boolean).join('\n');
+    if (!apparel && slot.shoot?.styling?.version === 2)
+      return checkLength([goal,
+        '先按本机位重新布置实物，再控制反光和杂乱暗影，保留轮廓、部件、原色、标签和磨损。以原片可见范围为限，未展示的面保持隐藏。'
+      ].join('\n'),slot.role);
     return checkLength([
       apparel
         ? slot.retouch.version ?
@@ -106,6 +110,10 @@ export function compileCommerceSlot(
     const direct = {...slot,referenceIds:slot.referenceIds.filter(id=>id!==guide)};
     const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel) :
       compileDesignedShot(material,direct,slots);
+    if (!apparel && slot.shoot?.styling?.version === 2)
+      return checkLength([photo,
+        '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅比较商品表面受光与整洁度，忽略它的环境和构图。只从实拍核对结构、数量、标识和磨损。'
+      ].join('\n'),slot.role);
     if (apparel && (slot.retouch.version ?? 1) >= 3)
       return checkLength([
         photo,

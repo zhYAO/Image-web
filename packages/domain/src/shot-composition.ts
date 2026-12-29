@@ -441,7 +441,9 @@ export function composeFrame(
         } else {
           view(
             shot.perspective
-              ? uprightHeights[n % 4]!
+              ? shot.styling?.version === 2
+                ? '长焦镜头与商品上缘等高，水平拍摄立面，消除俯视缩短'
+                : uprightHeights[n % 4]!
               : (location?.near ??
                   (n & 8
                     ? n % 2

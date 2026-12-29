@@ -73,7 +73,7 @@ describe('retouch quote and recovery', () => {
       const t = completed(d);
       const restored = fromTask(t, 'adjust');
       const next = buildPlan(formSchema.parse(restored));
-      expect(next.retouch?.goal.editor?.direction?.styling).toBe(1);
+      expect(next.retouch?.goal.editor?.direction?.styling).toBe(2);
       expect(JSON.parse(JSON.stringify(next.retouch?.goal))).toEqual(
         JSON.parse(JSON.stringify(t.retouch?.goal)),
       );

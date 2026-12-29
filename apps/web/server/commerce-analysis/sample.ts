@@ -1,3 +1,4 @@
+import { alignedMarks } from '../images/aligned-marks';
 import { photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -168,6 +169,10 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
       structure,
       palette,
       geometry: photoGeometry(map, sw, sh),
+      marks:
+        region.w === 1 && region.h === 1 && !region.x && !region.y
+          ? alignedMarks({ width, height, data })
+          : undefined,
       emphasis: emphasis(map),
       edgeColors: [...perimeter.entries()]
         .filter(([, weight]) => weight >= edge * 0.048)
@@ -370,6 +375,7 @@ export async function observeOwnedSample(
     delete report.otherPositions;
     delete report.profile.emphasis;
     delete report.profile.edgeColors;
+    delete report.profile.marks;
   }
   return report;
 }

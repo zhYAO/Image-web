@@ -429,6 +429,29 @@ describe('product staging after the seller opts into a new shoot', () => {
       'unknown',
     );
   });
+  it('puts the new viewpoint first and keeps visible regular marks separate from claims about the product', () => {
+    const next = stage('', warm, { styling: 2 });
+    const proof = retouchPreview(next, 'first');
+    expect(prompt(proof, 0)).toMatch(/^单幅.*镜头.*上缘/);
+    expect(prompt(proof, 0)).toContain('一条窄边');
+    expect(prompt(stage('', warm), 0)).not.toContain('一条窄边');
+    const sample = { ...warm, marks: 8 };
+    const measured = stage('', sample, { styling: 2 });
+    expect(prompt(measured, 0)).toContain('8 个等距暗点');
+    expect(prompt(measured, 0)).not.toMatch(/8 个孔|手表|腕带/);
+    for (const p of [
+      stage('', sample),
+      stage('', sample, { styling: 2, pieces: 2 }),
+      stage('', { ...sample, clarity: 'limited' }, { styling: 2 }),
+    ]) {
+      expect(prompt(p, 0)).not.toContain('等距暗点');
+    }
+    expect(prompt(stage('只拍横躺的棕色徒步鞋，鞋头朝右', warm, { styling: 2 }), 0)).toContain('侧躺');
+    expect(prompt(stage('随行杯平放，保持原角度', dark, { styling: 2 }), 0)).not.toContain('一条窄边');
+    expect(prompt(stage('不是水杯，取侧面', dark, { styling: 2 }), 0)).not.toContain('一条窄边');
+    expect(prompt(stage('保持原图角度', warm, { styling: 2 }), 0)).not.toContain('一条窄边');
+    expect(prompt(stage('', bright, { styling: 2 }), 2)).toContain('色块');
+  });
   it('does not attach an invented location to fixed settings or force the camera on a flat lay', () => {
     const p = stage('放在窗边拍摄，商品横放，镜头垂直俯拍', warm);
     expect(p.slots[0]!.shoot?.styling).toBeUndefined();

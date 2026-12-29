@@ -55,8 +55,15 @@ export function studioStyle(
   sample: SampleProfile | undefined,
   night: boolean,
   group: boolean,
+  version: Styling['version'],
+  marks?: number,
 ): Styling {
-  return { version: 1, subject: group ? 'unknown' : singleSubject(facts), look: visualLook(sample, night) };
+  return {
+    version,
+    subject: group ? 'unknown' : singleSubject(facts),
+    look: visualLook(sample, night),
+    ...(version === 2 && !group && marks && { marks }),
+  };
 }
 
 // These alternatives describe the space and the shadow projected into
@@ -149,13 +156,44 @@ const purposes: Record<Subject, string> = {
 export function studioName(environment: number, style: Styling) {
   return looks[style.look][0] + ' · ' + spaces[environment]![0];
 }
+// Use the photograph's existing color family in the environment only.
+// The same direction can shift scale between angles, while user-defined
+// environments, direct generation and older paid plans remain untouched.
+function paletteStage(shot: ShotDesign) {
+  const look = shot.styling!.look;
+  const kind = shot.staging?.kind;
+  if (shot.limited || !shot.photo || (kind !== 'graphic' && kind !== 'context' && kind !== 'balance'))
+    return '';
+  const cool = ['浅雾蓝与小面积墨蓝', '灰蓝与浅沙色', '冷白与深青灰'];
+  const warm = ['杏色与浅岩灰', '米白与陶土红', '暖灰与深褐'];
+  const neutral = ['浅铅灰与炭色', '灰白与钛灰', '浅灰蓝与米灰'];
+  const pair =
+    look === 'edge'
+      ? '深色与原片边光色'
+      : (shot.photo.tone === 'cool' ? cool : shot.photo.tone === 'warm' ? warm : neutral)[
+          shot.environment % 3
+        ];
+  const layers =
+    kind === 'context'
+      ? '用有遮挡关系的前、中、远三层真实展陈空间拉开距离，远处的大色块占据背景'
+      : kind === 'balance'
+        ? '靠两块明度分明的建筑面分出亮处与暗处，轮廓落在反差清楚处'
+        : '俯看的平面划出一大一小两块色域，光影穿过分界';
+  return layers + '。环境色块取' + pair + '，商品保持实拍本色。';
+}
+
 export function studioArt(shot: ShotDesign, graphic: boolean) {
   const style = shot.styling!;
   const [, space, projection, surface] = spaces[shot.environment]!;
-  const subject = purposes[style.subject];
+  const subject =
+    style.version === 2 && style.subject === 'footwear'
+      ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
+      : purposes[style.subject];
+  const foreground =
+    style.version === 2 && (graphic || shot.staging?.kind !== 'graphic') ? paletteStage(shot) : '';
   return {
     name: studioName(shot.environment, style),
-    scene: (graphic ? '承托面铺满画面，表面呈现' + projection : space) + '。' + subject,
+    scene: foreground + (graphic ? '承托面铺满画面，表面呈现' + projection : space) + '。' + subject,
     surface,
     lighting: looks[style.look][1],
   };
