@@ -517,3 +517,31 @@ describe('bounded generation queue control', () => {
     expect(await outcome).toBe('deferred'); expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it('collects stage diagnostics without logging pixels, object paths, actor IDs or prompts',async()=>{
+  const f=fixture();
+  const timings={};
+  const response=await processClaim(f.admin,claim,{callProvider:f.provider},undefined,timings);
+  expect(response.action).toBe('completed');
+  expect(timings).toMatchObject({stage:'completed',readCount:1,receipt:true,size:'under_1MiB',
+    checkpointMs:expect.any(Number),uploadMs:expect.any(Number),completionMs:expect.any(Number)});
+  for(const raw of [result.bytesBase64,id,result.providerRequestId,claim.prompt])expect(JSON.stringify(timings)).not.toContain(raw);
+});
+it('distinguishes a lost checkpoint from a durable checkpoint awaiting finalization',async()=>{
+  const f=fixture(),first={},second={};
+  f.failCheckpoint();
+  const pending=await processClaim(f.admin,claim,{callProvider:f.provider},undefined,first);
+  expect(first).toMatchObject({stage:'checkpoint',receipt:true,checkpointAttempts:3});
+  expect(pending.action).toBe('deferred');
+  expect(f.provider).toHaveBeenCalledOnce();
+  expect(f.events).not.toContain('fail');
+  const other=fixture();
+  other.failCompletion(3);
+  await processClaim(other.admin,claim,{callProvider:other.provider},undefined,second);
+  expect(second).toMatchObject({stage:'finalize',checkpointAttempts:1,completionAttempts:3});
+  const replay={};
+  await processClaim(other.admin,{...claim,action:'recover',readCount:2,checkpoint:other.checkpoint!},{callProvider:other.provider},undefined,replay);
+  expect(replay).toMatchObject({stage:'completed',readCount:2,recovery:'recover'});
+  expect(replay).not.toHaveProperty('providerMs');
+  expect(other.provider).toHaveBeenCalledOnce();
+});

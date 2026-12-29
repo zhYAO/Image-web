@@ -338,7 +338,16 @@ export async function generationQueueRpc<T>(admin: AdminClient, name: 'claim_ima
 export interface GenerationDependencies {
   callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal): Promise<ProviderImageResult>;
 }
-export type GenerationTimings = { prepareMs?: number; providerMs?: number; totalMs?: number };
+// Only bounded numerical observations and fixed categories enter stage logs.
+// A provider response or checkpoint attempt is not a settlement receipt.
+export type GenerationTimings = {
+  prepareMs?: number; providerMs?: number; totalMs?: number;
+  stage?: 'lease'|'prepare'|'provider'|'received'|'checkpoint'|'upload'|'finalize'|'completed'|'reconcile'|'rejected';
+  readCount?: number; recovery?: ClaimedGeneration['action']; receipt?:boolean;
+  size?: 'under_1MiB'|'1_to_4MiB'|'4_to_12MiB'|'over_12MiB';
+  checkpointMs?: number; uploadMs?: number; completionMs?: number;
+  checkpointAttempts?:number; uploadAttempts?:number; completionAttempts?:number;
+};
 
 // Every invocation, including recovery, uses the same fenced state machine. A
 // checkpoint contains bytes as well as the upload intent, so a process crash on
@@ -349,6 +358,13 @@ export async function processClaim(
 ) {
   const controller = new AbortController();
   const startedAt = performance.now();
+  const elapsed=(since:number)=>Math.round(performance.now()-since);
+  const mark=(stage:GenerationTimings['stage'])=>{if(timings)timings.stage=stage;};
+  if(timings){
+    timings.readCount=claim.readCount;
+    if(claim.action!=='process') timings.recovery=claim.action;
+  }
+  mark('lease');
   let stopped = false;
   let renewal: Promise<void> | undefined;
   const step = async (operation: string, payload: Record<string, unknown> = {}) => {
@@ -396,6 +412,7 @@ export async function processClaim(
     }).finally(() => { renewal = undefined; });
   }, 25_000);
   const reconcile = async (code: string) => {
+    mark('reconcile');
     await retry(() => step('unknown', {
       code: 'provider_reconciliation_required', messageId: claim.messageId, outcome: 'unknown',
     }));
@@ -404,6 +421,7 @@ export async function processClaim(
   try {
     await retry(() => step('renew'));
     if (claim.action === 'recover_rejection') {
+      mark('rejected');
       if (!isRejectionCode(claim.rejectionCode)) throw new Error('invalid_rejection_checkpoint');
       await retry(() => step('fail', { code: claim.rejectionCode, messageId: claim.messageId, outcome: 'rejected' }));
       return { action: 'failed', code: claim.rejectionCode };
@@ -411,6 +429,7 @@ export async function processClaim(
     let checkpoint = claim.checkpoint;
     let decoded: Uint8Array | undefined;
     if (claim.action !== 'recover') {
+      mark('prepare');
       let references: ProviderReference[];
       let preparationStage: PreparationStage = 'provider_availability';
       try {
@@ -434,6 +453,7 @@ export async function processClaim(
           preparation: preparationDiagnostic(preparationStage, error) };
       }
       await bounded(() => step('submitted'));
+      mark('provider');
       const providerStart = performance.now();
       if (timings) timings.prepareMs = Math.round(providerStart - startedAt);
       let result: ProviderImageResult;
@@ -442,6 +462,7 @@ export async function processClaim(
         if (error instanceof LeaseLost) throw error;
         const known = error instanceof ImageProviderError && error.outcome === 'rejected';
         if (known) {
+          mark('rejected');
           // Persist the provider fact separately from finalization. Audit and
           // settlement can then be retried after a crash without resubmitting.
           await retry(() => step('checkpoint_rejection', { code: error.code, outcome: 'rejected' }));
@@ -450,7 +471,11 @@ export async function processClaim(
         }
         return await reconcile('provider_reconciliation_required');
       }
-      if (timings) timings.providerMs = Math.round(performance.now() - providerStart);
+      mark('received');
+      if (timings) {
+        timings.providerMs = elapsed(providerStart);
+        timings.receipt=!!result.providerRequestId;
+      }
       try { decoded = base64ToBytes(result.bytesBase64); }
       catch { return await reconcile('provider_image_encoding_invalid'); }
       if (decoded.length === 0 || decoded.length > 30 * 1024 * 1024) {
@@ -458,27 +483,49 @@ export async function processClaim(
       }
       const extension = result.mimeType === 'image/jpeg' ? 'jpg' : result.mimeType.split('/')[1];
       checkpoint = { ...result, storagePath: `${claim.userId}/${claim.sessionId}/${claim.generationId}/${claim.claimToken}.${extension}` };
-      await retry(() => step('checkpoint', { ...checkpoint }));
+      if (timings) {
+        const mb=decoded.length/1048576;
+        timings.size=mb<1?'under_1MiB':mb<4?'1_to_4MiB':mb<12?'4_to_12MiB':'over_12MiB';
+      }
+      const start=performance.now();
+      mark('checkpoint');
+      try{
+        await retry(() => {
+          if(timings)timings.checkpointAttempts=(timings.checkpointAttempts??0)+1;
+          return step('checkpoint', { ...checkpoint });
+        });
+      }finally{ if(timings)timings.checkpointMs=elapsed(start); }
     }
     if (!checkpoint) throw new Error('missing_result_checkpoint');
     const saved = checkpoint;
     if (performance.now() - startedAt > EXECUTION_MS - UPLOAD_RESERVE_MS) {
       return { action: 'deferred', code: 'generation_checkpoint_saved' };
     }
+    const uploadStart=performance.now();
+    mark('upload');
     await retry(async () => {
       // Validate the token immediately before each upload. If deletion races
       // after this check, the durable path/tombstone sweep still compensates it.
       await step('renew');
       if (performance.now() - startedAt > EXECUTION_MS - UPLOAD_RESERVE_MS) throw new CheckpointYield();
       decoded ??= base64ToBytes(saved.bytesBase64);
+      if (timings) timings.uploadAttempts=(timings.uploadAttempts??0)+1;
       const { error } = await admin.storage.from('generated').upload(saved.storagePath, decoded, {
         cacheControl: '31536000', contentType: saved.mimeType, upsert: true,
       });
       if (error) throw new Error('result_storage_failed');
     });
     await retry(() => step('uploaded'));
-    await retry(() => step('complete', { messageId: claim.messageId }));
-    if (timings) timings.totalMs = Math.round(performance.now() - startedAt);
+    if(timings)timings.uploadMs=elapsed(uploadStart);
+    const commitStart=performance.now();
+    mark('finalize');
+    try{
+      await retry(() => {
+        if(timings)timings.completionAttempts=(timings.completionAttempts??0)+1;
+        return step('complete', { messageId: claim.messageId });
+      });
+    }finally{ if(timings)timings.completionMs=elapsed(commitStart); }
+    mark('completed');
     return { action: 'completed' };
   } catch (error) {
     if (error instanceof CheckpointYield) return { action: 'deferred', code: 'generation_checkpoint_saved' };
@@ -487,6 +534,7 @@ export async function processClaim(
     // The visible queue message reclaims its durable checkpoint after lease expiry.
     return { action: 'deferred', code: 'generation_recovery_pending' };
   } finally {
+    if(timings)timings.totalMs=elapsed(startedAt);
     clearInterval(timer); clearTimeout(deadline);
     stopped = true; controller.abort();
   }
