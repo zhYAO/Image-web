@@ -207,7 +207,45 @@ function read(key: string) {
   }
 }
 
+type Verdict = z.infer<typeof status>;
+type Hold = Exclude<Verdict, 'keep'>;
+
+// Manual concerns apply to the generation, even before the export preview
+// loads or when its format changes. A positive review is still crop-specific.
+export function useSampleCheck(owner: string, task: CommerceTask) {
+  const sample = task.retouch?.sampleId;
+  const pick = sample && task.selections.find((s) => s.slotId === sample);
+  const [local, set] = useState<Record<string, Hold | undefined>>({});
+  if (!pick) return;
+  const key = [
+    'zimage:proof-hold:1',
+    encodeURIComponent(owner),
+    task.id,
+    task.revision,
+    pick.slotId,
+    pick.generationId,
+    pick.version,
+  ].join(':');
+  const value = Object.hasOwn(local, key) ? local[key] : read(key);
+  const held = value === 'adjust' || value === 'verify' ? value : undefined;
+  return {
+    id: pick.slotId,
+    held,
+    change(v?: Verdict) {
+      const issue = v === 'keep' ? undefined : v;
+      try {
+        if (issue) sessionStorage.setItem(key, issue);
+        else sessionStorage.removeItem(key);
+      } catch {
+        // Still apply the hold in this view when browser storage is unavailable.
+      }
+      set((state) => ({ ...state, [key]: issue }));
+    },
+  };
+}
+
 export function Review({
+  sample,
   owner,
   task,
   item,
@@ -218,6 +256,7 @@ export function Review({
   task: CommerceTask;
   item: Output;
   format: Format;
+  sample?: ReturnType<typeof useSampleCheck>;
   notes: string[];
 }) {
   const key = [
@@ -232,8 +271,11 @@ export function Review({
     item.proof?.inspection?.final.digest,
   ].join(':');
   const [local, mark] = useState<Record<string, z.infer<typeof status> | undefined>>({});
-  const value = Object.hasOwn(local, key) ? local[key] : read(key);
-  const choose = (v?: z.infer<typeof status>) => {
+  const last = Object.hasOwn(local, key) ? local[key] : read(key);
+  const value = sample ? (sample.held ?? (last === 'keep' ? last : undefined)) : last;
+  const choose = (next?: Verdict) => {
+    sample?.change(next);
+    const v = sample && next !== 'keep' ? undefined : next;
     try {
       if (v) sessionStorage.setItem(key, v);
       else sessionStorage.removeItem(key);
@@ -297,7 +339,9 @@ export function Review({
           </button>
         )}
       </div>
-      <small>仅记录在本页签，不影响结算或下载。</small>
+      <small>
+        {sample && '待核实或需要调整会暂停本页签内的美化确认。'}仅记录在本页签，不影响结算或下载。
+      </small>
     </details>
   );
 }

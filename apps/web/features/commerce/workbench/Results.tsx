@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { Review, reviewChecks, rememberProofs } from './Review';
+import { Review, reviewChecks, rememberProofs, useSampleCheck } from './Review';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -116,6 +116,7 @@ export function Results({
   const size = useSizePhoto(task, gateway);
   const credit = useCredits();
   const access = useRetouch(owner, gateway);
+  const sample = useSampleCheck(owner, task);
   const actions = taskActions(task);
   const { pending, receipt, review, cancelling, canAdjust, canArchive, available, rows } = actions;
   const [format, choose] = useState<Format>('jpg');
@@ -469,6 +470,7 @@ export function Results({
               owner,
               task.id,
               task.revision,
+              sample?.held,
               task.selections.find((s) => s.slotId === task.retouch?.sampleId)?.generationId,
               task.selections.find((s) => s.slotId === task.retouch?.sampleId)?.version,
             ].join(':')}
@@ -477,6 +479,7 @@ export function Results({
             task={task}
             items={items}
             access={access}
+            held={!!sample?.held}
             navigate={navigate}
             busy={!!busy || refreshing}
             accept={accept}
@@ -626,6 +629,7 @@ export function Results({
                 )}
                 {valid && item.proof && (
                   <Review
+                    sample={sample?.id === item.id ? sample : undefined}
                     owner={owner}
                     task={task}
                     item={item}

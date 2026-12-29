@@ -27,6 +27,7 @@ import s from './workbench.module.css';
 import v from './retouch.module.css';
 
 type Props = {
+  held: boolean;
   owner: string;
   gateway: CommerceGateway;
   task: CommerceTask;
@@ -41,6 +42,7 @@ type Props = {
 };
 
 export function RetouchDecision({
+  held,
   owner,
   gateway,
   task,
@@ -95,7 +97,8 @@ export function RetouchDecision({
     ...(approved && data.referenceId ? [data.referenceId] : []),
   ].some((id) => deadlinePassed(task.referenceExpiresAt?.[id]));
   const comparable = validSample && !deadlinePassed(task.referenceExpiresAt?.[ref]);
-  const inspected = choice && original === ref && decoded && identity && view && !missing && !approved;
+  const inspected =
+    !held && choice && original === ref && decoded && identity && view && !missing && !approved;
   const remaining = retouchRemainder(task);
   const prices = task.slots
     .filter((slot) => remaining.includes(slot.id))
@@ -124,6 +127,7 @@ export function RetouchDecision({
       async () => {
         if (
           !still ||
+          held ||
           !price ||
           !access?.submit ||
           !credit.wallet ||
@@ -265,6 +269,11 @@ export function RetouchDecision({
             : '该机位未附加美化图，请按原片核对可见面和局部。'}
         </small>
       )}
+      {held && (
+        <p role="alert">
+          美化图已标为待核实或需要调整，暂缓采纳或生成余图。请核实后在该图的审核栏保留或撤销标记。
+        </p>
+      )}
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
         <>
@@ -318,7 +327,13 @@ export function RetouchDecision({
               type="button"
               onClick={buy}
               disabled={
-                !still || !price || !credit.wallet || !!insufficient || missing || (approved && !validSample)
+                !still ||
+                held ||
+                !price ||
+                !credit.wallet ||
+                !!insufficient ||
+                missing ||
+                (approved && !validSample)
               }
             >
               {approved ? '确认生成剩余 ' + remaining.length + ' 张' : '确认美化 1 张'}

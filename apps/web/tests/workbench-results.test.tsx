@@ -666,6 +666,43 @@ describe('inspection before purchase', () => {
       retouch: { stage: 'accepted' },
     });
   });
+  it('pauses adoption on a manual concern even through a format change and reload, and requires fresh checks after clearing', async () => {
+    const { task, props } = pair();
+    const gateway = new HttpCommerceGateway(vi.fn());
+    vi.spyOn(gateway, 'get').mockResolvedValue(task);
+    vi.spyOn(gateway, 'retouchAccess').mockResolvedValue({ enabled: true, submit: true });
+    vi.spyOn(gateway, 'assetUrl').mockResolvedValue({ url: 'https://test.invalid/source', expired: false });
+    vi.spyOn(gateway, 'referenceUrl').mockResolvedValue({
+      url: 'https://test.invalid/reference',
+      expired: false,
+    });
+    vi.spyOn(gateway, 'downloadFile').mockImplementation(
+      async (_, input) =>
+        new Blob(['photo'], {
+          type: (input as { format: string }).format === 'png' ? 'image/png' : 'image/jpeg',
+        }),
+    );
+    const submit = vi.spyOn(gateway, 'submit');
+    const mount = () => render(<TaskPage {...props} gateway={gateway} />);
+    const start = mount();
+    const panel = await screen.findByRole('region', { name: '对照美化图' });
+    await waitFor(() => expect(within(panel).getAllByRole('img')).toHaveLength(2));
+    for (const image of within(panel).getAllByRole('img')) fireEvent.load(image);
+    for (const choice of within(panel).getAllByRole('checkbox')) fireEvent.click(choice);
+    expect(button('采用美化图')).toBeEnabled();
+    fireEvent.click(await screen.findByText('待核实'));
+    expect(button('采用美化图')).toBeDisabled();
+    expect(screen.getByText(/暂缓采纳或生成余图/)).toBeVisible();
+    fireEvent.click(screen.getByText('PNG'));
+    expect(button('采用美化图')).toBeDisabled();
+    start.unmount();
+    mount();
+    expect(await screen.findByText(/暂缓采纳或生成余图/)).toBeVisible();
+    fireEvent.click(await screen.findByText('撤销'));
+    expect(screen.queryByText(/暂缓采纳或生成余图/)).toBeNull();
+    expect(button('采用美化图')).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('keeps the original, approved image and new output side by side without enabling another purchase', async () => {
     const { task, props, get, submit } = pair();
     const guide = id();
