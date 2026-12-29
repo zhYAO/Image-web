@@ -281,18 +281,19 @@ export function CreditBalance() {
   const state = useCreditDisplay();
   const [open, setOpen] = useState(false);
   if (!state.present) return null;
+  const balanceLabel = state.wallet
+    ? `${formatCredits(state.wallet.availableMinor)} 积分`
+    : "积分详情";
   return (
     <>
       <button
         type="button"
         className="credit-balance"
         onClick={() => setOpen(true)}
-        aria-label="查看积分与模型价格"
+        aria-label={balanceLabel + " 查看积分与模型价格"}
       >
         <Coins size={16} aria-hidden />
-        {state.wallet
-          ? `${formatCredits(state.wallet.availableMinor)} 积分`
-          : "积分详情"}
+        {balanceLabel}
         <ChevronRight size={14} aria-hidden />
       </button>
       <ContentDialog

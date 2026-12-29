@@ -25,7 +25,7 @@ describe('credit confirmation UI', () => {
       }],
     });
     render(<CreditsProvider><CreditBalance /></CreditsProvider>);
-    fireEvent.click(screen.getByRole('button', { name: '查看积分与模型价格' }));
+    fireEvent.click(screen.getByRole('button', { name: '积分详情 查看积分与模型价格' }));
     expect(await screen.findAllByText(/1\.00 积分\/张/)).toHaveLength(2);
     expect(screen.getByText(/0\.20 积分\/次/)).toBeVisible();
     expect(screen.getByText(/最高冻结 1\.62 积分/)).toBeVisible();
@@ -73,7 +73,7 @@ it('hydrates delayed credit displays after the parent provider has already loade
       waiting = false;
       allowHydration();
     });
-    expect(await screen.findByRole('button', { name: '查看积分与模型价格' })).toHaveTextContent('10.00 积分');
+    expect(await screen.findByRole('button', { name: '10.00 积分 查看积分与模型价格' })).toHaveTextContent('10.00 积分');
     expect(onRecoverableError).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
