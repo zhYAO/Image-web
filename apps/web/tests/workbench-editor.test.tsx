@@ -122,8 +122,11 @@ describe('V2.1 editor', () => {
     expect(button('确认美化 1 张')).toBeDisabled();
     await act(async () => enable());
     const alert = (await screen.findByText('积分不足')).closest('[role="alert"]')!;
-    expect(alert).toHaveTextContent('本次仅美化 1 张');
-    expect(alert).toHaveTextContent('余图另行确认');
+    // Narrow layouts hide the optional <small> line.
+    const cost = () => screen.getByRole('alert').querySelector('span');
+    expect(cost()).toHaveTextContent('本次仅美化 1 张，余图另行确认');
+    fireEvent.click(screen.getByRole('radio', { name: /单独美化/ }));
+    expect(cost()).toHaveTextContent('本次仅美化 1 张，整套另行确认');
     expect(alert).not.toHaveTextContent('2 张 AI 图');
     fireEvent.click(screen.getByRole('radio', { name: /直接用原片/ }));
     expect(screen.getByRole('alert')).toHaveTextContent('2 张 AI 图');

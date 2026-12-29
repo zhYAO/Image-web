@@ -118,6 +118,7 @@ export function RetouchOptions({
   const firstSupported = apparel
     ? form.apparel.selected.some((id) => id === 'hero' || id === 'angles')
     : form.tool === 'product-set' && form.set.mode !== 'custom';
+  const showPrice = count > 0 && !noWhole && !special && (form.retouchMode !== 'first' || firstSupported);
   const source = goal ?? plan;
   function check(mode: RetouchMode) {
     // The user can still be filling out an incomplete draft. Check the real
@@ -202,13 +203,15 @@ export function RetouchOptions({
           )}
           {noWhole && form.apparel.selected.includes('size') && <p>尺码图按原资料排版，无需美化。</p>}
           {special && <p>高度复刻沿用指定构图和参考顺序。</p>}
-          {form.retouchMode && (form.retouchMode !== 'first' || firstSupported) && !special && !noWhole && (
+          {form.retouchMode && showPrice && (
             <div className={v.terms} aria-live="polite">
               <p>
-                {form.retouchMode === 'first'
-                  ? `首图计入成品，共 ${count} 张，采用后最多再拍 ${Math.max(0, count - 1)} 张。`
-                  : `预拍 1 张只供参考，另拍 ${count} 张成品。`}
-                预拍成功即计费。核对后单独确认余图报价，未采用也会保留预拍记录。
+                {form.retouchMode === 'reference'
+                  ? `预拍 1 张只供参考，另拍 ${count} 张成品。采用后单独确认成品报价。`
+                  : count === 1
+                    ? '美化首图计入成品，采用后无需再拍。'
+                    : `首图计入成品，共 ${count} 张。采用后确认余图报价，最多再拍 ${count - 1} 张。`}
+                预拍成功即计费，未采用也会保留预拍记录。
               </p>
               {goal && (
                 <p>

@@ -69,12 +69,22 @@ describe('proof options before any purchase', () => {
     show(garment);
     expect(screen.getByText(/占用一次上传额度/)).toHaveTextContent(/10 MB/);
   });
+  it('keeps a restored choice reversible without quoting zero images for an empty reference set', () => {
+    const form = draft('clone', 0);
+    form.clone.mode = 'style';
+    form.retouchMode = 'reference';
+    show(form, true, false);
+    expect(screen.queryByText(/另拍 0 张|再拍 -1 张/)).toBeNull();
+    expect(screen.getByRole('radio', { name: /直接用原片/ })).toBeEnabled();
+  });
   it('does not require promotion for single-slot delivery', () => {
     const garment = draft('apparel-catalog');
     garment.apparel.selected = ['hero'];
     garment.retouchMode = 'first';
     show(garment);
     expect(screen.queryByText(/占用一次上传额度/)).toBeNull();
+    expect(screen.getByText(/预拍成功即计费/)).toHaveTextContent('采用后无需再拍');
+    expect(screen.queryByText(/再拍 0 张|确认余图报价/)).toBeNull();
   });
   it('describes an AI detail as a generated image and offers a path to the actual cutout', () => {
     const garment = draft('apparel-catalog');
@@ -89,7 +99,7 @@ describe('proof options before any purchase', () => {
     const { submit } = show(form);
     expect(screen.getByRole('radio', { name: /单独美化/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /只换背景/ })).toBeEnabled();
-    expect(screen.getByText(/另拍 1 张成品/)).toBeVisible();
+    expect(screen.getByText(/另拍 1 张成品/)).toHaveTextContent('确认成品报价');
     expect(submit).not.toHaveBeenCalled();
   });
 });

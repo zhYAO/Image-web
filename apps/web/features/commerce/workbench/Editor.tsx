@@ -445,6 +445,14 @@ export function Editor({
     !conflict &&
     !form.description.trim() &&
     idsFor(form, 'product').length > 0;
+  const proofCost =
+    form.retouchMode === 'reference'
+      ? '本次仅美化 1 张，整套另行确认'
+      : form.retouchMode === 'first'
+        ? count > 1
+          ? '本次仅美化 1 张，余图另行确认'
+          : '本次仅美化 1 张，计入成品'
+        : undefined;
   const showShortage =
     !split &&
     insufficient &&
@@ -527,10 +535,11 @@ export function Editor({
         <div className={s.shortage} role="alert">
           <Coins size={20} />
           <strong>积分不足</strong>
-          <span>{shortage(currentQuote.totalMinor, credits.wallet.availableMinor)}</span>
-          <small>
-            {form.retouchMode ? '本次仅美化 1 张，余图另行确认' : summary} · 已保留填写内容，调整方案后可重新确认。
-          </small>
+          <span>
+            {proofCost && proofCost + '。'}
+            {shortage(currentQuote.totalMinor, credits.wallet.availableMinor)}
+          </span>
+          <small>{!proofCost && summary + ' · '}已保留填写内容，调整方案后可重新确认。</small>
         </div>
         <div className={s.inline}>
           <Link className={s.secondary} href="/account">
@@ -577,11 +586,10 @@ export function Editor({
               </strong>
               {count > 0 && (
                 <small>
-                  {form.retouchMode
-                    ? '仅本次美化 1 张，余图另行确认'
-                    : changed && paidCount < count
+                  {proofCost ??
+                    (changed && paidCount < count
                       ? '本次 ' + paidCount + ' 张，沿用 ' + (count - paidCount) + ' 张'
-                      : summary}
+                      : summary)}
                   {unit && !withSize && form.tool !== 'detail' && ' × ' + unit + ' 积分/张'}
                 </small>
               )}
