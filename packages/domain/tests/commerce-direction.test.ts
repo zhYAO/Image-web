@@ -80,6 +80,57 @@ function listing(patch: Partial<DirectionPlan> = {}) {
 }
 
 describe('evidence, versioned plan and replay', () => {
+  it('keeps the upright hero separate from overhead and close-up views after a saved plan is reopened', () => {
+    const p = listing({ cameraVersion: 4, perspective: 1 });
+    p.brief.description = '红色随行杯，侧面有黑色按钮';
+    p.brief.name = '随行杯';
+    p.slots[0]!.instruction = '低机位，完整展示';
+    p.slots[1]!.instruction = '正上方垂直俯拍';
+    const source = p.editor!.direction!.inputs[0]!;
+    source.profile = { ...profile, geometry: { axis: 'vertical', busy: false } };
+    const save = () => {
+      p.slots.forEach((s, i) => {
+        s.shoot = planShot(p, s, i);
+      });
+      return commercePlanSchema.parse(JSON.parse(JSON.stringify(p)));
+    };
+    const saved = save();
+    const prompts = saved.slots.map((s) =>
+      compileCommerceSlot(saved.brief, s, saved.templateId, saved.slots),
+    );
+    expect(saved.slots[0]!.shoot?.perspective).toBe(1);
+    expect(prompts[0]).toContain('重新投影');
+    expect(saved.slots[1]!.shoot?.camera?.angle).toBe('high');
+    expect(prompts[1]).not.toContain('重新投影');
+    const macro = saved.slots.findIndex((s) => shotCamera(saved.brief, s, saved.slots).macro);
+    expect(macro).toBeGreaterThan(1);
+    expect(prompts[macro]).not.toContain('重新投影');
+
+    // A low resolution replacement must be re-planned, even with the same placement and text.
+    source.profile.clarity = 'limited';
+    expect(commercePlanSchema.safeParse(p).success).toBe(false);
+    const limited = save();
+    expect(limited.slots.every((s) => s.shoot?.camera?.whole && !s.shoot.perspective)).toBe(true);
+    expect(limited.slots.some((s) => shotCamera(limited.brief, s, limited.slots).macro)).toBe(false);
+    expect(saved.slots[0]!.shoot?.perspective).toBe(1);
+  });
+
+  it('freezes the chosen sample scenes and rejects a substituted or duplicated arrangement', () => {
+    const arrangement = [2, 4, 6, 8, 10];
+    const p = listing({ cameraVersion: 4, arrangement });
+    const saved = commercePlanSchema.parse(p);
+    expect(saved.slots.map((s) => s.shoot?.environment)).toEqual(arrangement);
+    const direction = p.editor!.direction!;
+    direction.arrangement = [2, 4, 6, 8, 11];
+    expect(commercePlanSchema.safeParse(p).success).toBe(false);
+    p.slots[4]!.shoot = planShot(p, p.slots[4]!, 4);
+    const revised = commercePlanSchema.parse(p);
+    expect(revised.slots.slice(0, 4)).toEqual(saved.slots.slice(0, 4));
+    direction.arrangement[4] = 4;
+    p.slots[4]!.shoot = planShot(p, p.slots[4]!, 4);
+    expect(commercePlanSchema.safeParse(p).success).toBe(false);
+  });
+
   it('retains evidence, excludes recent scenes, and varies camera and location within the sample mood', () => {
     const p = commercePlanSchema.parse(JSON.parse(JSON.stringify(listing())));
     const shots = p.slots.map((s) => s.shoot!);
