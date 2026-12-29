@@ -91,11 +91,17 @@ export function RetouchDecision({
   const first = picture && comparisons(task, picture).find((p) => productIds.includes(p.id))?.id;
   const originals = first ? [first, ...productIds.filter((id) => id !== first)] : productIds;
   const ref = originals[index] ?? originals[0]!;
-  const missing = [
+  const requiredRefs = [
     ...productIds,
     ...source.brief.styleReferenceIds,
     ...(approved && data.referenceId ? [data.referenceId] : []),
-  ].some((id) => deadlinePassed(task.referenceExpiresAt?.[id]));
+  ];
+  const expiredRef = requiredRefs.some((id) => deadlinePassed(task.referenceExpiresAt?.[id]));
+  const expiredSample = sample && (sample.expired || deadlinePassed(sample.assetExpiresAt));
+  const unverified =
+    requiredRefs.some((id) => !Number.isFinite(Date.parse(task.referenceExpiresAt?.[id] ?? ''))) ||
+    (!!sample && sample.status === 'succeeded' && !Number.isFinite(Date.parse(sample.assetExpiresAt ?? '')));
+  const missing = expiredRef || unverified;
   const comparable = validSample && !deadlinePassed(task.referenceExpiresAt?.[ref]);
   const inspected =
     !held && choice && original === ref && decoded && identity && view && !missing && !approved;
@@ -185,8 +191,14 @@ export function RetouchDecision({
       </p>
       {access && !access.enabled && <p role="status">先美化已暂停，已有图片可继续查看和下载。</p>}
       {access?.enabled && !access.submit && <p role="status">新购买已暂停，确认不会触发扣费。</p>}
-      {missing && <p role="alert">原片或参考图已过期，请补照片再确认。已购结果仍可下载。</p>}
-      {approved && !validSample && <p role="alert">美化原画已失效，不能继续按此版本购买余图。</p>}
+      {expiredRef && <p role="alert">原片或参考图已过期，请补照片再确认。已购结果仍可下载。</p>}
+      {expiredSample && <p role="alert">美化原画已失效，不能继续按此版本购买余图。</p>}
+      {!expiredRef && !expiredSample && unverified && (
+        <p role="status">图片有效期尚未核实，请刷新采纳状态后再继续。</p>
+      )}
+      {approved && !validSample && !expiredSample && !unverified && (
+        <p role="alert">美化原画状态尚未确认，请刷新采纳状态。已购结果保留。</p>
+      )}
       {comparable && sample && (
         <div className={v.compare} data-output={!!output}>
           <figure>
@@ -277,11 +289,11 @@ export function RetouchDecision({
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
         <>
-          <label className={s.inline}>
+          <label className={v.confirmation}>
             <input type="checkbox" checked={identity} onChange={() => checkIdentity((v) => !v)} />
             款式、颜色、件数和关键部件与原片一致
           </label>
-          <label className={s.inline}>
+          <label className={v.confirmation}>
             <input type="checkbox" checked={view} onChange={() => checkView((v) => !v)} />
             方向与可见面正确，未补画遮挡处的结构或纹样
           </label>

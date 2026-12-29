@@ -156,6 +156,20 @@
   margin-left: auto;
   color: var(--active);
 }
+.confirmation {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  cursor: pointer;
+  padding-block: 5px;
+}
+.confirmation input {
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  accent-color: var(--active);
+}
 .decision small {
   color: var(--muted);
 }

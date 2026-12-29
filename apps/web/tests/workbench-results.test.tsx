@@ -638,7 +638,12 @@ describe('inspection before purchase', () => {
       .mockResolvedValue({ id: guide, name: 'sample.png', size: 42, mimeType: 'image/png' });
     const save = vi
       .spyOn(gateway, 'save')
-      .mockImplementation(async (_, input) => ({ ...task, ...input.plan, revision: 2 }));
+      .mockImplementation(async (_, input) => ({
+        ...task,
+        ...input.plan,
+        revision: 2,
+        referenceExpiresAt: { ...task.referenceExpiresAt, [guide]: task.runs[0]!.items[0]!.assetExpiresAt! },
+      }));
     render(<TaskPage {...props} />);
     const approve = await screen.findByRole('button', { name: '采用美化图' });
     expect(approve).toBeDisabled();
@@ -703,6 +708,62 @@ describe('inspection before purchase', () => {
     expect(button('采用美化图')).toBeDisabled();
     expect(submit).not.toHaveBeenCalled();
   });
+  it.each(['unconfirmed', 'expired', 'missing guide'] as const)(
+    'blocks purchases for an approval with state %s until a fresh read',
+    async (state) => {
+      const { task, props, get, submit } = pair();
+      const guide = id();
+      const accepted = applyRetouch(task, {
+        taskId: task.id,
+        revision: 1,
+        generationId: task.selections[0]!.generationId,
+        selectionVersion: 1,
+        referenceId: guide,
+      });
+      const original = task.runs[0]!.items[0]!;
+      const updated = {
+        ...task,
+        ...accepted,
+        revision: 2,
+        referenceExpiresAt: {
+          ...task.referenceExpiresAt,
+          [guide]: original.assetExpiresAt!,
+        },
+      };
+      get
+        .mockResolvedValueOnce({
+          ...updated,
+          referenceExpiresAt:
+            state === 'missing guide' ? task.referenceExpiresAt : updated.referenceExpiresAt,
+          runs: [
+            {
+              ...task.runs[0]!,
+              items: [
+                {
+                  ...original,
+                  assetExpiresAt: state === 'unconfirmed' ? undefined : original.assetExpiresAt,
+                  expired: state === 'expired',
+                },
+              ],
+            },
+          ],
+        })
+        .mockResolvedValue(updated);
+      render(<TaskPage {...props} />);
+      const purchase = await screen.findByRole('button', {
+        name: /确认生成剩余/,
+      });
+      expect(purchase).toBeDisabled();
+      if (state === 'expired') expect(screen.getByText(/美化原画已失效/)).toBeVisible();
+      else {
+        expect(screen.queryByText(/美化原画已失效/)).toBeNull();
+        expect(screen.getByText(/有效期尚未核实/)).toBeVisible();
+      }
+      fireEvent.click(button('刷新采纳状态'));
+      await waitFor(() => expect(button(/确认生成剩余/)).toBeEnabled());
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
   it('keeps the original, approved image and new output side by side without enabling another purchase', async () => {
     const { task, props, get, submit } = pair();
     const guide = id();

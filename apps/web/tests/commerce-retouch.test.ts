@@ -87,6 +87,52 @@ describe('retouch admission', () => {
     expect(() => readTask({ ...stored, legacyGuideVersion: undefined })).toThrow();
     expect(() => readTask({ ...stored, brief: { ...stored.brief, styleReferenceIds: [id()] } })).toThrow();
   });
+  it('hydrates an accepted legacy save receipt and its replay with the same expiry data as a read', async () => {
+    vi.stubEnv('ZIMAGE_COMMERCE_LEGACY_STORAGE', 'true');
+    const { next, plan, guide, item } = fixture();
+    Reflect.deleteProperty(item, 'assetExpiresAt');
+    const expires = future();
+    const result = { data: next, error: null };
+    const rpc = vi.fn().mockResolvedValue(result);
+    const refs = [...next.brief.productReferenceIds, guide];
+    const from = vi.fn((name: string) => ({
+      select() {
+        return this;
+      },
+      eq() {
+        return this;
+      },
+      in() {
+        return name === 'reference_uploads'
+          ? {
+              data: refs.map((id) => ({
+                id,
+                upload_expires_at: expires,
+                status: 'active',
+                write_state: 'ready',
+              })),
+            }
+          : { data: [{ id: item.generationId, asset_expires_at: expires }] };
+      },
+    }));
+    const client = { rpc, from };
+    const args = { requestId: id(), expectedRevision: 1, plan };
+    const service = createCommerceService(client);
+    const save = () => service.dispatch(owner, 'save', next.id, args, id());
+    const replay = await save();
+    expect(replay).toMatchObject({
+      referenceExpiresAt: { [guide]: expires },
+      runs: [{ items: [{ assetExpiresAt: expires }] }],
+    });
+    expect(await service.dispatch(owner, 'get', next.id, {}, id())).toEqual(replay);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    from.mockImplementation(() => {
+      throw new Error('lookup unavailable');
+    });
+    // A committed write is still acknowledged. The incomplete receipt cannot authorize spending.
+    expect(await save()).toMatchObject({ revision: 2, id: next.id });
+    await expect(service.dispatch(owner, 'get', next.id, {}, id())).rejects.toThrow();
+  });
   it('requires a matching account and separate permission to buy; read-only replay survives shutdown', async () => {
     vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', '');
     expect(retouchAccess(owner)).toEqual({ enabled: false, submit: false });

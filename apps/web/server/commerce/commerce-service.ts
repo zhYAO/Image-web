@@ -274,6 +274,18 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
         if(current.id!==taskId) throw failure("task_not_found");
         return readLegacyAvailability(client as SupabaseClient,userId,current);
       };
+      // Legacy writes can return a committed receipt without expiration data.
+      // Do not turn a failed metadata lookup into an apparent failed purchase.
+      const mutationResult = async (value: unknown) => {
+        const task = readTask(value);
+        if (!task.retouch || process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE !== "true") return task;
+        try {
+          return await readLegacyAvailability(client as SupabaseClient, userId, task);
+        } catch {
+          // The client must refresh this incomplete receipt before proceeding.
+          return task;
+        }
+      };
       const purchase = operation === 'submit' ? commerceSubmitSchema.parse(input) : undefined;
       if (purchase && (purchase.retouch || process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE==='true')) {
         const current=await loadCurrent(purchase.requestId);
@@ -293,7 +305,7 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
             requestHash: args.p_request_hash,
             correlationId,
           });
-          return readTask(receipt);
+          return await mutationResult(receipt);
         } catch (error) {
           if (error instanceof ApiRouteError && error.code !== "service_not_ready") throw error;
           throw pendingCreditError();
@@ -312,7 +324,7 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
           p_compiled: null,
         });
         if (prior.error) throw failure(prior.error.message ?? prior.error.code ?? "");
-        if (prior.data !== null) return readTask(prior.data);
+        if (prior.data !== null) return mutationResult(prior.data);
         const plan = commercePlanSchema.parse(input.plan);
         if(plan.retouch) {
           if(!retouchAccess(userId).enabled) retouchPaused();
@@ -358,7 +370,7 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
             .map(readTask)
         : operation === "export"
           ? commerceExportResultSchema.parse(data)
-          : readTask(data);
+          : mutationResult(data);
     },
   };
 }
