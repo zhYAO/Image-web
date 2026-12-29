@@ -1,12 +1,16 @@
-import { applyRetouch, commerceSaveSchema, type CommerceGateway, type CommerceTask } from '@zimage/domain';
+import {
+  lastRetouchAttempt,
+  applyRetouch,
+  commerceSaveSchema,
+  type CommerceGateway,
+  type CommerceTask,
+} from '@zimage/domain';
 
 export function retouchRemainder(task: CommerceTask) {
   const proof = task.retouch;
   if (!proof) return [];
   // A failed first attempt is still a purchase. It has its own retry UI.
-  const attempted = new Set(
-    task.runs.filter((r) => r.revision === task.revision).flatMap((r) => r.items.map((i) => i.slotId)),
-  );
+  const attempted = new Set(task.slots.filter((s) => lastRetouchAttempt(task, s.id)).map((s) => s.id));
   for (const pick of task.selections)
     if (pick.compatibilityHash === task.slotHashes[pick.slotId]) attempted.add(pick.slotId);
   if (proof.stage === 'accepted') attempted.add(proof.sampleId);
@@ -26,7 +30,7 @@ export function proofSelection(task: CommerceTask) {
     return;
   const pick = task.selections.find((s) => s.slotId === proof.sampleId);
   const last = task.runs
-    .filter((r) => r.revision === task.revision)
+    .filter((r) => r.revision <= task.revision)
     .flatMap((r) => r.items)
     .filter((item) => item.slotId === proof.sampleId)
     .at(-1);

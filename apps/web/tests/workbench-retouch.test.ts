@@ -133,6 +133,10 @@ describe('retouch quote and recovery', () => {
     const gateway = { promote } as unknown as CommerceGateway;
     const check = proofSelection(t)!;
     expect(check.generationId).toEqual(item.generationId);
+    const revision = { ...t, revision: t.revision + 1 };
+    expect(proofSelection(revision)).toEqual(check);
+    expect(retouchRemainder({ ...revision, selections: [] })).toEqual([]);
+    expect(proofSelection({ ...revision, slotHashes: { [check.slotId]: 'changed' } })).toBeUndefined();
     const a = await adoptionInput(gateway, t, check);
     const b = await adoptionInput(gateway, t, check);
     expect(b).toEqual(a);

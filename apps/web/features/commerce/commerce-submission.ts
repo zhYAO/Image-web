@@ -1,5 +1,6 @@
 import {
   commerceSubmitSchema,
+  lastRetouchAttempt,
   WorkspaceError,
   type CommerceGateway,
   type CommerceTask,
@@ -137,11 +138,7 @@ export function submitCommerceOnce(
     const rest = task.retouch ? retouchRemainder(task) : task.slots.map((s) => s.id);
     const requested = slotIds ?? rest;
     if (task.retouch) {
-      const predecessor = task.runs
-        .filter((r) => r.revision === task.revision)
-        .flatMap((r) => r.items)
-        .filter((item) => item.slotId === requested[0])
-        .at(-1);
+      const predecessor = requested[0] && lastRetouchAttempt(task, requested[0]);
       const retry =
         previousGenerationId &&
         requested.length === 1 &&

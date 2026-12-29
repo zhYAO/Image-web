@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { CommercePlan, CommerceSubmit, CommerceTask } from '@zimage/domain';
+import {
+  lastRetouchAttempt,
+  type CommercePlan,
+  type CommerceSubmit,
+  type CommerceTask,
+} from '@zimage/domain';
 import { ApiRouteError } from '../api-error';
 
 function conflict(): never {
@@ -52,7 +57,7 @@ function proofSource(
   r: Extract<NonNullable<CommercePlan['retouch']>, { stage: 'accepted' }>,
 ) {
   const last = task.runs
-    .filter((run) => run.revision === r.revision)
+    .filter((run) => run.revision <= r.revision)
     .flatMap((run) => run.items)
     .filter((item) => item.slotId === r.sampleId)
     .at(-1);
@@ -93,8 +98,15 @@ export function guardAdoption(task: CommerceTask, plan: CommercePlan, expectedRe
   )
     conflict();
   const { version, mode, sampleId, goal, guideSlotIds, approvedOriginalIds } = r;
-  const expected = { version, mode, sampleId, goal, guideSlotIds, stage:'preview',
-    ...(approvedOriginalIds && { approvedOriginalIds }) };
+  const expected = {
+    version,
+    mode,
+    sampleId,
+    goal,
+    guideSlotIds,
+    stage: 'preview',
+    ...(approvedOriginalIds && { approvedOriginalIds }),
+  };
   if (!isDeepStrictEqual(expected, task.retouch)) conflict();
   proofSource(task, r);
 }
@@ -119,11 +131,7 @@ export function guardPurchase(task: CommerceTask, input: CommerceSubmit) {
   }
   for (const id of input.slotIds) {
     if (!task.slots.some((s) => s.id === id)) conflict();
-    const last = task.runs
-      .filter((run) => run.revision === task.revision)
-      .flatMap((run) => run.items)
-      .filter((i) => i.slotId === id)
-      .at(-1);
+    const last = lastRetouchAttempt(task, id);
     if (input.recreate) {
       if (
         input.slotIds.length !== 1 ||

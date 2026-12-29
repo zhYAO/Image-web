@@ -1,4 +1,4 @@
-import {z} from 'zod';
+import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   MAX_UPLOAD_BYTES,
@@ -52,11 +52,11 @@ export async function authorizeCommercePlan(
   taskId?: string,
   ownerClient?: SupabaseClient,
 ) {
-  const target=plan.retouch?.goal ?? plan;
-  const guide=plan.retouch?.stage==='accepted' ? plan.retouch.referenceId : undefined;
+  const target = plan.retouch?.goal ?? plan;
+  const guide = plan.retouch?.stage === 'accepted' ? plan.retouch.referenceId : undefined;
   try {
-    if(plan.retouch)
-      validateCommercePlan(target.brief,target.scene,target.slots,target.templateId,target.apparel);
+    if (plan.retouch)
+      validateCommercePlan(target.brief, target.scene, target.slots, target.templateId, target.apparel);
     validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId, plan.apparel, plan.retouch);
   } catch (error) {
     throw invalid(error instanceof Error ? error.message : '请检查商品资料和图片设置。');
@@ -83,7 +83,7 @@ export async function authorizeCommercePlan(
   }
   if (!sessionId) throw expired();
   const references = [
-    ...(guide?[{id:guide,role:'product' as const}]:[]),
+    ...(guide ? [{ id: guide, role: 'product' as const }] : []),
     ...target.brief.productReferenceIds.map((id) => ({ id, role: 'product' as const })),
     ...target.brief.styleReferenceIds.map((id) => ({ id, role: 'style' as const })),
   ];
@@ -96,7 +96,10 @@ export async function authorizeCommercePlan(
     if (error instanceof ApiRouteError && error.retryable) throw error;
     throw expired();
   });
-  retouchAssets(plan, rows.map(r=>r.row));
+  retouchAssets(
+    plan,
+    rows.map((r) => r.row),
+  );
   for (const input of target.editor?.direction?.inputs ?? []) {
     if (!input.profile) continue;
     const row = rows.find((r) => r.ref.id === input.id)?.row;
@@ -145,17 +148,19 @@ export function storagePlan(plan: CommercePlan) {
 const trialReceipt = z.looseObject({
   legacyGuideVersion: z.literal(1),
   scene: z.literal('product-set'),
-  brief: z.looseObject({styleReferenceIds: z.tuple([z.uuid()])}),
+  brief: z.looseObject({ styleReferenceIds: z.tuple([z.uuid()]) }),
   retouch: z.looseObject({
-    stage: z.literal('accepted'), referenceId: z.uuid(),
-    goal: z.looseObject({brief:z.looseObject({styleReferenceIds:z.array(z.uuid()).length(0)})}),
+    stage: z.literal('accepted'),
+    referenceId: z.uuid(),
+    goal: z.looseObject({ brief: z.looseObject({ styleReferenceIds: z.array(z.uuid()).length(0) }) }),
   }),
 });
 export function readTask(value: unknown): CommerceTask {
-  if (value && typeof value === 'object' && 'legacyGuideVersion' in value && value.legacyGuideVersion===1) {
+  if (value && typeof value === 'object' && 'legacyGuideVersion' in value && value.legacyGuideVersion === 1) {
     const trial = trialReceipt.parse(value);
-    if (trial.brief.styleReferenceIds[0]!==trial.retouch.referenceId) throw invalid('试用订单参考图不匹配。');
-    value = {...trial, brief:{...trial.brief,styleReferenceIds:[]}};
+    if (trial.brief.styleReferenceIds[0] !== trial.retouch.referenceId)
+      throw invalid('试用订单参考图不匹配。');
+    value = { ...trial, brief: { ...trial.brief, styleReferenceIds: [] } };
   }
   // Old, schema-compatible tasks can still satisfy an owner-authorized export.
   // Hide them from the library and handle their deep links in TaskPage.
@@ -183,8 +188,9 @@ export function readTask(value: unknown): CommerceTask {
 export async function readLegacyAvailability(client: SupabaseClient, userId: string, task: CommerceTask) {
   if (process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE !== 'true' || !task.editor || task.referenceExpiresAt)
     return task;
-  const guide=task.retouch?.stage==='accepted'?task.retouch.referenceId:undefined;
-  const refs = [...task.brief.productReferenceIds, ...task.brief.styleReferenceIds,...(guide?[guide]:[])];
+  const guide = task.retouch?.stage === 'accepted' ? task.retouch.referenceId : undefined;
+  const original = task.retouch?.goal.brief ?? task.brief;
+  const refs = [...original.productReferenceIds, ...original.styleReferenceIds, ...(guide ? [guide] : [])];
   const items = task.runs.flatMap((run) => run.items);
   const [references, generations] = await Promise.all([
     client

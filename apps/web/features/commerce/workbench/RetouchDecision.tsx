@@ -71,7 +71,8 @@ export function RetouchDecision({
     !sample.expired &&
     !sample.needsReview &&
     !!sample.assetExpiresAt &&
-    Date.parse(sample.assetExpiresAt) > Date.now();
+    Number.isFinite(Date.parse(sample.assetExpiresAt)) &&
+    !deadlinePassed(sample.assetExpiresAt);
   const actions = taskActions(task);
   const waiting = !!actions.receipt || actions.pending || actions.review;
   const still = actions.canAdjust && !busy && !waiting;

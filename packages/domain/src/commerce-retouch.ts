@@ -1,9 +1,24 @@
 import { z } from 'zod';
-import type { CommercePlan, CommerceSlot, CommerceTarget, Retouch } from './commerce';
+import type { CommercePlan, CommerceSlot, CommerceTarget, CommerceTask, Retouch } from './commerce';
 import { garmentFrame } from './garment-photography';
 import { shotCamera } from './shot-planner';
 import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
+
+// Runs survive a revision. A commercial edit can inherit a paid image only
+// when its compiled inputs, prompt, provider and output settings still match.
+export function lastRetouchAttempt(task: CommerceTask, slotId: string) {
+  return task.runs
+    .filter((r) => r.revision <= task.revision)
+    .flatMap((r) =>
+      r.items.filter(
+        (i) =>
+          i.slotId === slotId &&
+          (r.revision === task.revision || i.compatibilityHash === task.slotHashes[slotId]),
+      ),
+    )
+    .at(-1);
+}
 
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: z.literal(2).optional() }),

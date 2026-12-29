@@ -33,6 +33,8 @@ declare
   proof_hash text;
   prev uuid;
   locked_originals integer;
+  garment_photos jsonb;
+  garment_all jsonb;
   repeatable boolean;
   child uuid;
   again boolean:=coalesce((payload->>'recreate')::boolean,false);
@@ -53,6 +55,16 @@ begin
       and not exists(select from private.commerce_package_orders o where o.state->>'taskId'=tid::text)
      ) is distinct from true
   then raise exception using errcode='40001',message='retouch_conflict'; end if;
+
+  if goal ? 'apparel' then
+    select jsonb_agg(i->'id' order by ord), jsonb_agg(i->'id' order by ord) filter (where not i ? 'extract')
+      into garment_all, garment_photos
+      from jsonb_array_elements(goal#>'{apparel,presentation,inputs}') with ordinality v(i,ord);
+    if garment_all is distinct from goal#>'{brief,productReferenceIds}' or garment_photos is null
+      then raise exception using errcode='40001',message='retouch_conflict'; end if;
+  end if;
+  if r->'approvedOriginalIds' is distinct from (case when jsonb_array_length(garment_photos)>1 then garment_photos end)
+    then raise exception using errcode='40001',message='retouch_conflict'; end if;
 
   perform 1 from public.reference_uploads u where u.id in
     (select value::uuid from jsonb_array_elements_text(original_ids)) and u.session_id=session_key
@@ -92,13 +104,13 @@ begin
       from public.commerce_selections s
       join private.commerce_compiled_slots c on c.task_id=s.task_id and c.revision=source_rev and c.slot_id=s.slot_id
       join public.commerce_run_items i on i.task_id=s.task_id and i.slot_id=s.slot_id and i.generation_id=s.generation_id
-      join public.commerce_runs cr on cr.id=i.run_id and cr.revision=source_rev
+      join public.commerce_runs cr on cr.id=i.run_id and cr.revision<=source_rev
       join public.generations g on g.id=i.generation_id
       where s.task_id=tid and s.slot_id=proof_id and s.selection_version=(r->>'selectionVersion')::integer
        and s.generation_id=gen and s.compatibility_hash=c.compiled->>'hash' and i.compatibility_hash=s.compatibility_hash
        and g.status='succeeded' and g.asset_status='active' and g.asset_expires_at>clock_timestamp()
        and not exists(select from public.commerce_runs x join public.commerce_run_items xi on xi.run_id=x.id
-         where x.task_id=tid and x.revision=source_rev and xi.slot_id=proof_id and (x.created_at,x.id)>(cr.created_at,cr.id))
+         where x.task_id=tid and x.revision<=source_rev and xi.slot_id=proof_id and (x.created_at,x.id)>(cr.created_at,cr.id))
       for share of s,g;
     if proof_hash is null or (r->>'mode'='first' and op='save' and not exists (
       select from jsonb_array_elements(compiled) c where c->>'slotId'=proof_id::text and c->>'hash'=proof_hash))
@@ -135,7 +147,9 @@ begin
         into prev,repeatable
         from public.commerce_run_items i join public.commerce_runs cr on cr.id=i.run_id
           join public.generations g on g.id=i.generation_id
-        where i.task_id=tid and i.slot_id=child and cr.revision=rev
+        join private.commerce_compiled_slots c on c.task_id=tid and c.revision=rev and c.slot_id=child
+        where i.task_id=tid and i.slot_id=child and cr.revision<=rev
+          and (cr.revision=rev or i.compatibility_hash=c.compiled->>'hash')
         order by cr.created_at desc,cr.id desc limit 1 for share of g;
       if (r->>'stage'='accepted' and child=proof_id) or prev is distinct from previous_id
         or (again and repeatable is distinct from true)
@@ -167,7 +181,8 @@ begin
  d:=replace(d,selection_at,selection_at||$q$
       if plan#>>'{retouch,stage}'='accepted' and p_input->>'slotId'=plan#>>'{retouch,sampleId}'
         then raise exception using errcode='40001',message='retouch_conflict'; end if;$q$);
- t:=replace(t,expires_at,expires_at||$q$ or r.plan#>>'{retouch,referenceId}'=u.id::text$q$);
+ t:=replace(t,expires_at,expires_at||$q$ or r.plan#>>'{retouch,referenceId}'=u.id::text
+      or r.plan#>'{retouch,goal,brief,styleReferenceIds}' ? u.id::text$q$);
  execute d;
  execute t;
 end $migration$;

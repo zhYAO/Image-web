@@ -72,6 +72,11 @@ begin
  return t||jsonb_build_object('retouch',(p->'retouch')||jsonb_build_object('stage','accepted','referenceId',g,'generationId',pg_temp.rv('result'),
   'revision',1,'taskId',pg_temp.rv('shown')->'id','selectionVersion',pg_temp.rv('shown')#>'{selections,0,version}'));
 end $$;
+select throws_ok($$select pg_temp.write_photos(jsonb_set(pg_temp.start_plan(),'{retouch,approvedOriginalIds}', jsonb_build_array(pg_temp.rid('guide'))),0)$$,
+ '40001','retouch_conflict','single-product approval cannot smuggle unrelated photograph IDs');
+select throws_ok($$select pg_temp.write_photos(jsonb_set(pg_temp.start_plan(),'{retouch,goal,apparel,presentation,inputs,1}',
+ jsonb_build_object('id',pg_temp.rid('other'),'view','back')),0)$$,
+ '40001','retouch_conflict','an extra independent view needs an explicit ordered same-SKU confirmation');
 savepoint proof_included;
 select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
 select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');
@@ -96,6 +101,14 @@ select throws_ok($$ select pg_temp.write_photos(jsonb_set(pg_temp.approved(),'{s
 update public.reference_uploads set upload_expires_at=now()-interval '1 second' where id=pg_temp.rid('guide');
 select throws_ok($$ select pg_temp.write_photos(pg_temp.approved(),1) $$,'40001','retouch_conflict','expired guide is rejected even if the original still exists');
 update public.reference_uploads set upload_expires_at=now()+interval '1 day' where id=pg_temp.rid('guide');
+savepoint no_cost_edit;
+select pg_temp.store('edited',pg_temp.write_photos(pg_temp.start_plan(),1));
+select throws_ok($$select pg_temp.buy('hero',2,'{"retouch":{"stage":"preview"}}')$$,
+ '40001','retouch_conflict','resaving a compatible proof never authorizes a fresh first charge');
+select pg_temp.store('adopted_after_edit',pg_temp.write_photos(jsonb_set(pg_temp.approved(),'{retouch,revision}','2'),2));
+select is(pg_temp.rv('adopted_after_edit')#>'{selections,0,generationId}',pg_temp.rv('result'),'compatible proof survives a free edit');
+select is((select count(*)::int from private.credit_operations where original_generation_id is not null),1,'no cost for compatible edits');
+rollback to no_cost_edit;
 select pg_temp.store('accepted',pg_temp.write_photos(pg_temp.approved(),1));
 select ok(pg_temp.rv('accepted')->'referenceExpiresAt' ? pg_temp.rid('guide')::text,'expiry includes the auxiliary asset');
 select throws_ok($$select public.commerce_dispatch(pg_temp.rid('owner'),'select',(pg_temp.rv('preview')->>'id')::uuid,

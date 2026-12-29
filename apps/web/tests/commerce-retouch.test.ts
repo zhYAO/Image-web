@@ -61,7 +61,10 @@ describe('retouch admission', () => {
   it('recovers the original list from a tagged test order without interpreting arbitrary style assets as a guide', () => {
     const { next, guide } = fixture();
     const stored = {
-      ...next, scene: 'product-set', apparelStorageVersion: 1, legacyGuideVersion: 1,
+      ...next,
+      scene: 'product-set',
+      apparelStorageVersion: 1,
+      legacyGuideVersion: 1,
       brief: { ...next.brief, styleReferenceIds: [guide] },
     };
     expect(readTask(stored).brief).toEqual(next.brief);
@@ -93,6 +96,27 @@ describe('retouch admission', () => {
     expect(await dispatch()).toMatchObject({ id: task.id });
     await expect(dispatch()).rejects.toMatchObject({ status: 503 });
     expect(rpc).toHaveBeenCalledTimes(2);
+  });
+  it('carries a selected proof across a no-cost revision, without making it an unpaid slot', () => {
+    const { task, plan, buy, item } = fixture();
+    const updated = { ...task, revision: 2 };
+    const approved = { ...plan, retouch: { ...plan.retouch!, revision: 2 } };
+    expect(() => guardAdoption(updated, approved, 2)).not.toThrow();
+    expect(() =>
+      guardPurchase({ ...updated, ...approved, revision: 3 }, { ...buy, revision: 3 }),
+    ).not.toThrow();
+    const purchase = { ...buy, slotIds: [item.slotId], retouch: { stage: 'preview' as const } };
+    expect(() => guardPurchase({ ...updated, selections: [] }, purchase)).toThrow();
+    expect(() =>
+      guardPurchase(updated, {
+        ...purchase,
+        recreate: true,
+        retouch: { ...purchase.retouch, previousGenerationId: item.generationId },
+      }),
+    ).not.toThrow();
+    expect(() =>
+      guardAdoption({ ...updated, slotHashes: { [item.slotId]: 'changed' } }, approved, 2),
+    ).toThrow();
   });
   it('binds the exact current successful selection to the source revision and the only promoted asset', () => {
     const { task, plan, guide, item, goal } = fixture();
