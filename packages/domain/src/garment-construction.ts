@@ -17,6 +17,7 @@ type Construction = {
   caution?: string;
   rearPants?: boolean;
   trousers?: boolean;
+  unrolled?: boolean;
   strapless?: boolean;
   openNeck?: boolean;
   belt?: boolean;
@@ -55,6 +56,7 @@ export function garmentConstruction(
     return {
       rearPants: !!intent && view === 'back',
       trousers: true,
+      unrolled,
       check: '比较两只裤脚的翻折宽度、洗水及口袋位置，区分外翻层和一道缝线。',
       photo:
         (unrolled

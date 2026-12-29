@@ -46,7 +46,7 @@ begin
     then raise exception using errcode='40001',message='retouch_conflict'; end if;
     return;
   end if;
-  if (r->'version' in ('1'::jsonb,'2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb)
+  if (r->'version' in ('1'::jsonb,'2'::jsonb,'3'::jsonb,'4'::jsonb,'5'::jsonb,'6'::jsonb,'7'::jsonb)
       and not exists (select from jsonb_array_elements(p->'slots') s where s ? 'retouch'
         and s#>'{retouch,version}' is distinct from case when r->>'version'<>'1' then r->'version' end)
       and r->>'stage' in ('preview','accepted') and

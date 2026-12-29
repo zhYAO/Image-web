@@ -114,7 +114,7 @@ export function compileCommerceSlot(
       return checkLength([photo,
         '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅比较商品表面受光与整洁度，忽略它的环境和构图。只从实拍核对结构、数量、标识和磨损。'
       ].join('\n'),slot.role);
-    if (apparel && slot.retouch.version === 6)
+    if (apparel && (slot.retouch.version ?? 1) >= 6)
       return checkLength([
         photo,
         '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，只参考色调与材质受光。造型和拍摄方向按本次镜头重设，结构、数量、左右和磨损逐一对照实拍。'

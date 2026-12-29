@@ -723,11 +723,13 @@ export function garmentFrame(
     const evidence =
       kind === 'bottom'
         ? '未拍清的腰扣、门襟、铆钉、腰标及口袋边缘用原有侧向遮挡或布料叠合处理，不露出假想结构。'
-        : edition === 6 && frame.oblique && frame.support === 'volume' && id === 'angles' && !locked
-          ? '以衣片上的相对位置核对袖口、领口、开合和不对称处。它们在新机位下随立体表面重新投影，不能补出遮挡处的结构。'
-          : edition && subject?.hem === 'natural' && id !== 'outfit' && !locked
-            ? '袖口、领口和衣片交接以原图坐标为准，不把被挡住的部位对称补齐。'
-            : '袖口、领口、开衩和不对称设计以原图坐标为准，不把被挡住的部位对称补齐。';
+        : edition === 7 && subject?.hem === 'natural' && id !== 'outfit' && !locked
+          ? '按衣片上的连接点核对肩带、腰线和接缝。整理后的裙角按实际垂长定位，原照中受力的轮廓不约束新摆放。'
+          : (edition ?? 0) >= 6 && frame.oblique && frame.support === 'volume' && id === 'angles' && !locked
+            ? '以衣片上的相对位置核对袖口、领口、开合和不对称处。它们在新机位下随立体表面重新投影，不能补出遮挡处的结构。'
+            : edition && subject?.hem === 'natural' && id !== 'outfit' && !locked
+              ? '袖口、领口和衣片交接以原图坐标为准，不把被挡住的部位对称补齐。'
+              : '袖口、领口、开衩和不对称设计以原图坐标为准，不把被挡住的部位对称补齐。';
     let depth = '';
     if (!locked && kind === 'bottom') {
       if (p.version === 3 && view === 'side')
@@ -786,6 +788,7 @@ export function garmentFrame(
     layers: p.version >= 6 && !cutout ? separateLayers(name, description, edit, p.version) : undefined,
     focus: focus?.box,
     trousers: subject?.trousers,
+    unrolled: subject?.unrolled,
     tableDetail: tableAllowed && id === 'fabric' && !!focus,
     arrangedLegs:
       preserveLegs ||
@@ -854,6 +857,30 @@ function finishGarment(frame: ReturnType<typeof garmentFrame>, request: string) 
     .join('');
 }
 
+// Open space in a worn silhouette can show another garment or the wearer.
+// Neither is evidence for a facing, welt or pocket in the article for sale.
+function arrangeEdges(frame: ReturnType<typeof garmentFrame>, rest: boolean, separated: boolean) {
+  if (frame.motion || frame.support === 'model') return;
+  if (rest) {
+    const placement =
+      frame.support === 'flat'
+        ? '自腰向下逐段放平裙片，整理至两侧纵褶都顺着布纹朝画面下方结束。'
+        : '腰线以下仅受自重，布纹沿铅垂方向落下。最低的一道褶下端与起点在同一垂线上。';
+    return (
+      placement +
+      '沿可见的真实裁边核对原长和重叠方向。两侧放手后，侧缝落向脚下，外缘柔顺收拢，两侧裙角都安静落下。原有长短差照实保留。'
+    );
+  }
+  if (frame.trousers && !frame.preserveLegs && frame.support === 'flat') {
+    if (separated)
+      return '俯拍平放的侧向裤装，腰头与两只裤口到相机等距，侧缝舒展，裤腿从上至下按真实宽度顺直，不保留行走时的膝部折线。';
+    if (frame.view === 'back' && !frame.unrolled)
+      return '若实物裤口外翻，重点拍清翻折的布层。折边上沿与下折线之间保持原有宽度，微侧光照出布厚。没有翻折的裤口维持平边。';
+  }
+  if (frame.kind !== 'top' || (frame.view !== 'worn' && frame.view !== 'auto')) return;
+  return '先沿收边追踪每片衣身的起止。若可从外缘看到皮肤或别的衣物，分开后只保留有实拍依据的本款衣片。透空处露出背景，原有内层照实保留。原有口袋按实拍保留，无缝制证据处不增加横线、贴片或袋布。单侧可见的装饰不复制到另一面。';
+}
+
 function restyle(
   frame: ReturnType<typeof garmentFrame>,
   id: GarmentShot,
@@ -874,6 +901,7 @@ function restyle(
   const directions = [
     orbit &&
       '立体四分之三视图。把相机移到有证据的一侧，近侧肩点到中心线的投影宽度明显大于远侧。领口、腋下与下摆同时服从新透视。若有袖，近侧袖口的内缘自然可见，远袖一部分退到衣身后面。保持实物版型，按可见证据决定转动幅度。现有照片只供核对实物，放弃原来的平面对齐。',
+    edition === 7 && id !== 'outfit' && arrangeEdges(frame, rest, !!separated),
     rest &&
       edition >= 4 &&
       frame.support === 'hanger' &&
@@ -900,6 +928,11 @@ function restyle(
     display &&
       edition === 2 &&
       '这里拍的是侧向的版型信息。让视线沿近侧肩线进入衣身，若实物有袖，近侧袖口的内缘与远侧袖口形成可见的透视差，侧缝和厚薄由近到远自然遮挡。领口与下摆共同服从这一角度。只看有证据的边缘，避免新增部件。',
+    edition === 7 &&
+      frame.belt &&
+      id !== 'outfit' &&
+      frame.view === 'worn' &&
+      '结点下方的带尾与衣摆各有边界，按实拍还原两者的遮挡顺序与垂长。',
     frame.belt &&
       '腰带先沿原腰线水平穿绕，保留原结的受力点和松紧。带尾只到实拍对应的高度，斜切端、长短差和衣摆可分别辨认。',
     !rest &&

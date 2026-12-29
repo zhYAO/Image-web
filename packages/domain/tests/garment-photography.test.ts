@@ -406,7 +406,7 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(6);
+    expect(proof.retouch?.version).toBe(7);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
     expect(first).toContain('褶谷形成细长的同色暗线');
@@ -513,5 +513,68 @@ describe('curated second edition and legacy proofs', () => {
     expect(hero).not.toContain('四分之三视图');
     expect(other).toContain('腰带');
     expect(detail).toEqual(render(g)[2]);
+  });
+});
+
+describe('resting edges and evidence in apparel proofs', () => {
+  it('releases the unsupported corners of a resting dress without flattening designed or requested motion', () => {
+    for (const view of [worn, { ...front, view: 'auto' as const }]) {
+      const g = catalog('褶饰长连衣裙', [view], ['hero', 'angles']);
+      const p = retouchPreview(g, 'first');
+      const angles = applyRetouch(p, {
+        taskId: crypto.randomUUID(),
+        generationId: crypto.randomUUID(),
+        revision: 1,
+        selectionVersion: 1,
+        referenceId: crypto.randomUUID(),
+      });
+      const [flat, hanging] = render(angles);
+      expect(flat).toContain('逐段放平');
+      expect(hanging).toContain('铅垂');
+      for (const photo of [flat, hanging]) {
+        expect(photo).toContain('真实裁边');
+        expect(photo).not.toContain('原图坐标为准');
+      }
+      expect(render(retouchPreview(g, 'first', undefined, undefined, 6))[0]).toContain('原图坐标为准');
+      expect(render(g)[0]).not.toContain('逐段放平');
+    }
+    for (const name of ['前短后长裙', '开衩长裙', '鱼尾长裙', '拖尾长裙', '不对称连衣裙']) {
+      expect(render(retouchPreview(catalog(name, [worn], ['hero']), 'first'))[0]).not.toContain('逐段放平');
+    }
+    const dynamic = catalog('连衣裙', [worn], ['hero']);
+    dynamic.brief.description = '保留风吹动态';
+    expect(render(retouchPreview(dynamic, 'first'))[0]).not.toContain('逐段放平');
+  });
+  it('keeps the void inside an asymmetric outline distinct from an actual pocket or an underlayer', () => {
+    const g = catalog('轻薄卫衣', [{ ...worn, view: 'auto' }], ['hero', 'angles', 'fabric']);
+    const p = retouchPreview(g, 'first');
+    const a = applyRetouch(p, {
+      taskId: crypto.randomUUID(),
+      generationId: crypto.randomUUID(),
+      revision: 1,
+      selectionVersion: 1,
+      referenceId: crypto.randomUUID(),
+    });
+    const [hero, side, macro] = render(a);
+    expect(hero).toContain('沿收边追踪');
+    expect(side).toContain('沿收边追踪');
+    expect(hero).toContain('原有口袋');
+    expect(macro).not.toContain('沿收边追踪');
+    expect(render(retouchPreview(g, 'first', undefined, undefined, 6))[0]).not.toContain('沿收边追踪');
+    expect(render(retouchPreview(catalog('衬衫', [front], ['hero']), 'first'))[0]).not.toContain(
+      '沿收边追踪',
+    );
+  });
+  it('separates the belt and silhouette, and distinguishes a visible turned cuff from an edge seam', () => {
+    const jeans = catalog('水洗牛仔裤', [back], ['angles']);
+    expect(render(retouchPreview(jeans, 'first'))[0]).toContain('折边上沿');
+    jeans.brief.description = '不要卷裤脚';
+    expect(render(retouchPreview(jeans, 'first'))[0]).not.toContain('折边上沿');
+    const side = catalog('直筒裤', [profile], ['angles']);
+    expect(render(retouchPreview(side, 'first'))[0]).toContain('等距');
+    side.brief.description = '按原图重叠，不要分开裤腿';
+    expect(render(retouchPreview(side, 'first'))[0]).not.toContain('等距');
+    const coat = catalog('系带短外套', [worn], ['hero']);
+    expect(render(retouchPreview(coat, 'first'))[0]).toContain('结点下方');
   });
 });
