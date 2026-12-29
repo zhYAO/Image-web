@@ -1,3 +1,4 @@
+import { retouchPictureSchema, retouchSourceSchema, checkRetouchProjection } from './commerce-retouch';
 import { automaticCaption, captionLines } from './commerce-caption';
 import { planShot } from './shot-planner';
 import { garmentKind } from './garment-photography';
@@ -75,6 +76,7 @@ const planBriefSchema = commerceBriefSchema.extend({
 });
 export const commerceSlotSchema = commerceSettingsSchema.extend({
   shoot: shotDesignSchema.optional(),
+  retouch: retouchPictureSchema.optional(),
   textMode: z.enum(['auto', 'exact', 'none']).optional(),
   id: z.uuid(),
   role: z.string().min(1).max(80),
@@ -115,7 +117,7 @@ function checkReferences(brief: CommerceBrief, scene: CommerceScene) {
   } else if (style > (scene === 'clone' ? 20 : 8)) return '参考图超过当前场景上限。';
 }
 
-export const commercePlanSchema = z
+const targetFields = z
   .object({
     engine: z.never().optional(),
     apparel: commerceApparelSchema.optional(),
@@ -124,11 +126,13 @@ export const commercePlanSchema = z
     brief: planBriefSchema,
     templateId: z.string().min(1),
     slots: z.array(commerceSlotSchema).min(1).max(32),
-  })
-  .superRefine((plan, context) => {
+  });
+export type CommerceTarget = z.infer<typeof targetFields>;
+function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
     const issue = (message: string, path = 'slots') =>
       context.addIssue({ code: 'custom', path: [path], message });
     const { brief, scene, apparel, editor, slots } = plan;
+    if (slots.some(s => s.retouch)) issue('美化机位缺少原方案或包含嵌套的美化图。');
     const referenceError = checkReferences(brief, scene);
     if (referenceError) issue(referenceError, 'brief');
     if (new Set(slots.map((s) => s.id)).size !== slots.length) issue('槽位 ID 重复。');
@@ -331,7 +335,25 @@ export const commercePlanSchema = z
       )
     )
       context.addIssue({ code: 'custom', path: ['slots'], message: '图片数量超过当前流程上限。' });
-  });
+}
+const targetSchema = targetFields.strict().superRefine(validateTarget);
+const retouchBase = z.strictObject({
+  version: z.literal(1), goal: targetSchema, mode: z.enum(['first', 'reference']), sampleId: z.uuid(),
+  guideSlotIds:z.array(z.uuid()).max(32),
+});
+const retouchSchema = z.discriminatedUnion('stage', [
+  retouchBase.extend({stage:z.literal('preview')}),
+  retouchBase.extend({...retouchSourceSchema.shape,stage:z.literal('accepted')}),
+]);
+export type Retouch = z.infer<typeof retouchSchema>;
+export const commercePlanSchema = targetFields.extend({retouch:retouchSchema.optional()}).superRefine((plan,ctx) => {
+  if (plan.retouch) {
+    try { checkRetouchProjection(plan); }
+    catch (error) { ctx.addIssue({code:'custom',path:['retouch'],message:error instanceof Error ? error.message : '美化方案不一致。'}); }
+    return;
+  }
+  validateTarget(plan, ctx);
+});
 export type CommercePlan = z.infer<typeof commercePlanSchema>;
 export const commerceItemSchema = z.object({
   slotId: z.uuid(),
@@ -387,7 +409,12 @@ export const commerceSaveSchema = z.object({
   expectedRevision: z.number().int().positive(),
   plan: commercePlanSchema,
 });
+export const retouchAccessSchema = z.strictObject({enabled:z.boolean(),submit:z.boolean()});
 export const commerceSubmitSchema = z.object({
+  retouch:z.strictObject({
+    stage:z.enum(['preview','accepted']),
+    previousGenerationId:z.uuid().optional(),
+  }).optional(),
   billing: creditConfirmationSchema.optional(),
   requestId: z.uuid(),
   revision: z.number().int().positive(),
@@ -395,6 +422,7 @@ export const commerceSubmitSchema = z.object({
   recreate: z.boolean().default(false),
   source: z.enum(["direct", "chat_tool"]).default("direct"),
 });
+export type CommerceSubmit = z.infer<typeof commerceSubmitSchema>;
 export const commerceSelectSchema = z.object({
   requestId: z.uuid(),
   revision: z.number().int().positive(),
@@ -580,6 +608,7 @@ export function validateCommercePlan(
   slots: CommerceSlot[],
   templateId = 'soft-studio',
   apparel?: CommerceApparel,
+  retouch?: Retouch,
 ) {
   (scene === 'apparel-catalog' ? planBriefSchema : commerceBriefSchema).parse(brief);
   z.array(commerceSlotSchema).min(1).max(32).parse(slots);
@@ -594,6 +623,7 @@ export function validateCommercePlan(
   const question = nextCommerceQuestion(brief, scene);
   if (question) throw new Error(question);
   const references = [...brief.productReferenceIds, ...brief.styleReferenceIds];
+  const guide = retouch?.stage === 'accepted' ? retouch.referenceId : undefined;
   const referenceError=checkReferences(brief,scene);
   if(referenceError) throw new Error(referenceError);
   if (new Set(slots.map((s) => s.id)).size !== slots.length)
@@ -642,7 +672,10 @@ export function validateCommercePlan(
       throw new Error("暂不支持当前尺寸，请调整比例或分辨率。");
     if (
       new Set(slot.referenceIds).size !== slot.referenceIds.length ||
-      slot.referenceIds.some((id) => !references.includes(id)) ||
+      slot.referenceIds.some((id) => !references.includes(id) && !(
+        id === guide && slot.retouch?.kind==='guide' && slot.retouch.referenceId===id &&
+        retouch?.guideSlotIds.includes(slot.id)
+      )) ||
       (brief.contentMode !== "content" && scene !== 'clone' && !slot.referenceIds.some((id) => brief.productReferenceIds.includes(id))) ||
       (scene === 'clone' && slot.referenceIds.filter(id => brief.styleReferenceIds.includes(id)).length !== 1)
     )

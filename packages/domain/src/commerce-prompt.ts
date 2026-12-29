@@ -79,6 +79,36 @@ export function compileCommerceSlot(
 ) {
   const template = COMMERCE_TEMPLATES.find((t) => t.id === templateId && t.published);
   if (!template) throw new Error('模板不可用。');
+  if (slot.retouch?.kind === 'sample') {
+    const material = { ...brief, productReferenceIds: apparel?.presentation?.inputs.map(p=>p.id) ?? slot.referenceIds };
+    const goal = apparel?.presentation
+      ? compileGarmentPhoto(material,slot,apparel)
+      : slot.shoot
+        ? compileDesignedShot(material,slot,[slot])
+        : [
+            '单幅商品静物，完整呈现主商品，按可见面校正滚转与近大远小。简洁无缝背景，保留自然接触阴影。',
+            '以下是实物资料和后续场景要求，本张只取商品事实、范围、数量和朝向，忽略外景、用途演示与排版。',
+            ...sourceMaterial(material,slot,'none'),
+            '不添加文字、道具或第二件商品。画幅 '+slot.aspectRatio+'，'+slot.resolution+'。',
+          ].filter(Boolean).join('\n');
+    return checkLength([
+      apparel
+        ? '商品精修，画面只拍衣物。按原片同一面整理实物再布光。先稳住主轴、下摆与接缝，顺布纹放松穿着造成的碎褶，留下由裁片和面料形成的褶量。保持原版宽度、造型与真实磨损，禁止拉长、收腰、美白或镜像。'
+        : '商品精修。按实拍轮廓和用途陈列，调节高光与暗面层次，让表面质感清晰。控制过曝和杂乱反射，保持准确外形、光泽、标签和使用痕迹，不能改新或添加功能。',
+      goal,
+    ].join('\n'),slot.role);
+  }
+  if (slot.retouch?.kind === 'guide') {
+    const guide = slot.retouch.referenceId;
+    const material = {...brief,productReferenceIds:brief.productReferenceIds.filter(id=>id!==guide)};
+    const direct = {...slot,referenceIds:slot.referenceIds.filter(id=>id!==guide)};
+    const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel) :
+      compileDesignedShot(material,direct,slots);
+    return checkLength([
+      '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅参考陈列的整洁度、材质受光与色调。不要照搬它的布景、姿态或构图，也不从中推断新部件。数量、结构、颜色、标识、磨损以原片为准。按下列机位另拍。',
+      photo,
+    ].join('\n'),slot.role);
+  }
   if (apparel?.presentation) return checkLength(compileGarmentPhoto(brief, slot, apparel), slot.role);
   // New forms always supply description, even when blank. A list label is never a product fact.
   if (brief.description !== undefined && brief.contentMode !== 'content' && !brief.description.trim())

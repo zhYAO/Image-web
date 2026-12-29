@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   automaticCaption,
+  retouchPreview,
+  applyRetouch,
+  retouchRoute,
   candidateDirections,
   captionFor,
   captionLines,
@@ -284,4 +287,42 @@ it('leaves commerce-7 prompts byte-compatible for an orientation embedded in a n
     return compileCommerceSlot(old.brief, slot, templateId, old.slots);
   });
   expect(legacy.join('')).not.toContain('鞋跟在画面左侧');
+});
+
+describe('retouched products keep the original style and geometry',()=>{
+ it('preserves the first scene, authorizes one auxiliary guide and keeps macros and explicit angles independent',()=>{
+  const p=listing({cameraVersion:4,perspective:1});
+  p.slots[1]!.instruction='正上方垂直俯拍';
+  p.slots.forEach((s,i)=>{s.shoot=planShot(p,s,i)});
+  const plan=commercePlanSchema.parse(p);
+  const proof=retouchPreview(plan,'first');
+  const approved=applyRetouch(proof,{taskId:crypto.randomUUID(),revision:1,generationId:crypto.randomUUID(),selectionVersion:1,referenceId:crypto.randomUUID()});
+  const reopen=commercePlanSchema.parse(JSON.parse(JSON.stringify(approved)));
+  const prompt=(q:typeof plan,n:number)=>compileCommerceSlot(q.brief,q.slots[n]!,q.templateId,q.slots);
+  expect(prompt(reopen,0)).toEqual(prompt(proof,0));
+  expect(prompt(proof,0)).toContain('商品精修');
+  expect(reopen.slots[1]!.referenceIds).toEqual(plan.brief.productReferenceIds);
+  expect(reopen.slots.map(s=>s.shoot)).toEqual(plan.slots.map(s=>s.shoot));
+  expect(reopen.slots.some(s=>s.retouch?.kind==='guide')).toBe(true);
+  for(const [i,s] of plan.slots.entries()){
+    if(shotCamera(plan.brief,s,plan.slots).macro)expect(prompt(reopen,i)).toEqual(prompt(plan,i));
+    if(reopen.slots[i]!.retouch?.kind==='guide')expect(prompt(reopen,i)).toContain('第2张是已确认的美化图');
+  }
+  expect(()=>retouchRoute({...plan,brief:{...plan.brief,productReferenceIds:[]}},'first')).toThrow();
+ });
+});
+
+it('stores a study separately and never turns it into a product or a purchased shot',()=>{
+  const goal=commercePlanSchema.parse(listing({cameraVersion:4,perspective:1}));
+  const preview=retouchPreview(goal,'reference');
+  const guide=crypto.randomUUID();
+  expect(preview.scene).toBe('product-main');
+  expect(preview.editor?.direction).toBeUndefined();
+  expect(preview.brief.styleReferenceIds).toEqual([]);
+  const next=applyRetouch(preview,{taskId:crypto.randomUUID(),revision:1,generationId:crypto.randomUUID(),selectionVersion:1,referenceId:guide});
+  expect(next.brief).toEqual(goal.brief);
+  expect(next.slots.map(s=>s.id)).toEqual(goal.slots.map(s=>s.id));
+  expect(next.slots.some(s=>s.id===preview.slots[0]?.id)).toBe(false);
+  expect(next.slots.some(s=>s.referenceIds.includes(guide))).toBe(true);
+  expect(commercePlanSchema.safeParse(next).success).toBe(true);
 });

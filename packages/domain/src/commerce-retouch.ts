@@ -1,0 +1,243 @@
+import { z } from 'zod';
+import type { CommercePlan, CommerceSlot, CommerceTarget, Retouch } from './commerce';
+import { garmentFrame } from './garment-photography';
+import { shotCamera } from './shot-planner';
+import { resolveImageModel } from './model-registry';
+import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
+
+export const retouchPictureSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('sample'), neutral: z.boolean() }),
+  z.strictObject({ kind: z.literal('guide'), referenceId: z.uuid() }),
+]);
+export const retouchSourceSchema = z.strictObject({
+  taskId: z.uuid(),
+  revision: z.number().int().positive(),
+  generationId: z.uuid(),
+  selectionVersion: z.number().int().nonnegative(),
+  referenceId: z.uuid().optional(),
+});
+export type RetouchSource = z.infer<typeof retouchSourceSchema>;
+export type RetouchMode = 'first' | 'reference';
+export type RetouchRoute = { first?: string; guided: string[]; warning?: string };
+
+function frameFor(plan: CommerceTarget, slot: CommerceSlot) {
+  const part = plan.apparel?.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
+  if (part?.kind === 'ai' && plan.apparel?.presentation)
+    return garmentFrame(plan.apparel, part.id, plan.brief.description ?? '', slot.instruction);
+}
+
+// Text marks a need for evidence. It cannot certify that a part is visible.
+export function retouchEvidenceProblem(plan: CommerceTarget) {
+  const a = plan.apparel;
+  const photos = a?.presentation?.inputs.filter((p) => p.view !== 'detail');
+  if (!photos?.length || !a) return;
+  const text = [a.productName, plan.brief.description, ...plan.slots.map((s) => s.instruction)].join(' ');
+  const removal =
+    /(?:去掉|移除|拿掉|消除|摘掉|脱掉|抹除|remove).{0,16}(?:围巾|披肩|挎包|背包|手臂|scarf|shawl)/iu.test(
+      text,
+    );
+  const blocked = /(?:被.{0,12}(?:挡住|遮挡|挡着|覆盖)|遮住|看不见|挡住了?|occluded|hidden by)/iu.test(text);
+  if ((removal || blocked) && (!photos.some((p) => p.view === 'front') || photos.length === 1))
+    return '关键部位可能被遮挡，请先补同款无遮挡的全貌实拍，避免猜测领口、肩线和纹样。';
+}
+function apparelRoute(plan: CommerceTarget, mode: RetouchMode): RetouchRoute {
+  const missing = retouchEvidenceProblem(plan);
+  if (missing) throw Error(missing);
+  const a = plan.apparel!;
+  if (!a.presentation || a.presentation.version < 17) throw Error('请先升级服装取景方案并核对原片。');
+  const whole = a.modules.filter((m) => m.kind === 'ai' && (m.id === 'hero' || m.id === 'angles'));
+  const first = whole.find((m) => m.id === 'hero') ?? whole[0];
+  const onlyMacro = a.modules.every((m) => m.id === 'fabric' || m.id === 'size');
+  if (onlyMacro) throw Error('仅做工艺微距时请直接使用原片或添加实拍局部。');
+  if (mode === 'first' && !first) throw Error('请选整套首屏或版型，或单独美化一张作参考。');
+  const firstId = mode === 'first' && first?.kind === 'ai' ? first.slotId : undefined;
+  const anchor = firstId ? plan.slots.find((s) => s.id === firstId)! : cleanSlot(plan, plan.slots[0]!.id);
+  const frame = firstId
+    ? frameFor(plan, anchor)!
+    : garmentFrame(
+        { ...a, modules: [{ id: 'hero', kind: 'ai', slotId: anchor.id }] },
+        'hero',
+        plan.brief.description ?? '',
+        '',
+      );
+  if (frame.problem || frame.cutout || frame.locked)
+    throw Error(frame.problem || '已锁定视图或只换背景，请直接按原图生成。');
+  const guided = plan.slots.filter((s) => {
+    if (s.id === firstId) return false;
+    const other = frameFor(plan, s);
+    return (
+      other &&
+      !other.macro &&
+      !other.cutout &&
+      !other.locked &&
+      !other.problem &&
+      other.index === frame.index &&
+      other.view === frame.view &&
+      other.sideFacing === frame.sideFacing
+    );
+  });
+  return { first: firstId, guided: guided.map((s) => s.id) };
+}
+
+function cleanSlot(goal: CommerceTarget, id: string): CommerceSlot {
+  const { provider, model, resolution, aspectRatio } = goal.slots[0]!;
+  return {
+    id,
+    provider,
+    model,
+    resolution,
+    aspectRatio,
+    role: '商品美化',
+    exactText: '',
+    textMode: 'none',
+    instruction: '',
+    referenceIds: [...goal.brief.productReferenceIds, ...(goal.apparel ? goal.brief.styleReferenceIds : [])],
+  };
+}
+
+function routeFor(
+  goal: CommerceTarget,
+  mode: RetouchMode,
+  limit: (slot: CommerceSlot) => number,
+): RetouchRoute {
+  if (!goal.slots.length || !goal.brief.productReferenceIds.length || goal.slots.some((s) => s.retouch))
+    throw Error('请使用未经美化的原始商品方案。');
+  const route = goal.apparel ? apparelRoute(goal, mode) : productRoute(goal, mode);
+  const products = goal.brief.productReferenceIds.length,
+    total = products + goal.brief.styleReferenceIds.length;
+  const full = goal.apparel
+    ? total >= MAX_APPAREL_REFERENCES
+    : products >= MAX_PRODUCT_REFERENCES || (goal.scene === 'detail' && total >= 10);
+  const guided = route.guided.filter((id) => {
+    const s = goal.slots.find((item) => item.id === id)!;
+    return !full && s.referenceIds.length < Math.min(10, limit(s));
+  });
+  const warning =
+    guided.length < route.guided.length
+      ? '参考图名额已满的机位只使用实拍原图，不替换照片或 Logo。'
+      : undefined;
+  if (!guided.length && !route.first) throw Error(warning || '没有可使用美化参考的机位，请直接用原图。');
+  return { ...route, guided, warning };
+}
+
+export function retouchRoute(goal: CommerceTarget, mode: RetouchMode) {
+  return routeFor(goal, mode, (s) => resolveImageModel(s).capability.maxReferences ?? 10);
+}
+
+function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
+  const d = goal.editor?.direction;
+  if (
+    !d ||
+    d.cameraVersion !== 4 ||
+    !['product-set', 'product-main', 'detail', 'clone'].includes(goal.scene) ||
+    goal.brief.cloneMode === 'faithful' ||
+    ['detail', 'packaging'].includes(d.inputs[0]?.view ?? '')
+  )
+    throw Error('请用当前版商品全貌方案。高度复刻或只有局部时沿用原流程。');
+  const main = goal.slots[0]!;
+  const allows = (s: CommerceSlot) =>
+    s.shoot && !s.shoot.limited && !shotCamera(goal.brief, s, goal.slots).macro;
+  if (mode === 'first' && (goal.scene !== 'product-set' || !allows(main)))
+    throw Error('请选择单独美化作参考，或直接使用原片生成。');
+  const first = mode === 'first' ? main.id : undefined;
+  const guided = goal.slots
+    .filter(
+      (s) =>
+        s.id !== first &&
+        allows(s) &&
+        !s.shoot?.camera?.angle &&
+        !/(?:特写|细节|工艺|材质|微距|背面|反面|俯拍|鸟瞰|仰拍|close[- ]?up|macro|overhead|rear view)/iu.test(
+          [s.module, s.instruction].join(' '),
+        ),
+    )
+    .map((s) => s.id);
+  return { first, guided };
+}
+
+// One paid slot in the proof revision. The rest is an inert, validated
+// proposal, never a set of jobs queued before the merchant accepts it.
+function projection(retouch: Retouch): CommercePlan {
+  const { goal, mode, sampleId } = retouch;
+  // Issued snapshots retain their actual compatible slots even when a model
+  // retires or its advertised input limit changes.
+  const { first, guided: eligible } = routeFor(goal, mode, () => 10);
+  const guided = retouch.guideSlotIds;
+  if (eligible.filter((id) => guided.includes(id)).join() !== guided.join() || (!first && !guided.length))
+    throw Error('美化参考的机位不匹配。');
+  const sample = goal.slots.find((s) => s.id === first);
+  if (first ? first !== sampleId : goal.slots.some((s) => s.id === sampleId))
+    throw Error('美化图与待交付机位不匹配。');
+  const master: CommerceSlot = {
+    ...(sample ?? cleanSlot(goal, sampleId)),
+    retouch: { kind: 'sample', neutral: !first },
+  };
+  const a = goal.apparel;
+  if (retouch.stage === 'preview') {
+    const part = a?.modules.find((m) => m.kind === 'ai' && m.slotId === sampleId);
+    const apparel = a && {
+      ...a,
+      presentation: a.presentation && { ...a.presentation, fabricFocus: undefined },
+      modules: [part ?? { id: 'hero' as const, kind: 'ai' as const, slotId: sampleId }],
+    };
+    if (!a && !first)
+      return {
+        scene: 'product-main',
+        templateId: goal.templateId,
+        brief: { ...goal.brief, cloneMode: undefined, styleReferenceIds: [] },
+        editor: { version: 1, mode: 'custom' },
+        slots: [master],
+        retouch,
+      };
+    return { ...goal, apparel, slots: [master], retouch };
+  }
+  const id = retouch.referenceId;
+  const { productReferenceIds, styleReferenceIds } = goal.brief;
+  if (!!id !== !!guided.length || (id && [...productReferenceIds, ...styleReferenceIds].includes(id)))
+    throw Error('请先核对美化图的来源和可用机位。');
+  const slots = goal.slots.map((s): CommerceSlot => {
+    if (s.id === first) return master;
+    if (!id || !guided.includes(s.id)) return s;
+    const referenceIds = [...s.referenceIds];
+    // Keep the transparent logo last. Other tools number style references
+    // explicitly, so their order stays intact and the guide follows them.
+    referenceIds.splice(referenceIds.length - Number(!!a?.logoReferenceId), 0, id);
+    return { ...s, referenceIds, retouch: { kind: 'guide', referenceId: id } };
+  });
+  return { ...goal, slots, retouch };
+}
+
+export function retouchPreview(
+  goal: CommercePlan,
+  mode: RetouchMode,
+  newId: string = crypto.randomUUID(),
+): CommercePlan {
+  if (goal.retouch) throw Error('请从实拍原图开始美化。');
+  const { first, guided } = retouchRoute(goal, mode);
+  return projection({
+    version: 1,
+    goal,
+    mode,
+    guideSlotIds: guided,
+    stage: 'preview',
+    sampleId: first ?? newId,
+  });
+}
+
+export function applyRetouch(preview: CommercePlan, source: RetouchSource): CommercePlan {
+  if (preview.retouch?.stage !== 'preview') throw Error('只能采用已完成的单张美化图。');
+  return projection({ ...preview.retouch, ...retouchSourceSchema.parse(source), stage: 'accepted' });
+}
+
+// Compare only plan fields, never task receipts, deadlines or generated links.
+// Postgres JSONB can reorder object keys. Array order is part of the contract.
+function identity(p: CommercePlan) {
+  return JSON.stringify([p.scene, p.brief, p.templateId, p.apparel, p.editor, p.slots], (_, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
+export function checkRetouchProjection(plan: CommercePlan) {
+  if (plan.retouch && identity(plan) !== identity(projection(plan.retouch)))
+    throw Error('美化图、原始商品和机位顺序不一致，请重新核对。');
+}
