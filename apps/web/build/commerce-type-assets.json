@@ -1,0 +1,9 @@
+{
+  "wasm": "../../node_modules/.pnpm/@resvg+resvg-wasm@2.6.2/node_modules/@resvg/resvg-wasm/index_bg.wasm",
+  "latinChinese": "../../node_modules/.pnpm/@embedpdf+fonts-sc@1.0.0/node_modules/@embedpdf/fonts-sc/fonts/NotoSansHans-Medium.otf",
+  "arabic": "../../node_modules/.pnpm/@embedpdf+fonts-arabic@1.0.0/node_modules/@embedpdf/fonts-arabic/fonts/NotoNaskhArabic-Regular.ttf",
+  "licenses": [
+    "../../node_modules/.pnpm/@embedpdf+fonts-sc@1.0.0/node_modules/@embedpdf/fonts-sc/LICENSE",
+    "../../node_modules/.pnpm/@embedpdf+fonts-arabic@1.0.0/node_modules/@embedpdf/fonts-arabic/LICENSE"
+  ]
+}

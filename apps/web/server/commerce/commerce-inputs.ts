@@ -9,6 +9,7 @@ import {
 } from '@zimage/domain';
 import { ApiRouteError } from '@/server/api-error';
 import { decodeRaster, RASTER_LIMITS, withRasterWork } from '../images/raster-engine';
+import { profileOfAuthorizedRow } from '../commerce-analysis/sample';
 import { ownedReferenceMetadata } from '../commerce-analysis/owned-references';
 
 const invalid = (message: string) =>
@@ -47,6 +48,7 @@ export async function authorizeCommercePlan(
   plan: CommercePlan,
   sessionId?: string,
   taskId?: string,
+  ownerClient?: SupabaseClient,
 ) {
   try {
     validateCommercePlan(plan.brief, plan.scene, plan.slots, plan.templateId);
@@ -54,13 +56,23 @@ export async function authorizeCommercePlan(
     throw invalid(error instanceof Error ? error.message : '请检查商品资料和图片设置。');
   }
   if (!sessionId && taskId) {
-    const { data, error } = await admin
+    // This table grants SELECT only to authenticated users under RLS.
+    // The private storage client cannot be used for this lookup.
+    if (!ownerClient) throw expired();
+    const { data, error } = await ownerClient
       .from('commerce_tasks')
       .select('session_id')
       .eq('id', taskId)
       .eq('user_id', userId)
       .maybeSingle();
-    if (error || !data) throw expired();
+    if (error)
+      throw new ApiRouteError({
+        status: 503,
+        code: 'service_not_ready',
+        retryable: true,
+        message: '任务归属暂时无法核对，请刷新原任务。',
+      });
+    if (!data) throw expired();
     sessionId = data.session_id;
   }
   if (!sessionId) throw expired();
@@ -73,9 +85,20 @@ export async function authorizeCommercePlan(
     userId,
     { sessionId, references },
     MAX_UPLOAD_BYTES * references.length,
-  ).catch(() => {
+  ).catch((error: unknown) => {
+    if (error instanceof ApiRouteError && error.retryable) throw error;
     throw expired();
   });
+  for (const input of plan.editor?.direction?.inputs ?? []) {
+    if (!input.profile) continue;
+    const row = rows.find((r) => r.ref.id === input.id)?.row;
+    if (!row) throw expired();
+    const measured = await profileOfAuthorizedRow(admin, userId, row, input.region);
+    // Old observations predate geometry. Do not mutate the cached profile.
+    const comparable = input.profile.geometry ? measured : { ...measured, geometry: undefined };
+    if (JSON.stringify(comparable) !== JSON.stringify(input.profile))
+      throw invalid('原图或选区已变化，请刷新样品观察并重新确认。');
+  }
   const logoId = plan.apparel?.logoReferenceId;
   if (!logoId) return;
   const row = rows.find((entry) => entry.ref.id === logoId)?.row;

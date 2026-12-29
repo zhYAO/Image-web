@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-// Only the authorized quick-set handler uses this short-lived, process-local
-// byte cache. It never caches permissions, URLs, exports or user-provided keys.
+// Authorized proofs and quick sets may share source bytes after verifying
+// membership, the selected generation and asset lifetime on each request.
+// No permissions, URLs, crops or user-provided keys are cached.
 const maxBytes = 20 * 1024 * 1024;
 const ttl = 90_000;
 const recent = new Map<string, { bytes: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> }>();
@@ -14,6 +15,17 @@ function forget(key: string) {
   retained -= hit.bytes.byteLength;
   clearTimeout(hit.timer);
   recent.delete(key);
+}
+
+// A transport can succeed with an unreadable object. Only evict the exact
+// bytes that failed validation, never a newer read under the same key.
+export function discardDeliverySource(bytes: Uint8Array) {
+  for (const [key, entry] of recent) {
+    if (entry.bytes === bytes) {
+      forget(key);
+      return;
+    }
+  }
 }
 
 export async function readDeliverySource(admin: SupabaseClient, path: string, owner: string, task: string, generation: string) {

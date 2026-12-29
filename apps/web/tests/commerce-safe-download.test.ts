@@ -95,6 +95,69 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     expect(boundary.generation).not.toHaveBeenCalled();
     expect(boundary.rpc.mock.calls.every(([,args]) => args.p_operation === 'get')).toBe(true);
   });
+  it('keeps the original slot number after a partial delivery and renders the approved proof without a new export', async () => {
+    useListing();
+    task.slots[0]!.id = crypto.randomUUID();
+    task.slots[2]!.id = ids.slot;
+    const zip = await POST(request({ ...preview, mode:'zip' }), context());
+    expect(zip.status).toBe(200);
+    expect(Buffer.from(await zip.arrayBuffer()).includes(Buffer.from('03-image.png'))).toBe(true);
+    const spec = { ...preview, mode:'proof', frames:{ [ids.slot]: { fit:'contain' } } };
+    const proof = await POST(request(spec), context());
+    expect(proof.status).toBe(200);
+    expect(boundary.rpc.mock.calls.map(([,args]) => args.p_operation)).toEqual(['get','export','get']);
+    const single = await POST(request({ ...spec, mode:'single' }), context());
+    expect(await proof.arrayBuffer()).toEqual(await single.arrayBuffer());
+    expect((await POST(request({ ...spec, frames: { [ids.user]: { fit:'contain' } } }),context())).status).toBe(400);
+    expect((await POST(request({ ...spec, revision: 3 }),context())).status).toBe(409);
+    assertNoExternalWritesOrGeneration();
+  });
+
+  it('rechecks access for every focus change while reading the selected raw object only once', async () => {
+    const row = { storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01' };
+    boundary.generation.mockResolvedValue({ error: null, data: row });
+    task.slotHashes[ids.slot] = 'synthetic';
+    const proof = { ...preview, mode: 'proof' };
+    const full = await POST(request(proof), context());
+    expect(full.status).toBe(200);
+    const crop = await POST(request({ ...proof, format: 'jpg', frames: { [ids.slot]: { fit: 'cover', x: 0, y: 1 } } }), context());
+    expect(crop.status).toBe(200);
+    expect(crop.headers.get('content-type')).toBe('image/jpeg');
+    expect(crop.headers.get('cache-control')).toBe('private, no-store');
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+    expect(boundary.generation).toHaveBeenCalledTimes(2);
+    row.asset_status = 'deleted';
+    expect((await POST(request(proof), context())).status).toBe(410);
+    row.asset_status = 'active';
+    row.asset_expires_at = '2001-01-01';
+    expect((await POST(request(proof), context())).status).toBe(410);
+    row.asset_expires_at = '2099-01-01';
+    row.status = 'failed';
+    expect((await POST(request(proof), context())).status).toBe(410);
+    row.status = 'succeeded';
+    boundary.verified.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'unauthorized' } });
+    expect((await POST(request(proof), context())).status).toBe(401);
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+    expect(boundary.rpc.mock.calls.every(([, args]) => args.p_operation === 'get')).toBe(true);
+    assertNoExternalWritesOrGeneration();
+  });
+
+  it('does not pin a corrupt storage response when the user explicitly reloads the same proof', async () => {
+    const row = useListing();
+    const spec = { ...preview, mode: 'proof' };
+    boundary.direct.mockResolvedValueOnce({ data: new Response(new Uint8Array([1, 2, 3])).body, error: null });
+    expect((await POST(request(spec), context())).ok).toBe(false);
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+    expect((await POST(request(spec), context())).status).toBe(200);
+    expect((await POST(request(spec), context())).status).toBe(200);
+    expect(boundary.direct).toHaveBeenCalledTimes(2);
+    row.storage_path = crypto.randomUUID() + '.png';
+    expect((await POST(request(spec), context())).status).toBe(200);
+    expect(boundary.direct).toHaveBeenCalledTimes(3);
+    assertNoExternalWritesOrGeneration();
+  });
+
   function assertNoExternalWritesOrGeneration() {
     expect(boundary.upload).not.toHaveBeenCalled();
     expect(boundary.invoke).not.toHaveBeenCalled();

@@ -1,6 +1,8 @@
 import {
   isListingSet,
   type CommerceGateway,
+  type CommerceFrame,
+  type CommerceInspection,
   type CommerceTask,
   type CommerceSlot,
   type CommerceItem,
@@ -22,6 +24,8 @@ export type Output = {
   latest?: CommerceItem;
   review?: boolean;
   size?: Blob;
+  frame?: CommerceFrame;
+  proof?: { blob?: Blob; error?: string; inspection?: CommerceInspection };
 };
 export const usable = (output: Output) => !!(output.size || output.image);
 export function outputsOf(task: CommerceTask, size?: Blob): Output[] {
@@ -68,6 +72,7 @@ async function single(gateway: CommerceGateway, task: CommerceTask, item: Output
       revision: task.revision,
       mode: 'single',
       format,
+      frames: { [item.slot.id]: item.frame ?? { fit: 'contain' } },
       selections: [{ slotId: item.slot.id, generationId: item.image.generationId }],
     });
   const result = await gateway.assetUrl?.(item.image.generationId);
@@ -141,6 +146,9 @@ export async function download(
       ready.map((item) => item.id),
       mode,
       format,
+      undefined,
+      undefined,
+      Object.fromEntries(ready.map((o) => [o.id, o.frame ?? { fit: 'contain' }])),
     );
     return;
   }

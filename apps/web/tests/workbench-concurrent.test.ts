@@ -1,0 +1,206 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { CommerceGateway } from '@zimage/domain';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { useSampleReports } from '@/features/commerce/workbench/useSampleReports';
+import { useDraft } from '@/features/commerce/workbench/useDraft';
+import { createTestGateway } from './workspace-test-fixtures';
+import { buildPlan, proposeDraftScenes } from '@/features/commerce/workbench/plans';
+import { coordinateDraft } from '@/features/commerce/workbench/concurrent';
+import { formSchema, fromTask } from '@/features/commerce/workbench/draft';
+import { completed, draft, id } from './workbench-fixtures';
+
+function product() {
+  const d = draft();
+  d.sessionId = id();
+  d.photos[0]!.report = {
+    historyAvailable: true,
+    recent: [],
+    positionScenes: [[], [], [], [], []],
+    profile: {
+      version: 1,
+      fingerprint: 'e'.repeat(32),
+      structure: 'a'.repeat(16),
+      tone: 'warm',
+      palette: ['ba3a43'],
+      angle: 'even',
+      clarity: 'usable',
+      ground: 'mixed',
+      light: 'mid',
+      contrast: 'high',
+    },
+  };
+  return d;
+}
+function tabs() {
+  const held = new Set<string>();
+  const manager = {
+    query: async () => ({ held: [...held].map((name) => ({ name })) }),
+    request: vi.fn(async (name: string, options: LockOptions, run: () => Promise<unknown>) => {
+      if (options.signal?.aborted) throw Error('closed');
+      held.add(name);
+      try {
+        return await run();
+      } finally {
+        held.delete(name);
+      }
+    }),
+  };
+  vi.stubGlobal('navigator', { locks: manager });
+  return { held, manager };
+}
+const lease = (account: string, d: ReturnType<typeof product>, signal: AbortSignal) =>
+  coordinateDraft(account, d.id, signal, (others) => proposeDraftScenes(d, d.photos[0]!, others));
+const environments = (d: ReturnType<typeof product>) => buildPlan(d).slots.map((s) => s.shoot!.environment);
+afterEach(() => {
+  sessionStorage.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+describe('concurrent first-time product plans', () => {
+  it('keeps different first drafts apart before any purchase without inventing history', async () => {
+    const { held } = tabs();
+    const scope = new AbortController(),
+      owner = id(),
+      a = product(),
+      b = product(),
+      c = product();
+    const before = environments(a);
+    expect(environments(b)).toEqual(before);
+    try {
+      expect(await lease(owner, a, scope.signal)).toBeUndefined();
+      b.photos[0]!.otherDraftScenes = await lease(owner, b, scope.signal);
+      expect(b.photos[0]!.otherDraftScenes).toEqual([before]);
+      c.photos[0]!.otherDraftScenes = await lease(owner, c, scope.signal);
+      const after = environments(c);
+      for (const [i, n] of before.entries()) expect(new Set([n, environments(b)[i], after[i]]).size).toBe(3);
+      expect(environments(formSchema.parse(c))).toEqual(after);
+      expect(c.photos[0]!.report).toEqual(a.photos[0]!.report);
+      expect(JSON.stringify(buildPlan(c))).not.toContain('otherDraftScenes');
+      expect(environments(fromTask(completed(c), 'adjust'))).toEqual(after);
+      expect(await lease(id(), product(), scope.signal)).toBeUndefined();
+      for (const name of held) {
+        expect(name).not.toContain(a.photos[0]!.report!.profile.fingerprint);
+        expect(name).not.toContain(a.description);
+        expect(name).not.toContain(a.photos[0]!.id!);
+      }
+    } finally {
+      scope.abort();
+    }
+    await Promise.resolve();
+    expect(held.size).toBe(0);
+  });
+  it('excludes self, expired offers, another account and malformed hints', async () => {
+    vi.useFakeTimers();
+    const { held } = tabs(),
+      scope = new AbortController(),
+      owner = id(),
+      a = product();
+    try {
+      await lease(owner, a, scope.signal);
+      expect(await lease(owner, a, scope.signal)).toBeUndefined();
+      const invalid = [...held][0]!.replace(/[^:]+$/, 'xyz');
+      held.add(invalid);
+      expect(await lease(owner, product(), scope.signal)).toEqual([environments(a)]);
+      vi.setSystemTime(Date.now() + 300001);
+      expect(await lease(owner, product(), scope.signal)).toBeUndefined();
+    } finally {
+      scope.abort();
+    }
+  });
+  it('degrades to the account history when locking is unsupported, denied, slow, or the draft closes', async () => {
+    vi.useFakeTimers();
+    const source = new AbortController(),
+      owner = id(),
+      a = product();
+    vi.stubGlobal('navigator', {});
+    expect(await lease(owner, a, source.signal)).toBeUndefined();
+    const { manager } = tabs();
+    manager.request.mockRejectedValueOnce(Error('denied'));
+    expect(await lease(owner, a, source.signal)).toBeUndefined();
+    manager.request.mockImplementationOnce(() => new Promise(() => {}));
+    const slow = lease(owner, a, source.signal);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await slow).toBeUndefined();
+    source.abort();
+    expect(await lease(owner, a, source.signal)).toBeUndefined();
+  });
+  it('keeps the rest of the draft when a single shot is edited after allocation', () => {
+    const d = product();
+    d.photos[0]!.otherDraftScenes = [environments(d)];
+    const before = environments(d);
+    const second = buildPlan(d).slots[1]!.id;
+    const adjusted = { ...d, alternatives: { [second]: (before[1]! + 1) % 16 } };
+    const unaffected = (f: typeof d) => environments(f).filter((_, i) => i !== 1);
+    expect(unaffected(adjusted)).toEqual(unaffected(d));
+    d.set.edits.listing = ['', '右方亮边'];
+    expect(environments(d)).toEqual(before);
+  });
+  it('uses a fresh observation once, drops the proposal on edit and never calls a paid endpoint', async () => {
+    const { held } = tabs(),
+      owner = id(),
+      a = product(),
+      b = product(),
+      control = new AbortController();
+    const report = a.photos[0]!.report;
+    delete b.photos[0]!.report;
+    const gateway: CommerceGateway = createTestGateway().commerce;
+    gateway.observeSample = vi.fn().mockResolvedValue(report);
+    const create = vi.spyOn(gateway, 'create');
+    const submit = vi.spyOn(gateway, 'submit');
+    await lease(owner, a, control.signal);
+    const hook = renderHook(() => {
+      const state = useDraft(owner, b);
+      const observation = useSampleReports(state.form, state.change, gateway, false, owner, state.current);
+      return { ...state, observation };
+    });
+    try {
+      await waitFor(() => expect(hook.result.current.observation.pending).toBe(false));
+      expect(hook.result.current.form.photos[0]!.otherDraftScenes).toEqual([environments(a)]);
+      expect(held.size).toBe(2);
+      act(() => hook.result.current.change((d) => ({ ...d, variant: 6 })));
+      await waitFor(() => expect(held.size).toBe(1));
+      expect(gateway.observeSample).toHaveBeenCalledOnce();
+      expect(create).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+      control.abort();
+    }
+  });
+  it('leaves receipts, manual shots, fixed backgrounds, apparel, group allocations and explicit choices alone', () => {
+    const d = product(),
+      p = d.photos[0]!;
+    const existing = fromTask(completed(d), 'adjust');
+    for (const f of [
+      existing,
+      { ...d, manual: true },
+      { ...d, creativeMain: false },
+      { ...d, taskId: id() },
+      { ...d, variant: 3 },
+      { ...d, family: id() },
+      { ...d, photos: [p, ...product().photos] },
+      {
+        ...d,
+        set: { ...d.set, edits: { ...d.set.edits, listing: ['放在桌角'] } },
+      },
+      {
+        ...d,
+        set: {
+          ...d.set,
+          mode: 'custom' as const,
+          source: 'background' as const,
+        },
+      },
+      { ...d, tool: 'apparel-catalog' as const },
+      { ...d, tool: 'clone' as const },
+    ])
+      expect(proposeDraftScenes(f, f.photos[0]!, [[1, 2, 3]])).toBeUndefined();
+    const prior = environments(d);
+    p.otherDraftScenes = [prior];
+    expect(environments(d)).not.toEqual(prior);
+    expect(environments({ ...d, variant: prior[0] })[0]).toBe(prior[0]);
+    expect(formSchema.safeParse({ ...d, photos: [{ ...p, otherDraftScenes: [[1, 2, 16]] }] }).success).toBe(
+      false,
+    );
+  });
+});

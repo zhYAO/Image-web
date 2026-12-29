@@ -1,4 +1,8 @@
 import {
+  commerceImageInputs,
+  compileCommerceSlot,
+  type CommercePlan,
+  type CommerceSlot,
   formatCredits,
   imageCreditItem,
   quoteCredits,
@@ -18,6 +22,25 @@ export function quote(catalog: CreditCatalog | undefined, items: CreditItem[]) {
   } catch {
     return;
   }
+}
+function imageKey(plan: CommercePlan, s: CommerceSlot) {
+  return JSON.stringify([
+    plan.templateId,
+    commerceImageInputs(s),
+    compileCommerceSlot({ ...plan.brief, name: '' }, s, plan.templateId, plan.slots),
+  ]);
+}
+export function chargeableSlots(form: Form, plan: CommercePlan) {
+  const old = form.previousPlan;
+  if (!old?.editor?.direction || !plan.editor?.direction || !form.taskId || form.detail.package)
+    return plan.slots.map((s) => s.id);
+  return plan.slots
+    .filter((s) => {
+      if (!form.retained?.includes(s.id) || form.forceSlots?.includes(s.id)) return true;
+      const prior = old.slots.find((o) => o.id === s.id);
+      return !prior || imageKey(old, prior) !== imageKey(plan, s);
+    })
+    .map((s) => s.id);
 }
 export const formItems = (form: Form) =>
   Array.from({ length: outputCount(form) }, () => imageCreditItem({ ...form.settings, count: 1 }));

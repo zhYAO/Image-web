@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { WorkspaceError, type CommerceGateway } from '@zimage/domain';
 import { normalizeReferenceUploadFile, withReferenceImage } from '@/gateways/reference-upload-file';
+import { promotePhoto } from './groups';
 import { moved, titleFor, type Form, type Change, type Photo } from './draft';
 
 type Role = Photo['role'];
@@ -170,6 +171,7 @@ export function useUploads(
   }
   return {
     choose,
+    promote: (key: string) => change((d) => promotePhoto(d, key)),
     remove,
     retry,
     move,

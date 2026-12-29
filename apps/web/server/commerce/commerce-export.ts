@@ -1,14 +1,16 @@
 import {zipEntryHeaders,zipDirectory} from '@zimage/domain';
 import { crc32 } from 'node:zlib';
-import type { CommerceSlot } from '@zimage/domain';
+import { renderPanel } from './commerce-caption';
+import { pictureSketch } from './commerce-inspection';
+import type { CommerceSlot, CommerceFrame, CommerceCaption, CommerceInspection } from '@zimage/domain';
 import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle';
-import { compositeOnWhite, decodeRaster, RASTER_LIMITS, fitCoverRaster, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
+import { compositeOnWhite, decodeRaster, RASTER_LIMITS, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
 import { inspectRaster } from '../images/raster-header';
 import { ApiRouteError } from '@/server/api-error';
 import { renderCommerceSafePng } from './commerce-safe-export';
 
 export type ExportFormat = 'jpg' | 'png';
-export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number; target?: { width: number; height: number }; focus?: { x:number; y:number } }
+export interface ExportImage { name: string; bytes: Uint8Array; width: number; height: number; target?: { width: number; height: number }; focus?: { x:number; y:number }; frame?: CommerceFrame; caption?:CommerceCaption }
 
 // GPT's portrait / landscape canvases are 2:3 and 3:2. Use the largest
 // integer crop with the requested ratio and never upscale the original.
@@ -23,7 +25,7 @@ export function commerceCropTarget(source: Uint8Array, ratio: CommerceSlot['aspe
   return { width: x * units, height: y * units };
 }
 
-export async function renderCommerceImage(source: Uint8Array, format: ExportFormat, target?: { width: number; height: number }, focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8'): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+export async function renderCommerceImage(source: Uint8Array, format: ExportFormat, target?: { width: number; height: number }, focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8', frame?: CommerceFrame, caption?:CommerceCaption, inspect=false): Promise<{ bytes: Uint8Array; width: number; height: number; inspection?:CommerceInspection }> {
   if (safeExport) {
     if (format !== 'png' || target) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '安全导出只支持无裁切的单张 PNG。' });
     return renderCommerceSafePng(source);
@@ -31,16 +33,23 @@ export async function renderCommerceImage(source: Uint8Array, format: ExportForm
   return withRasterWork(async () => {
     const { pixels, meta } = await decodeRaster(source);
     const oriented = orientRaster(pixels, meta.orientation);
-    const output = target ? fitCoverRaster(oriented, target.width, target.height, focus) : oriented;
-    return { bytes: await writeRaster(output, format), width: output.width, height: output.height };
+    const output = target ? await renderPanel(oriented, target, frame ?? {fit:'cover',...focus},caption) : oriented;
+    const final = format==='jpg' && meta.hasAlpha ? whiteRaster(output.width,output.height) : output;
+    if(final!==output) compositeOnWhite(final,output,0,0);
+    const bytes=await writeRaster(final,format);
+    const inspection:CommerceInspection|undefined=inspect?{
+      version:1, source:pictureSketch(oriented),
+      final:pictureSketch(format==='jpg'?(await decodeRaster(bytes)).pixels:final),
+    }:undefined;
+    return { bytes, width: output.width, height: output.height, ...(inspection?{inspection}:{}) };
   });
 }
 
-export function prepareStitchSource(bytes: Uint8Array, target?: ExportImage['target'], focus?: ExportImage['focus']) {
+export function prepareStitchSource(bytes: Uint8Array, target?: ExportImage['target'], focus?: ExportImage['focus'], frame?: CommerceFrame,caption?:CommerceCaption) {
   const meta = inspectRaster(bytes, RASTER_LIMITS);
   const width = target?.width ?? (meta.orientation >= 5 ? meta.height : meta.width);
   const height = target?.height ?? (meta.orientation >= 5 ? meta.width : meta.height);
-  return { bytes, width, height, target, focus };
+  return { bytes, width, height, target, focus, frame, caption };
 }
 
 export async function stitchCommerceImages(images: ExportImage[], format: ExportFormat) {
@@ -55,7 +64,7 @@ export async function stitchCommerceImages(images: ExportImage[], format: Export
     for (const image of images) {
       const {pixels,meta} = await decodeRaster(image.bytes);
       const oriented = orientRaster(pixels,meta.orientation);
-      const output = image.target ? fitCoverRaster(oriented, image.width, image.height, image.focus ?? {x:0.5,y:0.5}) : oriented;
+      const output = image.target ? await renderPanel(oriented, image.target, image.frame ?? {fit:'cover',x:0.5,y:0.5,...image.focus},image.caption) : oriented;
       if (output.width !== image.width || output.height !== image.height) throw new Error('invalid_image_dimensions');
       compositeOnWhite(canvas, output, 0, top);
       top += image.height;

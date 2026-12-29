@@ -209,3 +209,111 @@ describe('V2.1 apparel storage boundary', () => {
     await expect(readLegacyAvailability(client, user, restored)).rejects.toMatchObject({ status: 503 });
   });
 });
+
+it('resolves the saved session under owner RLS before inspecting private references', async () => {
+  const form = draft(),
+    task = completed(form);
+  const rows = form.photos.map((p) => ({
+    id: p.id,
+    user_id: user,
+    session_id: session,
+    status: 'active',
+    write_state: 'ready',
+    storage_bucket: 'uploads',
+    storage_path: user + '/' + session + '/references/' + p.id,
+    upload_expires_at: future,
+    size_bytes: 1024,
+    mime_type: 'image/png',
+  }));
+  const storage = setup({
+    sessions: relation({ id: session }),
+    reference_uploads: relation(rows),
+    commerce_tasks: relation(null, { code: '42501' }),
+  });
+  const binding = relation({ session_id: session });
+  const reader = setup({ commerce_tasks: binding });
+  const verify = () => authorizeCommercePlan(storage.client, user, task, undefined, task.id, reader.client);
+  await expect(verify()).resolves.toBeUndefined();
+  expect(storage.from).not.toHaveBeenCalledWith('commerce_tasks');
+  expect(binding.eq).toHaveBeenCalledWith('user_id', user);
+  expect(binding.eq).toHaveBeenCalledWith('id', task.id);
+  binding.data = null;
+  await expect(verify()).rejects.toMatchObject({ status: 410 });
+  binding.error = { code: '503' };
+  await expect(verify()).rejects.toMatchObject({ status: 503 });
+});
+
+it('gates new plans by stable owner and scene only after recovering an accepted write', async () => {
+  const { createCommerceService } = await import('@/server/commerce/commerce-service');
+  const { directionEnabled } = await import('@/server/commerce/commerce-rollout');
+  const saved = completed(draft());
+  vi.stubEnv('ZIMAGE_COMMERCE_DIRECTION_PERCENT', '5');
+  vi.stubEnv('ZIMAGE_COMMERCE_DIRECTION_SCENES', 'product-set,product-main');
+  expect(directionEnabled('00000000-0000-4000-8000-000000000000', 'product-set')).toBe(true);
+  expect(directionEnabled('00000000-0000-4000-8000-000000000000', 'detail')).toBe(false);
+  expect(directionEnabled('ffffffff-0000-4000-8000-000000000000', 'product-set')).toBe(false);
+  vi.stubEnv('ZIMAGE_COMMERCE_DIRECTION_PERCENT', '0');
+  const rpc = vi
+    .fn()
+    .mockResolvedValueOnce({ data: saved, error: null })
+    .mockResolvedValue({ data: null, error: null });
+  const write = () =>
+    createCommerceService({ rpc }).dispatch(
+      user,
+      'create',
+      undefined,
+      { requestId: id(), sessionId: session, plan: saved },
+      id(),
+    );
+  await expect(write()).resolves.toMatchObject({ id: saved.id });
+  await expect(write()).rejects.toMatchObject({ status: 503 });
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
+it('uses the same provider compatibility hashes as the visible incremental quote after reordering references', async () => {
+  const { createCommerceService } = await import('@/server/commerce/commerce-service');
+  const { fromTask } = await import('@/features/commerce/workbench/draft');
+  const { buildPlan } = await import('@/features/commerce/workbench/plans');
+  const { chargeableSlots } = await import('@/features/commerce/workbench/billing');
+  const original = draft('clone', 3),
+    saved = completed(original);
+  const form = fromTask(saved, 'adjust');
+  const upload = (pid: string) => ({
+    id: pid,
+    user_id: user,
+    session_id: session,
+    status: 'active',
+    write_state: 'ready',
+    storage_bucket: 'uploads',
+    storage_path: user + '/' + session + '/references/' + pid,
+    upload_expires_at: future,
+    size_bytes: 1024,
+    mime_type: 'image/png',
+  });
+  const refs = relation(original.photos.map((p) => upload(p.id!)));
+  const { client, rpc } = setup({ sessions: relation({ id: session }), reference_uploads: refs });
+  const compile = async (plan: ReturnType<typeof buildPlan>) => {
+    rpc
+      .mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: saved, error: null });
+    await createCommerceService(client).dispatch(
+      user,
+      'create',
+      undefined,
+      { requestId: id(), sessionId: session, plan },
+      id(),
+    );
+    const rows = rpc.mock.calls.at(-1)![1].p_compiled as { hash: string; slotId: string }[];
+    return Object.fromEntries(rows.map((row) => [row.slotId, row.hash]));
+  };
+  const before = await compile(buildPlan(original));
+  form.photos.reverse();
+  expect(await compile(buildPlan(form))).toEqual(before);
+  form.photos[1] = refPhoto(id(), 'style');
+  refs.data = form.photos.map((p) => upload(p.id!));
+  const plan = buildPlan(form);
+  const after = await compile(plan);
+  const newlyRequired = plan.slots.filter((s) => before[s.id] !== after[s.id]).map((s) => s.id);
+  expect(newlyRequired).toEqual([plan.slots[1]!.id]);
+  expect(chargeableSlots(form, plan)).toEqual(newlyRequired);
+});

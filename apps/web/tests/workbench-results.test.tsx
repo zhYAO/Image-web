@@ -11,6 +11,7 @@ import {
   quoteCredits,
 } from '@zimage/domain';
 import * as credits from '@/features/credits/CreditsProvider';
+import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
 import { PhotoView } from '@/features/commerce/workbench/Viewer';
 import { TaskPage } from '@/features/commerce/workbench/TaskPage';
 import { Transfer, canTransfer } from '@/features/commerce/workbench/Transfer';
@@ -67,6 +68,34 @@ afterEach(() => {
 });
 
 describe('V2.1 manual delivery', () => {
+  it('includes the live preview message in the button name and lets the user reload just one selected image', async () => {
+    const { props, task } = setup();
+    const gateway = new HttpCommerceGateway(vi.fn());
+    vi.spyOn(gateway, 'get').mockResolvedValue(task);
+    const submit = vi.spyOn(gateway, 'submit');
+    const request = vi.spyOn(gateway, 'downloadFile').mockRejectedValue(new Error('storage busy'));
+    render(<TaskPage {...props} gateway={gateway} />);
+    await screen.findByText('全部完成');
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(task.slots.length));
+    const reload = await screen.findByRole('button', { name: /重新载入第 2 张成品/ });
+    const failed = screen.getAllByRole('button', { name: /^预览 .*成品预览暂不可用/ });
+    expect(failed).toHaveLength(task.slots.length);
+    let release!: () => void;
+    request.mockImplementationOnce(() => new Promise((_, reject) => {
+      release = () => reject(new Error('still offline'));
+    }));
+    fireEvent.click(reload);
+    await screen.findByRole('button', { name: /^预览 .*成品载入中/ });
+    expect(request).toHaveBeenCalledTimes(task.slots.length + 1);
+    expect(request.mock.lastCall?.[1]).toMatchObject({
+      mode: 'proof',
+      selections: [{ slotId: task.slots[1]!.id, generationId: task.selections[1]!.generationId }],
+    });
+    release();
+    await screen.findByRole('button', { name: /重新载入第 2 张成品/ });
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('T13 releases local size previews during StrictMode remounts', async () => {
     const made = vi.fn(() => 'blob:' + id()),
       released = vi.fn();
@@ -215,6 +244,23 @@ describe('V2.1 manual delivery', () => {
     expect(gateway.referenceUrl).not.toHaveBeenCalledWith(first, false);
     expect(submit).not.toHaveBeenCalled();
   });
+  it('distinguishes a live in-flight receipt from an errored unknown and keeps both locked', async () => {
+    const { props, task, submit } = setup();
+    task.selections = task.selections.slice(0, 3);
+    const items = task.runs[0]!.items;
+    Object.assign(items[3]!, { status: 'processing', canRetry: false, needsReview: true, error: undefined });
+    Object.assign(items[4]!, {
+      status: 'failed',
+      canRetry: false,
+      needsReview: true,
+      error: 'storage_error',
+    });
+    render(<TaskPage {...props} />);
+    expect(await screen.findByText('正在等待生成回执')).toBeVisible();
+    expect(screen.getByText('结果待核对')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^补生这张/ })).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T03 T17 allows three selected images during review but only the confirmed failed slot is eligible for a new request', async () => {
     const { props, task, submit, get } = setup();
     task.selections = task.selections.slice(0, 3);
@@ -289,7 +335,7 @@ describe('V2.1 manual delivery', () => {
     });
     render(<TaskPage {...props} />);
     await screen.findByText('上次补生失败，仍保留上一版');
-    expect(button('下载第 2 张')).toBeEnabled();
+    expect(button('下载这张，第 2 张')).toBeEnabled();
     expect(screen.queryByText('全部完成')).toBeNull();
     expect(screen.queryByRole('button', { name: '用原图做 A+ 详情页' })).toBeNull();
   });

@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import type { CommerceGateway } from '@zimage/domain';
+import type { CommerceGateway, CommercePlan } from '@zimage/domain';
 import { CreativeTextField } from '../CreativeTextField';
 import { Modal } from './Shell';
 import { countRole, uploadLimit, type Uploads } from './uploads';
@@ -23,6 +23,7 @@ export type EditorFields = {
   form: Form;
   change: Change;
   uploads: Uploads;
+  plan?: CommercePlan;
   unit?: string;
   total?: string;
   onMode?: (mode: Form['set']['mode']) => void;
@@ -275,6 +276,7 @@ export function Pictures({
     picker.current.click();
   }
   const canAdd = countRole(form, role) < limit;
+  const stateLabel = (p: Photo) => (p.error ? '需重传' : p.id ? '' : '上传中');
   const previewOf = (p: Photo, i: number) => (
     <span className={s.photo}>
       {p.id && !p.error ? (
@@ -288,7 +290,7 @@ export function Pictures({
         />
       ) : (
         <span className={s.thumb} data-error={!!p.error}>
-          {p.error ? '需重传' : '上传中'}
+          {stateLabel(p)}
         </span>
       )}
       {main && i === 0 && <span>主图</span>}
@@ -360,7 +362,14 @@ export function Pictures({
                   aria-pressed={index === i}
                   data-adjust-price={(source && index === i) || undefined}
                   title={photo.name}
-                  aria-label={'选择第 ' + (i + 1) + ' 张' + title + ' ' + photo.name}
+                  aria-label={[
+                    stateLabel(photo),
+                    main && i === 0 && '主图',
+                    '选择第 ' + (i + 1) + ' 张' + title,
+                    photo.name,
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                   onClick={() => select(i)}
                 >
                   {previewOf(photo, i)}
@@ -404,8 +413,8 @@ export function Pictures({
                     重试这张
                   </button>
                 )}
-                {main && index > 0 && (
-                  <button type="button" className={s.link} onClick={() => move(0)}>
+                {main && (index > 0 || current.bindTo) && current.purpose !== 'excluded' && (
+                  <button type="button" className={s.link} onClick={() => uploads.promote(current.key)}>
                     设为主图
                   </button>
                 )}

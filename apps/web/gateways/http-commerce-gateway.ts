@@ -3,6 +3,10 @@ import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
 import {
   commerceTaskSchema,
+  decodeInspection,
+  type CommerceInspection,
+  sampleRequestSchema,
+  sampleReportSchema,
   commerceDownloadSchema,
   commercePromoteResultSchema,
   commerceExportResultSchema,
@@ -33,6 +37,8 @@ export class HttpCommerceGateway implements CommerceGateway {
   constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init), readonly assertOwnerCurrent: () => void = () => undefined) {
     this.apparel = new HttpApparelGateway(json, (sessionId, reference) => this.upload(sessionId, reference), fetcher, assertOwnerCurrent);
   }
+  private readonly inspections = new WeakMap<Blob, CommerceInspection>();
+  inspectionFor(file:Blob){ return this.inspections.get(file); }
   async downloadFile(taskId: string, input: unknown) {
     this.assertOwnerCurrent();
     const response = await this.fetcher(`/api/creative-tasks/${taskId}/download`, {
@@ -46,6 +52,8 @@ export class HttpCommerceGateway implements CommerceGateway {
     }
     const blob = await response.blob();
     this.assertOwnerCurrent();
+    const metrics=decodeInspection(response.headers?.get('x-zimage-inspection'));
+    if(metrics) this.inspections.set(blob,metrics);
     return blob;
   }
   async previewForDelivery(taskId: string, revision: number, slotId: string, generationId: string) {
@@ -55,6 +63,14 @@ export class HttpCommerceGateway implements CommerceGateway {
     const blob = await this.downloadFile(taskId, request);
     if (blob.type !== 'image/png' || !blob.size) throw new Error('暂时无法载入套图预览。');
     return blob;
+  }
+  async observeSample(input:z.infer<typeof sampleRequestSchema>){
+    this.assertOwnerCurrent();
+    const value=await this.json('/api/creative-tasks/observe',sampleReportSchema,{
+      method:'POST',body:JSON.stringify(sampleRequestSchema.parse(input)),
+    });
+    this.assertOwnerCurrent();
+    return value;
   }
   async list(sessionId: string) {
     return this.json(`/api/creative-tasks?sessionId=${encodeURIComponent(sessionId)}`,

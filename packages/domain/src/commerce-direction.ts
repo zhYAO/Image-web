@@ -1,0 +1,178 @@
+import { z } from 'zod';
+
+// Coordinates are percentages of the visually upright photo, never encoded
+// JPEG coordinates. The original stays attached to the owning session.
+const unit = z.number().min(0).max(1);
+export const productRegionSchema = z
+  .object({
+    x: unit,
+    y: unit,
+    w: unit.min(0.03),
+    h: unit.min(0.03),
+  })
+  .strict()
+  .refine((r) => r.x + r.w <= 1.000001 && r.y + r.h <= 1.000001, '选区不能超出原图。');
+export type ProductRegion = z.infer<typeof productRegionSchema>;
+
+const geometrySchema = z
+  .object({
+    axis: z.enum(['vertical', 'horizontal', 'diagonal', 'balanced']),
+    busy: z.boolean(),
+  })
+  .strict();
+export const sampleProfileSchema = z
+  .object({
+    version: z.literal(1),
+    fingerprint: z.string().regex(/^[0-9a-f]{32}$/),
+    tone: z.enum(['warm', 'cool', 'green', 'violet', 'neutral']),
+    light: z.enum(['bright', 'mid', 'low']),
+    ground: z.enum(['clear', 'light', 'dark', 'mixed']),
+    contrast: z.enum(['flat', 'soft', 'high']),
+    clarity: z.enum(['limited', 'usable']),
+    palette: z
+      .array(z.string().regex(/^[0-9a-f]{6}$/))
+      .min(1)
+      .max(3),
+    angle: z.enum(['left', 'right', 'even']),
+    geometry: geometrySchema.optional(),
+    structure: z.string().regex(/^[0-9a-f]{16}$/),
+  })
+  .strict();
+export type SampleProfile = z.infer<typeof sampleProfileSchema>;
+export const sampleRequestSchema = z
+  .object({
+    sessionId: z.uuid(),
+    id: z.uuid(),
+    role: z.enum(['product', 'background', 'style']),
+    region: productRegionSchema.optional(),
+  })
+  .strict();
+const directionNumber = z.number().int().min(0).max(15);
+export const sampleReportSchema = z
+  .object({
+    profile: sampleProfileSchema,
+    recent: z.array(directionNumber).max(3),
+    historyAvailable: z.boolean(),
+    usedScenes: z.array(directionNumber).max(16).optional(),
+    adjacentScenes: z.array(directionNumber).max(16).optional(),
+    positionScenes: z.array(z.array(directionNumber).max(5)).max(5).optional(),
+  })
+  .strict();
+export type SampleReport = z.infer<typeof sampleReportSchema>;
+export const photoViewSchema = z.enum(['visible', 'front', 'side', 'back', 'detail', 'packaging']);
+export const photoEvidenceSchema = z
+  .object({
+    id: z.uuid(),
+    role: z.enum(['primary', 'supplement', 'member', 'style', 'background']),
+    region: productRegionSchema.optional(),
+    view: photoViewSchema.optional(),
+    profile: sampleProfileSchema.optional(),
+  })
+  .strict();
+export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
+
+// v1 is the shell used by the library. Its optional, separately versioned
+// direction snapshot does not change the meaning of historical plans.
+export const directionSchema = z
+  .object({
+    version: z.literal(2),
+    groupId: z.uuid(),
+    family: z.uuid().optional(),
+    inputs: z.array(photoEvidenceSchema).min(1).max(26),
+    pieces: z.number().int().min(1).max(100).optional(),
+    variant: directionNumber,
+    // Freeze the comparison set for replay. Missing on early v2 drafts.
+    avoidScenes: z.array(directionNumber).max(16).optional(),
+    cameraVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+    override: z.record(z.uuid(), directionNumber).optional(),
+    sampleScene: z.literal(true).optional(),
+    referencePositions: z.record(z.uuid(), z.number().int().min(0).max(19)).optional(),
+    creativeMain: z.boolean(),
+    keepMood: z.boolean(),
+    orientation: z.enum(['auto', 'toe-left', 'toe-right', 'handle-left', 'handle-right']),
+    edited: z.array(z.uuid()).max(5),
+    manual: z.boolean(),
+  })
+  .strict();
+export type DirectionPlan = z.infer<typeof directionSchema>;
+export const shotDesignSchema = z
+  .object({
+    version: z.literal(2),
+    referencePosition: z.number().int().min(0).max(19).optional(),
+    source: z.enum([
+      'sample',
+      'suggested',
+      'custom',
+      'background',
+      'recommended',
+      'style',
+      'faithful',
+      'white',
+    ]),
+    environment: directionNumber,
+    light: directionNumber,
+    composition: directionNumber,
+    evidence: directionNumber,
+    surface: directionNumber,
+    layout: directionNumber,
+    mood: z.enum(['night', 'luminous', 'natural', 'neutral']),
+    pieces: z.number().int().min(1).max(100).optional(),
+    orientation: directionSchema.shape.orientation,
+    views: z.array(photoEvidenceSchema.omit({ id: true, profile: true })).max(10),
+    // Measured palette is an observation about the photograph, not an assertion
+    // about the material, function, or identity of the object.
+    palette: sampleProfileSchema.shape.palette.optional(),
+    photo: sampleProfileSchema.pick({ tone: true, angle: true, contrast: true, ground: true }).optional(),
+    camera: z
+      .object({
+        angle: z.enum(['level', 'low', 'high']).optional(),
+        whole: z.literal(true).optional(),
+        daylight: z.literal(true).optional(),
+      })
+      .strict()
+      .optional(),
+    staging: z
+      .object({
+        revision: z.literal(3).optional(),
+        kind: z.enum(['signature', 'graphic', 'context', 'study', 'balance']),
+        axis: geometrySchema.shape.axis.optional(),
+      })
+      .strict()
+      .optional(),
+    limited: z.boolean(),
+  })
+  .strict();
+export type ShotDesign = z.infer<typeof shotDesignSchema>;
+
+export function evidenceProblem(
+  direction: DirectionPlan,
+  products: string[],
+  styles: string[],
+  scene: string,
+) {
+  const refs = [...products, ...styles];
+  if (
+    direction.inputs.length !== refs.length ||
+    direction.inputs.some((r, i) => {
+      if (r.id !== refs[i]) return true;
+      if (i >= products.length)
+        return r.role !== (scene === 'product-main' ? 'background' : 'style') || !!r.region || !!r.view;
+      return i === 0 ? r.role !== 'primary' : r.role !== 'supplement' && r.role !== 'member';
+    })
+  )
+    return '证据必须与本组原图、视角和参考图一一对应。';
+  const positions = direction.referencePositions;
+  if (
+    positions &&
+    (scene !== 'clone' ||
+      Object.keys(positions).length !== styles.length ||
+      styles.some((id) => !Object.hasOwn(positions, id)) ||
+      new Set(Object.values(positions)).size !== styles.length)
+  )
+    return '复刻取景编号与本次风格参考不匹配。';
+  const members = direction.inputs.filter((r) => r.role === 'member');
+  if (members.length && (!direction.pieces || direction.pieces < members.length + 1))
+    return '请确认套装实际件数。';
+  if (!direction.manual && direction.inputs.some((r) => !r.profile))
+    return '图片观察未完成，请重新读取或切换手工策划。';
+}

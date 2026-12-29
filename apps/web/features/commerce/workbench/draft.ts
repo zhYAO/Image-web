@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  directionSchema,
+  photoViewSchema,
+  productRegionSchema,
+  sampleReportSchema,
   APPAREL_AI,
   APPAREL_MODULES,
   DETAIL_MODULES,
@@ -14,12 +18,22 @@ import {
 } from '@zimage/domain';
 import { packageRecoverySchema } from '@/gateways/commerce-package-gateway';
 import type { SetMode } from '@/features/workspace/workspace-route';
+import { examples } from './set-examples';
 import { tools, toolFor, type ToolId } from './tools';
 import type { CommerceGenerationSettings } from '../commerce-presets';
 
 export const photoSchema = z.object({
   key: z.uuid(),
   sourceScene: commerceSceneSchema.optional(),
+  bindTo: z.uuid().optional(),
+  purpose: z.enum(['primary', 'supplement', 'member', 'excluded', 'apparel']).optional(),
+  facts: z.string().max(4000).optional(),
+  pieces: z.number().int().min(1).max(100).optional(),
+  region: productRegionSchema.optional(),
+  view: photoViewSchema.optional(),
+  report: sampleReportSchema.optional(),
+  otherDraftScenes: z.array(z.array(directionSchema.shape.variant).min(1).max(5)).max(6).optional(),
+  observationFailed: z.boolean().optional(),
   role: z.enum(['product', 'style', 'background', 'logo']),
   name: z.string(),
   id: z.uuid().optional(),
@@ -51,13 +65,28 @@ export const formSchema = z.object({
   notice: z.string().optional(),
   noticeLevel: z.enum(['success', 'warning']).optional(),
   reused: z.boolean().optional(),
+  family: z.uuid().optional(),
+  intentScope: z.union([z.uuid(), z.literal('all')]).optional(),
+  previous: z.record(z.string(), z.uuid()).optional(),
+  creativeMain: z.boolean().optional(),
+  keepMood: z.boolean().optional(),
+  orientation: directionSchema.shape.orientation.optional(),
+  variant: directionSchema.shape.variant.optional(),
+  alternatives: directionSchema.shape.override,
+  reservedScenes: directionSchema.shape.avoidScenes,
+  manual: z.boolean().optional(),
+  previousPlan: commercePlanSchema.optional(),
+  retained: z.array(z.uuid()).optional(),
+  forceSlots: z.array(z.uuid()).optional(),
+  reviewedLegacy: z.boolean().optional(),
   set: z.object({
     mode: modes,
     count: z.number().int().min(1).max(4),
     source: z.enum(['recommended', 'custom', 'background']),
-    sceneIndex: z.number(),
+    sceneIndex: z.number().int().min(-1).max(3),
     prompt: z.string(),
     edits: z.record(modes, z.array(z.string())),
+    sourceEdits: z.record(z.string(), z.array(z.string())).optional(),
   }),
   clone: z.object({
     mode: z.enum(['style', 'faithful']),
@@ -101,9 +130,35 @@ export const recoverySchema = z.object({
 export type Recovery = z.infer<typeof recoverySchema>;
 
 export const idsFor = (form: Form, role: Photo['role']) =>
-  form.photos.filter((p) => p.role === role).flatMap((p) => (p.id ? [p.id] : []));
+  form.photos.filter((p) => p.role === role && p.purpose !== 'excluded').flatMap((p) => (p.id ? [p.id] : []));
 export const usesPhoto = (form: Form, p: Photo) =>
-  p.role !== 'background' || (form.set.mode === 'custom' && form.set.source === 'background');
+  p.purpose !== 'excluded' &&
+  (p.role !== 'background' || (form.set.mode === 'custom' && form.set.source === 'background'));
+const firstSubject = (d: Form) =>
+  d.photos.find((p) => p.role === 'product' && (!p.purpose || p.purpose === 'primary'));
+export function withSubjectUpdate(before: Form, next: Form): Form {
+  if (before.photos === next.photos || next.tool === 'apparel-catalog') return next;
+  if (before.intentScope === 'all' && next.intentScope === 'all') {
+    const subjects = (d: Form) =>
+      d.photos
+        .filter((p) => p.role === 'product' && (!p.purpose || p.purpose === 'primary'))
+        .map((p) => p.key)
+        .sort()
+        .join();
+    if (subjects(before) !== subjects(next)) next = { ...next, intentScope: undefined };
+  }
+  const a = firstSubject(before),
+    b = firstSubject(next);
+  if (
+    a?.key === b?.key &&
+    (!a?.id || !b?.id || a.id === b.id) &&
+    JSON.stringify(a?.region) === JSON.stringify(b?.region)
+  )
+    return next;
+  // A changed primary or selection needs a fresh default. Keep the purchased
+  // snapshot and any explicitly typed text for comparison and confirmation.
+  return { ...next, variant: undefined, reservedScenes: undefined, alternatives: undefined };
+}
 export const moved = <T>(items: T[], index: number, next: number) => {
   if (next < 0 || next >= items.length || index < 0 || index >= items.length) return items;
   const result = items.slice();
@@ -132,7 +187,8 @@ export function initialDraft(
       mode,
       count: 2,
       source: 'recommended',
-      sceneIndex: 1,
+      // -1 is the local adaptive option, never sent as a preset index.
+      sceneIndex: -1,
       prompt: '',
       edits: { listing: [], compact: [], custom: [] },
     },
@@ -200,6 +256,36 @@ export function titleFor(draft: Form) {
   );
 }
 
+export function slotIdentity(plan: CommercePlan, index: number) {
+  const slot = plan.slots[index]!;
+  if (plan.scene === 'clone') return 'clone-' + slot.referenceIds.at(-1);
+  if (plan.scene === 'detail') return slot.outputSpec + '-' + slot.module;
+  if (plan.apparel)
+    return 'apparel-' + plan.apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id)?.id;
+  return plan.scene + '-' + index;
+}
+
+// A draft supplies the UUID namespace. Each possible slot has a fixed
+// ordinal independent of ordering and deselection. Clone references already
+// have immutable UUIDs. An adjusted revision retains its saved identities.
+export function assignSlotIds(draft: Form, plan: CommercePlan) {
+  for (const [i, s] of plan.slots.entries()) {
+    const name = slotIdentity(plan, i);
+    const part = plan.apparel?.modules.find((m) => m.kind === 'ai' && m.slotId === s.id);
+    const ordinal = s.module
+      ? 32 + DETAIL_MODULES.indexOf(s.module) + ['standard', 'mobile', 'desktop'].indexOf(s.outputSpec!) * 16
+      : part
+        ? 90 + APPAREL_MODULES.indexOf(part.id)
+        : plan.scene === 'product-main'
+          ? 16 + i
+          : i;
+    const stable =
+      draft.id.slice(0, -2) +
+      (Number.parseInt(draft.id.slice(-2), 16) ^ ordinal).toString(16).padStart(2, '0');
+    s.id = draft.previous?.[name] ?? (plan.scene === 'clone' ? s.referenceIds.at(-1)! : stable);
+    if (part?.kind === 'ai') part.slotId = s.id;
+  }
+}
 function loadSettings(plan: CommercePlan) {
   const { provider, model, aspectRatio, resolution } = plan.slots[0]!;
   return { provider, model, aspectRatio, resolution };
@@ -222,6 +308,17 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
     draft.taskId = task.id;
     draft.revision = task.revision;
     draft.description = brief.description ?? '';
+    draft.previous = Object.fromEntries(task.slots.map((s, i) => [slotIdentity(task, i), s.id]));
+    draft.previousPlan = commercePlanSchema.parse(task);
+    draft.retained = task.selections
+      .filter(
+        (s) =>
+          s.compatibilityHash === task.slotHashes[s.slotId] &&
+          task.runs.some((r) =>
+            r.items.some((i) => i.generationId === s.generationId && i.status === 'succeeded' && !i.expired),
+          ),
+      )
+      .map((s) => s.slotId);
     draft.photos = brief.productReferenceIds.map((id, i) => refPhoto(id, 'product', i));
     if (!apparel)
       draft.photos.push(
@@ -230,12 +327,57 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
         ),
       );
   }
+  const direction = editor?.direction;
+  if (adjust && !apparel) {
+    if (direction) {
+      draft.family = direction.family;
+      draft.variant = direction.variant;
+      draft.alternatives = direction.override;
+      draft.orientation = direction.orientation;
+      draft.keepMood = direction.keepMood;
+      draft.creativeMain = direction.creativeMain;
+      draft.manual = direction.manual;
+    }
+    const primary = direction?.groupId ?? draft.photos[0]?.key;
+    draft.photos = draft.photos.map((p, i) => {
+      const ref = direction?.inputs.find((r) => r.id === p.id);
+      const photo = {
+        ...p,
+        region: ref?.region,
+        view: ref?.view,
+        report: ref?.profile ? { profile: ref.profile, recent: [], historyAvailable: true } : undefined,
+      };
+      if (p.role !== 'product') return photo;
+      return i === 0
+        ? { ...photo, key: primary!, pieces: direction?.pieces }
+        : {
+            ...photo,
+            bindTo: primary,
+            purpose: ref?.role === 'member' ? ('member' as const) : ('supplement' as const),
+          };
+    });
+    if (!direction) {
+      const multi = brief.productReferenceIds.length > 1;
+      if (multi) draft.reviewedLegacy = false;
+      draft.notice =
+        (multi ? '旧方案含多张商品图，请核对是否为同一款。不同商品请新建独立草稿。' : '') +
+        '此任务使用旧版策划。按新版重新生成将对全部画面报价。仅查看或下载原图无需重拍。';
+      draft.noticeLevel = 'warning';
+    }
+  }
   if (tool.id === 'product-set') {
     const set = draft.set;
-    if (adjust) set.edits[set.mode] = task.slots.map((s) => s.instruction);
+    if (adjust)
+      set.edits[set.mode] = task.slots.map((s, i) => {
+        if (direction) return direction.edited.includes(s.id) ? s.instruction : '';
+        // Old custom plans rotated the four example strings through every
+        // source. Remove only an exact match for that exact position.
+        const example = examples[((editor?.sceneIndex ?? 1) + i) % examples.length];
+        return set.mode === 'custom' && s.instruction === example?.prompt ? '' : s.instruction;
+      });
     if (set.mode === 'custom') {
       set.count = task.slots.length;
-      set.sceneIndex = editor?.sceneIndex ?? 1;
+      set.sceneIndex = direction?.sampleScene ? -1 : (editor?.sceneIndex ?? (direction ? -1 : 1));
       if (adjust) {
         set.source = editor?.sceneSource ?? 'recommended';
         set.prompt = editor?.common ?? '';
@@ -263,7 +405,7 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
         name: s.module!,
         enabled: true,
         mode: adjust ? (s.textMode ?? 'auto') : s.textMode === 'none' ? 'none' : 'auto',
-        text: adjust ? s.exactText : '',
+        text: adjust && s.textMode === 'exact' ? s.exactText : '',
       }));
     if (adjust) draft.detail.strategy = brief.visualStrategy ?? '';
   } else if (apparel) {

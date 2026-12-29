@@ -1,0 +1,60 @@
+import type { CommerceFrame } from '@zimage/domain';
+import type { RasterPixels } from '../images/raster-codecs.mjs';
+import { fitCoverRaster, fitInsideRaster, whiteRaster } from '../images/raster-engine';
+
+/** Extend only the edge tones. Increasing the blur toward the outside avoids
+ * mirroring a label, inventing a second product, or stretching the source. */
+function extendEdge(canvas: RasterPixels, image: RasterPixels, left: number, top: number, side: -1 | 1) {
+  const vertical = canvas.width !== image.width;
+  const length = vertical ? image.height : image.width;
+  const offset = vertical ? left : top;
+  const extent = vertical ? image.width : image.height;
+  const start = side === -1 ? offset : offset + extent - 1;
+  const gap = side === -1 ? offset : (vertical ? canvas.width : canvas.height) - start - 1;
+  if (gap <= 0) return;
+  const address = (a: number, b: number) => 4 * (vertical ? b * canvas.width + a : a * canvas.width + b);
+  const sums = new Uint32Array((length + 1) * 4);
+  for (let i = 0; i < length; ++i) {
+    const src = address(start, i);
+    for (let c = 0; c < 4; ++c) {
+      sums[4 * (i + 1) + c] = sums[4 * i + c]! + canvas.data[src + c]!;
+    }
+  }
+  for (let distance = 1; distance <= gap; ++distance) {
+    const blur = Math.ceil(distance * 0.85);
+    for (let i = 0; i < length; ++i) {
+      const lo = Math.max(0, i - blur),
+        hi = Math.min(length, i + blur + 1);
+      const dst = address(start + side * distance, i);
+      for (let c = 0; c < 4; ++c) {
+        canvas.data[dst + c] = (sums[hi * 4 + c]! - sums[lo * 4 + c]!) / (hi - lo);
+      }
+    }
+  }
+}
+
+export function frameCommerceRaster(
+  source: RasterPixels,
+  target: { width: number; height: number },
+  frame: CommerceFrame,
+) {
+  const { width, height } = target;
+  if (frame.fit === 'cover') return fitCoverRaster(source, width, height, frame);
+  const image = fitInsideRaster(source, width, height);
+  if (image.width === width && image.height === height) return image;
+  const canvas = whiteRaster(width, height);
+  const transparent = image.data.some((v, i) => i % 4 === 3 && v < 255);
+  if (transparent) canvas.data.fill(0);
+  const left = Math.floor((width - image.width) / 2),
+    top = Math.floor((height - image.height) / 2);
+  for (let y = 0; y < image.height; y++) {
+    canvas.data.set(
+      image.data.subarray(4 * y * image.width, 4 * (y + 1) * image.width),
+      4 * ((top + y) * width + left),
+    );
+  }
+  if (transparent) return canvas;
+  extendEdge(canvas, image, left, top, -1);
+  extendEdge(canvas, image, left, top, 1);
+  return canvas;
+}

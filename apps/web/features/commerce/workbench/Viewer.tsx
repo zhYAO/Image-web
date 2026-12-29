@@ -1,7 +1,7 @@
 'use client';
 import { ChevronLeft, ChevronRight, Download, ImagePlus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { CommerceGateway, CommerceTask } from '@zimage/domain';
+import type { CommerceFrame, CommerceGateway, CommerceTask } from '@zimage/domain';
 import { Modal } from './Shell';
 import { Choices, Reference } from './Fields';
 import { deadlinePassed } from './useTask';
@@ -14,13 +14,17 @@ export function PhotoView({
   item,
   className,
   priority,
+  raw,
 }: {
   gateway: CommerceGateway;
-  item: Pick<Output, 'label' | 'size'> & { image?: { generationId: string; url?: string } };
+  raw?: boolean;
+  item: Pick<Output, 'label' | 'size' | 'proof'> & { image?: { generationId: string; url?: string } };
   className?: string;
   priority?: boolean;
 }) {
-  const image = item.image;
+  const proof = raw ? undefined : item.proof;
+  const image = proof ? undefined : item.image;
+  const blob = proof?.blob ?? item.size;
   const [url, set] = useState(image?.url);
   const [failed, fail] = useState(false);
   const [decoded, loaded] = useState<string>();
@@ -31,8 +35,8 @@ export function PhotoView({
     const load = async () => {
       if (!live) return;
       fail(false);
-      if (item.size) {
-        local = URL.createObjectURL(item.size);
+      if (blob) {
+        local = URL.createObjectURL(blob);
         set(local);
         return;
       }
@@ -60,9 +64,16 @@ export function PhotoView({
       live = false;
       if (local) URL.revokeObjectURL(local);
     };
-  }, [image?.url, image?.generationId, item.size, gateway, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (failed) return <span className={s.muted}>预览暂不可用，请刷新</span>;
-  if (!url) return <span className={s.muted}>正在载入…</span>;
+  }, [image?.url, image?.generationId, blob, gateway, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const message =
+    proof?.error ?? (failed ? '预览暂不可用，请刷新' : !url ? (proof ? '成品载入中…' : '正在载入…') : '');
+  if (message || !url)
+    return (
+      <span className={[s.muted, className && s.placeholder, className].filter(Boolean).join(' ')}>
+        <span className={s.srOnly}>{item.label}，</span>
+        {message}
+      </span>
+    );
   return (
     <>
       {priority !== undefined && decoded !== url && <span className={s.photoLoading}>正在载入…</span>}
@@ -139,14 +150,23 @@ export function Originals({
 }
 export const comparisons = (task: CommerceTask, item: Output) => {
   if (!item.image) return [];
-  const product = task.brief.productReferenceIds.find((id) => !deadlinePassed(task.referenceExpiresAt?.[id]));
-  const style = task.scene === 'clone' ? task.brief.styleReferenceIds[item.index] : undefined;
-  return [
-    ...(product ? [{ id: product, label: '商品原图' }] : []),
-    ...(style && !deadlinePassed(task.referenceExpiresAt?.[style])
-      ? [{ id: style, label: '复刻参考图' }]
-      : []),
-  ];
+  const ids = item.slot?.referenceIds ?? [];
+  const { productReferenceIds: products, styleReferenceIds: styles } = task.brief;
+  return ids.flatMap((id) => {
+    if (deadlinePassed(task.referenceExpiresAt?.[id])) return [];
+    const product = products.indexOf(id),
+      style = styles.indexOf(id);
+    if (product >= 0) return [{ id, label: product === 0 ? '商品原图' : '补充原图 ' + (product + 1) }];
+    if (style < 0) return [];
+    const label = task.apparel
+      ? 'Logo'
+      : task.scene === 'clone'
+        ? '复刻参考图'
+        : task.scene === 'product-main'
+          ? '背景参考图'
+          : '风格参考图' + (styles.length > 1 ? ' ' + (style + 1) : '');
+    return [{ id, label }];
+  });
 };
 export function Viewer({
   gateway,
@@ -158,6 +178,8 @@ export function Viewer({
   reuse,
   busy,
   compare = false,
+  onFrame,
+  retryProof,
   notice,
 }: {
   gateway: CommerceGateway;
@@ -169,10 +191,13 @@ export function Viewer({
   reuse?: (item: Output) => void;
   busy: boolean;
   compare?: boolean;
+  onFrame?: (item: Output, frame: CommerceFrame) => void;
+  retryProof?: (item: Output) => void;
   notice?: string;
 }) {
   const images = items.filter(usable);
   const [id, set] = useState(initial);
+  const [raw, toggleRaw] = useState(false);
   const [side, show] = useState(compare ? '商品原图' : '');
   const [expired, mark] = useState<string[]>([]);
   const index = Math.max(
@@ -243,7 +268,13 @@ export function Viewer({
           <figcaption>
             {numberOf(selected.index)} · {selected.size ? '免费尺码信息图' : selected.label}
           </figcaption>
-          <PhotoView key={selected.id} gateway={gateway} item={selected} className={s.preview} />
+          <PhotoView
+            key={selected.id + String(raw) + JSON.stringify(selected.frame)}
+            raw={raw}
+            gateway={gateway}
+            item={selected}
+            className={s.preview}
+          />
         </figure>
         <button
           type="button"
@@ -255,6 +286,69 @@ export function Viewer({
           <ChevronRight size={19} />
         </button>
       </div>
+      {selected.frame && onFrame && (
+        <div className={s.group}>
+          <div className={s.inline}>
+            <Choices
+              name="成品画幅"
+              value={raw ? 'raw' : selected.frame.fit}
+              options={[
+                ['contain', '完整适配'],
+                ['cover', '手动裁切'],
+                ['raw', '原始画布'],
+              ]}
+              onSelect={(value) => {
+                toggleRaw(value === 'raw');
+                if (value !== 'raw')
+                  onFrame(
+                    selected,
+                    value === 'contain'
+                      ? { fit: 'contain' }
+                      : selected.frame?.fit === 'cover'
+                        ? selected.frame
+                        : { fit: 'cover', x: 0.5, y: 0.5 },
+                  );
+              }}
+            />
+            <small>
+              {raw
+                ? '仅对照，下载仍用成品'
+                : selected.slot?.targetWidth
+                  ? selected.slot.targetWidth + ' × ' + selected.slot.targetHeight + ' px'
+                  : selected.slot?.aspectRatio}{' '}
+              · 调整画幅免费
+            </small>
+            {selected.proof?.error && retryProof && (
+              <button type="button" className={s.link} onClick={() => retryProof(selected)}>
+                重新载入成品
+              </button>
+            )}
+          </div>
+          {!raw && selected.frame.fit === 'cover' && (
+            <div className={s.inline}>
+              {(['x', 'y'] as const).map((axis) => {
+                const frame = selected.frame;
+                if (frame?.fit !== 'cover') return null;
+                return (
+                  <label key={axis}>
+                    {axis === 'x' ? '水平焦点' : '垂直焦点'}
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(frame[axis] * 100)}
+                      onChange={(event) =>
+                        onFrame(selected, { ...frame, [axis]: Number(event.target.value) / 100 })
+                      }
+                    />
+                  </label>
+                );
+              })}
+              <small>裁切可能移除边缘内容，请核对主体和文字。设置仅用于这张选图。</small>
+            </div>
+          )}
+        </div>
+      )}
       <div className={s.viewerFoot}>
         <div aria-live="polite" className={s.viewerInfo}>
           <strong>
@@ -270,9 +364,9 @@ export function Viewer({
               ref={item === selected ? activeThumb : undefined}
               type="button"
               aria-pressed={item === selected}
-              aria-label={'选择' + item.label}
               onClick={() => set(item.id)}
             >
+              <span className={s.srOnly}>选择</span>{' '}
               <PhotoView item={item} gateway={gateway} className={s.thumb} />
             </button>
           ))}

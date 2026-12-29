@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { DETAIL_MODULES } from '@zimage/domain';
+import { automaticCaption, DETAIL_MODULES } from '@zimage/domain';
 import { Info, Layers, Plus } from 'lucide-react';
 import Image from '../PublicExampleImage';
 import { Arrows, Card, Choices, Description, Pictures, Reference, type EditorFields } from './Fields';
@@ -118,7 +118,7 @@ export function DetailEditor({ form, change, uploads, total, packageOption }: Ed
         foot={
           <>
             <Info size={14} />
-            选「指定」可填写图片上的准确文案，选「无文字」只生成画面。
+            自动只摘取描述中的外观短语。指定文案请先核对依据。标题单独排版，不额外扣费。
           </>
         }
       >
@@ -183,10 +183,16 @@ export function DetailEditor({ form, change, uploads, total, packageOption }: Ed
                     move={(to) => update({ modules: moved(modules, i, to) })}
                   />
                 </div>
+                {m.mode === 'auto' && (
+                  <small>
+                    成品标题 ·{' '}
+                    {automaticCaption(form.description, m.name) || '暂无可核对的短语，保留无字画面'}
+                  </small>
+                )}
                 {m.mode === 'exact' && (
                   <textarea
                     aria-label={m.name + '指定文案'}
-                    maxLength={1000}
+                    maxLength={160}
                     rows={2}
                     placeholder="请填写画面中准确出现的文案"
                     value={m.text}

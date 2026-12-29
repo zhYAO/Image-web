@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { type Change, type Form, type Recovery } from './draft';
+import { withSubjectUpdate, type Change, type Form, type Recovery } from './draft';
 import { persistForm, readRecovery, writeRecovery, forgetForm, storeAvailable } from './storage';
 import { messageOf } from './uploads';
 
@@ -56,7 +56,10 @@ export function useDraft(owner: string, initial: Form) {
   const change: Change = useCallback(
     (next) => {
       if (!alive.current || submitted.current) return;
-      const updated = typeof next === 'function' ? next(current.current) : next;
+      const updated = withSubjectUpdate(
+        current.current,
+        typeof next === 'function' ? next(current.current) : next,
+      );
       current.current = updated;
       setForm(updated);
       clearTimeout(timer.current);

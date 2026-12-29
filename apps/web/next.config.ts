@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next';
 import path from 'node:path';
+import titleAssets from './build/commerce-type-assets.json';
 import { publicAssetRemotePatterns } from './build/static-assets-config.mjs';
 import { resolvePublicImageBase } from './build/public-image-base.mjs';
 import { verifyBuildPublicImages, publicImageContract } from './build/public-image-build.mjs';
@@ -20,9 +21,13 @@ export default async function createNextConfig(): Promise<NextConfig> {
     reactStrictMode: true,
     output: 'standalone',
     images: { unoptimized: true, ...(imageBase ? { remotePatterns: publicAssetRemotePatterns(imageBase) } : {}) },
-    serverExternalPackages: ['@jsquash/jpeg', '@jsquash/png', '@jsquash/webp'],
+    serverExternalPackages: ['@jsquash/jpeg', '@jsquash/png', '@jsquash/webp', '@resvg/resvg-wasm'],
     outputFileTracingIncludes: {
       '/api/*': [
+        titleAssets.wasm,
+        titleAssets.latinChinese,
+        titleAssets.arabic,
+        ...titleAssets.licenses,
         '../../node_modules/.pnpm/@jsquash+jpeg@1.6.0/node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm',
         '../../node_modules/.pnpm/@jsquash+jpeg@1.6.0/node_modules/@jsquash/jpeg/codec/dec/mozjpeg_dec.wasm',
         '../../node_modules/.pnpm/@jsquash+png@3.1.1/node_modules/@jsquash/png/codec/pkg/squoosh_png_bg.wasm',

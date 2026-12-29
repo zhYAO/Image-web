@@ -123,6 +123,62 @@ describe('V2.1 editor', () => {
       expect(submit).not.toHaveBeenCalled();
     },
   );
+  it('measures once before purchase and offers a manual path if sample inspection fails', async () => {
+    const { data, initial, ready, submit, create } = props();
+    ready();
+    data.gateway.observeSample = vi.fn().mockRejectedValue(Error('offline'));
+    render(<Editor {...data} />);
+    expect(button('确认生成 5 张')).toBeDisabled();
+    click(await screen.findByRole('button', { name: '改用手工策划' }).then((b) => b.textContent!));
+    expect(button('确认生成 5 张')).toBeEnabled();
+    expect(data.gateway.observeSample).toHaveBeenCalledOnce();
+    expect(initial.description).toBe('');
+    expect(submit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('shows observed cues, changes one shot without affecting others and refreshes its quote', async () => {
+    const { data, ready, submit } = props();
+    ready();
+    data.gateway.observeSample = vi.fn().mockResolvedValue({
+      historyAvailable: true,
+      recent: [2],
+      profile: {
+        version: 1,
+        fingerprint: '2'.repeat(32),
+        structure: 'f'.repeat(16),
+        palette: ['030f6b'],
+        light: 'low',
+        tone: 'cool',
+        ground: 'dark',
+        contrast: 'high',
+        clarity: 'usable',
+        angle: 'left',
+      },
+    });
+    render(<Editor {...data} />);
+    expect(await screen.findByText(/样片观察.*冷色/)).toBeVisible();
+    expect(button('确认生成 5 张')).toBeEnabled();
+    expect(screen.getByRole('group', { name: '商品资料与出图要求' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: '商品归属与分镜' })).toBeInTheDocument();
+    const secondCard = button(/^编辑第2张/);
+    expect(within(secondCard).queryByRole('img')).toBeNull();
+    expect(secondCard).toHaveTextContent('夜色光影');
+    expect(secondCard).toHaveAccessibleName('编辑第2张，配色与外观');
+    expect(secondCard).toHaveAccessibleDescription(/夜色光影/);
+    expect(screen.getByRole('img', { name: '样品摄影色板' })).toBeVisible();
+    expect(screen.getByLabelText('策划方向')).toHaveTextContent('夜色');
+    expect(screen.getByLabelText('策划方向')).not.toHaveTextContent('海岸日光');
+    const originalHint = secondCard.textContent;
+    const summary = screen.getByText(/查看 5 张分镜/);
+    fireEvent.click(summary);
+    const before = screen.getByTestId('shoot-2').textContent;
+    const first = screen.getByTestId('shoot-1').textContent;
+    click('换这张，第 2 张');
+    expect(screen.getByTestId('shoot-2').textContent).not.toBe(before);
+    expect(button(/^编辑第2张/).textContent).not.toBe(originalHint);
+    expect(screen.getByTestId('shoot-1').textContent).toBe(first);
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T15 lets users fix missing inputs first and restores confirmation when the quote fits', async () => {
     const { data, initial, submit, create } = props('product-set', 320);
     render(<Editor {...data} />);
@@ -176,6 +232,8 @@ describe('V2.1 editor', () => {
     await waitFor(() => expect(screen.getByText('已上传 2 / 6 张')).toBeVisible());
     click('选择第 2 张商品原图 two.png');
     click('设为主图');
+    // Two different files now need an explicit same-item decision.
+    click('同款多角度，合为一件');
     click(/^编辑第1张/);
     set('本张要求', '正上方柔光');
     click('保存要求');
@@ -201,11 +259,78 @@ describe('V2.1 editor', () => {
     expect(form.photos.map((p) => p.name)).toEqual(['two.png', 'one.png', 'background.png']);
     expect(data.ensureSession).toHaveBeenCalledOnce();
   });
+  it('waits for every sample before splitting, and offers a deliberate manual path on failure', async () => {
+    const { data, ready, initial, create, submit } = props();
+    ready();
+    initial.photos.push(refPhoto(id(), 'product', 1));
+    data.gateway.observeSample = vi.fn(async () => {
+      throw Error('no profile');
+    });
+    render(<Editor {...data} />);
+    const split = button('拆分为 2 份草稿');
+    expect(split).toBeDisabled();
+    await screen.findByText('部分图片观察失败，未调用付费模型。');
+    expect(split).toBeDisabled();
+    click('改用手工策划');
+    expect(split).toBeEnabled();
+    fireEvent.click(split);
+    const saved = savedDrafts(data.owner);
+    expect(saved).toHaveLength(2);
+    expect(saved.every((s) => s.draft.manual)).toBe(true);
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('scopes existing copy to one SKU, accepts an inactive failed background and blocks missing product uploads', () => {
+    const { data, ready, initial, create, submit } = props();
+    ready();
+    const cup = initial.photos[0]!;
+    const bottle = refPhoto(id(), 'product', 1);
+    initial.photos.push(bottle, { key: id(), role: 'background', name: 'unused.png', error: '不可用' });
+    initial.set.edits.listing = ['突出红色杯盖'];
+    render(<Editor {...data} />);
+    expect(button('拆分为 2 份草稿')).toBeDisabled();
+    set('拍摄要求和指定文案的适用范围', cup.key);
+    expect(button('拆分为 2 份草稿')).toBeEnabled();
+    click('拆分为 2 份草稿');
+    const drafts = savedDrafts(data.owner).map((s) => s.draft);
+    expect(drafts).toHaveLength(2);
+    expect(drafts.find((d) => d.photos[0]?.key === cup.key)?.set.edits.listing[0]).toBe('突出红色杯盖');
+    expect(drafts.find((d) => d.photos[0]?.key === bottle.key)?.set.edits.listing).toEqual([]);
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('keeps an expired product visible but blocks splitting it even with a previous upload id', () => {
+    const { data, ready, initial } = props();
+    ready();
+    initial.photos.push({ ...refPhoto(id(), 'product', 1), error: '请重新上传第二件' });
+    render(<Editor {...data} />);
+    expect(button('拆分为 2 份草稿')).toBeDisabled();
+    expect(button(/第 2 张上传失败/)).toBeEnabled();
+  });
+  it('quotes each product and only saves independent drafts before any explicit confirmation', async () => {
+    const { data, ready, initial, create, submit } = props();
+    ready();
+    initial.photos.push(refPhoto(id(), 'product', 1));
+    initial.set.mode = 'compact';
+    render(<Editor {...data} />);
+    expect(await screen.findByText(/2 件商品 · 共 6 张/)).toBeVisible();
+    click('拆分为 2 份草稿');
+    const saved = savedDrafts(data.owner);
+    expect(saved).toHaveLength(2);
+    expect(saved.every((s) => s.draft.photos.length === 1 && s.draft.sessionId === initial.sessionId)).toBe(
+      true,
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    expect(data.navigate).toHaveBeenCalledWith(expect.stringContaining('draft='), true);
+  });
   it('T08 revises a custom scene without leaking the previous shot limits or hiding the free examples', async () => {
     const { data, ready, initial } = props();
     ready();
     initial.set.mode = 'custom';
     render(<Editor {...data} />);
+    click('细节特写');
+    expect(screen.getByRole('button', { name: '细节特写' })).toHaveAttribute('aria-pressed', 'true');
     click('柔光棚拍');
     click('4 张');
     expect(screen.getAllByText('示例')).toHaveLength(4);
@@ -295,7 +420,7 @@ describe('V2.1 editor', () => {
     );
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }));
     click('右移c.png');
-    click('选择第 1 张商品原图 a.png');
+    click('主图 选择第 1 张商品原图 a.png');
     click('删除a.png');
     fireEvent(window, new Event('pagehide'));
     expect(savedDrafts(data.owner)[0]!.draft.photos.map((item) => item.name)).toEqual(['b.png', 'c.png']);
@@ -485,10 +610,11 @@ describe('V2.1 editor', () => {
       complete[0]!(discarded);
       complete[1]!(kept);
     });
-    click('选择第 2 张商品原图 c.png');
+    click('需重传 选择第 2 张商品原图 c.png');
     await screen.findByText('上传中断');
     click(/重试/);
     await waitFor(() => expect(screen.getByText('已上传 2 / 6 张')).toBeVisible());
+    expect(button('选择第 2 张商品原图 c.png')).toHaveAttribute('aria-pressed', 'true');
     expect(upload).toHaveBeenCalledTimes(4);
     expect(new Set(upload.mock.calls.map((a) => a[2])).size).toBe(1);
     fireEvent(window, new Event('pagehide'));
@@ -534,6 +660,7 @@ describe('V2.1 editor', () => {
     expect(button('确认生成 14 张')).toBeEnabled();
     fireEvent.click(await screen.findByRole('checkbox', { name: /使用整套报价/ }));
     await screen.findByRole('button', { name: '查看整套最高费用' });
+    expect(screen.getByRole('group', { name: '整套订单与费用' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '确认生成 14 张' })).toBeNull();
   });
   it('T06 T07 T20 does not bill a size sheet or lose its rows when rendering fails and retries', async () => {

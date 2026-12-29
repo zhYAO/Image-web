@@ -1,6 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Review, reviewChecks, rememberProofs } from './Review';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   ChevronDown,
@@ -40,6 +41,8 @@ import { comparisons, Originals, PhotoView, Viewer } from './Viewer';
 import { originalBlob, renderSize } from './sizing';
 import { type Format, type Output, outputsOf, download, usable, resultReference } from './delivery';
 import { messageOf } from './uploads';
+import { Siblings } from './ProductGroups';
+import { useProofs } from './useProofs';
 import { taskActions, type useTask } from './useTask';
 import s from './workbench.module.css';
 
@@ -127,7 +130,12 @@ export function Results({
       live.current = false;
     };
   }, []);
-  const items = outputsOf(task, size.file);
+  const outputs = useMemo(() => outputsOf(task, size.file), [task, size.file]);
+  const { items, setFrame, retryProof } = useProofs(owner, gateway, task, outputs, format);
+  const checks = useMemo(() => reviewChecks(owner, task, items), [owner, task, items]);
+  useEffect(() => {
+    rememberProofs(owner, task, items);
+  }, [owner, task, items]);
   const ready = items.filter(usable);
   const hasSources = !!(task.brief.productReferenceIds.length + task.brief.styleReferenceIds.length);
   const comparable = ready.find((item) => comparisons(task, item).length > 0);
@@ -136,7 +144,10 @@ export function Results({
   const long = detail || !!task.apparel;
   const complete = actions.finished && (!size.render || !!size.file);
   const failed = rows.filter((r) => r.latest?.status === 'failed' && !r.review).length;
-  const reviewing = rows.filter((r) => r.review).length;
+  const waitingForReceipt = (row: (typeof rows)[number]) =>
+    row.review && row.latest?.status === 'processing' && !row.latest.error;
+  const receiving = rows.filter(waitingForReceipt).length;
+  const reviewing = rows.filter((r) => r.review).length - receiving;
   const title = toolFor(task.scene)!;
   const close = () => open(undefined);
   const process = useCallback(
@@ -373,6 +384,7 @@ export function Results({
       footer={footer}
     >
       <div className={s.page}>
+        <Siblings owner={owner} family={task.editor?.direction?.family} />
         <div className={s.resultHeading}>
           <div className={s.grow}>
             <div className={s.row}>
@@ -381,7 +393,15 @@ export function Results({
                 className={s.tag}
                 data-level={complete ? 'success' : review || receipt || failed ? 'warning' : undefined}
               >
-                {receipt ? '待核对' : complete ? '全部完成' : review ? '结果仍在核对' : actions.label}
+                {receipt
+                  ? '待核对'
+                  : complete
+                    ? '全部完成'
+                    : receiving && !reviewing
+                      ? '生成中'
+                      : review
+                        ? '结果仍在核对'
+                        : actions.label}
               </span>
               {review && !receipt && (
                 <Link href="/account" className={s.link}>
@@ -393,6 +413,7 @@ export function Results({
               {task.scene === 'product-main' && '自定义 · '}
               {task.apparel ? 'AI 成图 ' : '已完成 '}
               {available.length} / {task.slots.length} 张{!!failed && ' · ' + failed + ' 张明确失败'}
+              {!!receiving && ' · ' + receiving + ' 张等待回执'}
               {!!reviewing && ' · ' + reviewing + ' 张待核对'}
               {size.render && ' · 尺码信息图' + (size.error ? '排版失败' : size.file ? '已就绪' : '排版中')}
               {task.apparel
@@ -464,32 +485,35 @@ export function Results({
           {items.map((item) => {
             const valid = usable(item);
             const failed = item.latest?.status === 'failed' && !item.review;
-            const label = item.review
-              ? '结果待核对'
-              : failed
-                ? '生成失败'
-                : item.latest?.expired
-                  ? '图片已过期'
-                  : item.id === 'size'
-                    ? size.error
-                      ? '排版失败'
-                      : '正在排版'
-                    : receipt
-                      ? '正在核对'
-                      : item.latest?.status === 'processing'
-                        ? '正在生成'
-                        : item.latest?.status === 'pending'
-                          ? '等待生成'
-                          : '尚未生成';
+            const label =
+              item.review && item.latest?.status === 'processing' && !item.latest.error
+                ? '正在等待生成回执'
+                : item.review
+                  ? '结果待核对'
+                  : failed
+                    ? '生成失败'
+                    : item.latest?.expired
+                      ? '图片已过期'
+                      : item.id === 'size'
+                        ? size.error
+                          ? '排版失败'
+                          : '正在排版'
+                        : receipt
+                          ? '正在核对'
+                          : item.latest?.status === 'processing'
+                            ? '正在生成'
+                            : item.latest?.status === 'pending'
+                              ? '等待生成'
+                              : '尚未生成';
             return (
               <article className={s.result} key={item.id}>
                 {valid ? (
                   <button
                     type="button"
-                    aria-label={'预览 ' + item.label}
                     className={s.frame}
                     onClick={() => show({ id: item.id })}
                   >
+                    <span className={s.srOnly}>预览</span>{' '}
                     <PhotoView gateway={gateway} item={item} key={item.image?.generationId ?? item.id} />
                     <span className={s.icon}>
                       <Maximize2 size={14} />
@@ -543,20 +567,34 @@ export function Results({
                     <button
                       className={s.link}
                       type="button"
-                      aria-label={'下载第 ' + (item.index + 1) + ' 张'}
                       disabled={!!busy}
                       onClick={() => deliver('single', [item])}
                     >
                       <Download size={15} />
                       下载这张
+                      <span className={s.srOnly}>，第 {item.index + 1} 张</span>
                     </button>
                   )}
                 </div>
+                {valid && item.proof?.error && (
+                  <button type="button" className={s.link + ' ' + s.reloadProof} onClick={() => retryProof(item)}>
+                    重新载入第 {item.index + 1} 张成品
+                  </button>
+                )}
+                {valid && item.proof && (
+                  <Review
+                    owner={owner}
+                    task={task}
+                    item={item}
+                    format={format}
+                    notes={checks[item.id] ?? []}
+                  />
+                )}
                 {valid && item.latest && item.latest.generationId !== item.image?.generationId && (
                   <div className={s.notice}>
                     {failed
                       ? '上次补生失败，仍保留上一版'
-                      : item.review
+                      : item.review && !(item.latest.status === 'processing' && !item.latest.error)
                         ? '补生结果待核对，仍保留上一版'
                         : '补生中，仍保留上一版'}
                     {retryButton(item)}
@@ -647,6 +685,8 @@ export function Results({
           gateway={gateway}
           initial={view.id}
           compare={view.compare}
+          onFrame={setFrame}
+          retryProof={retryProof}
           close={() => show(undefined)}
           busy={!!busy}
           notice={busy || problem || notice}

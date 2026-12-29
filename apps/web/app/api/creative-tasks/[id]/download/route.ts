@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
+import { captionFor, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
@@ -9,7 +9,7 @@ import { createApparelService } from '@/server/apparel/apparel-service';
 import { ApiRouteError } from '@/server/api-error';
 import { mapInOrder } from '@/features/commerce/map-in-order';
 import { canExportCommerceSafePng } from '@/features/commerce/commerce-safe-export';
-import { downloadExportSource, readDeliverySource } from '@/server/commerce/export-source';
+import { discardDeliverySource, downloadExportSource, readDeliverySource } from '@/server/commerce/export-source';
 import { RASTER_LIMITS } from '@/server/images/raster-engine';
 import { inspectRaster } from '@/server/images/raster-header';
 import { readCommerceSafeSource } from '@/server/commerce/commerce-safe-export';
@@ -48,9 +48,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const service = createCommerceService(admin);
     const task = await service.dispatch(userId, 'get', id, {}, correlationId) as CommerceTask;
     const listing = isListingSet(task);
-    if (input.mode === 'preview') {
+    const proof = input.mode === 'proof';
+    if (input.mode === 'preview' || proof) {
       const selected = input.selections[0]!;
-      if (!listing || task.id !== id || task.archived || task.revision !== input.revision ||
+      if ((!proof && (!listing || task.archived)) || task.id !== id || task.revision !== input.revision ||
         selectedSetImage(task, selected.slotId)?.generationId !== selected.generationId) {
         throw new ApiRouteError({ code: 'conflict', status: 409, retryable: false, message: '套图选图已变化，请刷新后重试。' });
       }
@@ -60,7 +61,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (!canExportCommerceSafePng(task, selected.slotId)) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '安全导出仅支持详情模块模板的当前有效选图，不支持 A+ 裁切尺寸。' });
       if (task.revision !== input.revision || task.selections.find(entry => entry.slotId === selected.slotId)?.generationId !== selected.generationId) throw new ApiRouteError({ code: 'conflict', status: 409, retryable: false, message: '方案或当前选图已变化，请刷新后重新选择安全导出。' });
     }
-    const manifest = input.mode === 'preview' ? { items: input.selections }
+    if ((input.mode === 'single' && input.selections.length !== 1) ||
+        (input.mode === 'long' && new Set(input.selections.map(s => task.slots.find(slot => slot.id === s.slotId)?.outputSpec)).size > 1))
+      throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '请检查导出数量和长图规格。' });
+    const manifest = proof || input.mode === 'preview' ? { items: input.selections }
       : await service.dispatch(userId, 'export', id, input, correlationId) as { items: Array<{ slotId: string; generationId: string }> };
     const origin = input.safeExport ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!) : undefined;
     const metadata = await admin.from('generations').select('id,status,storage_bucket,storage_path,asset_status,asset_expires_at')
@@ -70,10 +74,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     async function loadSelection(selection: typeof input.selections[number]) {
       const item = manifest.items.find(entry => entry.slotId === selection.slotId);
       const slot = task.slots.find(entry => entry.id === selection.slotId);
-      if (!item || !slot || (input.safeExport && item.generationId !== selection.generationId)) throw new Error('commerce_generation_unavailable');
+      if (!item || !slot || item.generationId !== selection.generationId) throw new Error('commerce_generation_unavailable');
       const generation = byId.get(item.generationId);
       if (generation?.storage_bucket !== 'generated' || !generation.storage_path || generation.asset_status !== 'active' ||
-        (listing && generation.status !== 'succeeded') || (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now()))) {
+        ((listing || proof) && generation.status !== 'succeeded') || (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now()))) {
         throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
       }
       let source: Uint8Array;
@@ -85,7 +89,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
         source = await readCommerceSafeSource(response);
-      } else if (listing && (input.mode === 'preview' || input.mode === 'zip')) {
+      } else if (proof || (listing && (input.mode === 'preview' || input.mode === 'zip'))) {
         source = await readDeliverySource(admin, generation.storage_path, userId, task.id, item.generationId);
       } else {
         source = await downloadExportSource(admin,generation.storage_path);
@@ -95,23 +99,47 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
     if (input.mode === 'preview') {
       const { source } = await loadSelection(input.selections[0]!);
-      inspectRaster(source, { ...RASTER_LIMITS, expectedFormat: 'png' });
+      try {
+        inspectRaster(source, { ...RASTER_LIMITS, expectedFormat: 'png' });
+      } catch (error) {
+        discardDeliverySource(source);
+        throw error;
+      }
       return new Response(Buffer.from(source), { headers: {
         'content-type': 'image/png', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
       } });
     }
     // Overlap private Storage reads with rendering, keeping at most two sources
     // in flight. Finish every selection before returning a successful response.
-    const images = await mapInOrder(input.selections, 2, async (selection, index) => {
+    const images = await mapInOrder(input.selections, 2, async (selection) => {
       const { source, slot } = await loadSelection(selection);
-      const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
-        : !input.safeExport && slot.model.startsWith('gpt-image-') ? commerceCropTarget(source, slot.aspectRatio) : undefined;
-      const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport);
-      return { ...rendered, name: `${String(index + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec };
+      try {
+        const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
+          : !input.safeExport && slot.model.startsWith('gpt-image-') ? commerceCropTarget(source, slot.aspectRatio) : undefined;
+        const frame = input.frames?.[slot.id] ?? (!input.focus && (proof || task.editor) ? {fit:'contain'} as const : undefined);
+        const caption=captionFor(slot);
+        const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus,frame,caption) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport,frame,caption,proof);
+        const index = task.apparel
+          ? task.apparel.modules.findIndex(m => m.kind === 'ai' && m.slotId === slot.id)
+          : task.slots.indexOf(slot);
+        return { ...rendered, name: `${String(index + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec };
+      } catch (error) {
+        discardDeliverySource(source);
+        throw error;
+      }
     });
     let output: Uint8Array;
     let mime: string;
     let filename: string;
+    if (proof) {
+      const image = images[0]!;
+      return new Response(Buffer.from(image.bytes), {headers:{
+        'content-type':input.format === 'png' ? 'image/png' : 'image/jpeg',
+        'cache-control':'private, no-store','x-content-type-options':'nosniff',
+        ...('inspection' in image && image.inspection ? {'x-zimage-inspection':JSON.stringify(image.inspection)}:{}),
+        'x-image-width': String(image.width),'x-image-height':String(image.height),
+      }});
+    }
     if (input.mode === 'single') {
       if (images.length !== 1) throw new Error('single_export_requires_one_image');
       output = images[0]!.bytes; mime = input.format === 'png' ? 'image/png' : 'image/jpeg'; filename = images[0]!.name;

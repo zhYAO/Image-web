@@ -1,10 +1,12 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CircleAlert, Coins, Download, Sparkles } from 'lucide-react';
 import {
   WorkspaceError,
   formatCredits,
+  imageCreditItem,
+  selectedSetImage,
   packageNeedsReview,
   packageOrderViewSchema,
   type PackageQuoteView,
@@ -23,12 +25,17 @@ import { CloneEditor } from './CloneEditor';
 import { DetailEditor } from './DetailEditor';
 import { ApparelEditor } from './ApparelEditor';
 import { Order, fingerprint } from './Order';
-import { type Form, type Recovery, idsFor } from './draft';
+import { type Form, type Recovery, idsFor, usesPhoto } from './draft';
 import { toolFor, draftNotice } from './tools';
 import { outputCount, buildPlan, formProblem, includesSizing } from './plans';
-import { type EnsureSession, useUploads } from './uploads';
+import { type EnsureSession, messageOf, useUploads } from './uploads';
+import { draftLink, persistForm, forgetForm } from './storage';
+import { ProductGroups, groupQuote, Siblings } from './ProductGroups';
+import { needsSplit, splitProducts, groupProblem } from './groups';
+import { useSampleReports } from './useSampleReports';
+import { DirectionReview } from './DirectionReview';
 import { useDraft } from './useDraft';
-import { chargeError, formItems, quote, shortage } from './billing';
+import { chargeableSlots, chargeError, formItems, quote, shortage } from './billing';
 import { originalBlob, renderSize, saveFile } from './sizing';
 import s from './workbench.module.css';
 
@@ -84,6 +91,8 @@ export function Editor({
   const [canPackage, enablePackage] = useState(false);
   const [oldPrice, setOldPrice] = useState<number>();
   const FormFields = editors[form.tool];
+  const split = needsSplit(form);
+  const grouped = split ? groupQuote(form, credits.catalog) : undefined;
   const count = outputCount(form);
   const withSize = includesSizing(form);
   const free = !count && withSize;
@@ -102,8 +111,34 @@ export function Editor({
     packageRecovery &&
     (packageRecovery.resumeFingerprint ?? packageRecovery.fingerprint) === fingerprint(form);
   const activeBudget = order?.quote ?? (match ? offer : undefined);
-  const problem = formProblem(form);
-  const items = formItems(form);
+  const reports = useSampleReports(
+    form,
+    change,
+    gateway,
+    !!creation || !!saved || orderLocked || !!busy,
+    owner,
+    current,
+  );
+  const preview = useMemo(() => {
+    const problem = formProblem(form);
+    if (problem || !outputCount(form)) return { problem };
+    try {
+      return { plan: buildPlan(form, packages ? order : undefined) };
+    } catch (cause) {
+      return { problem: messageOf(cause, '请核对分镜要求与原图。') };
+    }
+  }, [form, order, packages]);
+  const problem =
+    preview.problem ?? (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined);
+  const changed = preview.plan && !packages ? chargeableSlots(form, preview.plan) : undefined;
+  const savingOnly = !!changed && changed.length === 0;
+  const items =
+    changed && preview.plan
+      ? preview.plan.slots
+          .filter((s) => changed.includes(s.id))
+          .map((s) => imageCreditItem({ ...s, count: 1 }))
+      : formItems(form);
+  const paidCount = items.length;
   const currentQuote = quote(credits.catalog, items);
   const total = currentQuote && formatCredits(currentQuote.totalMinor);
   const unit = currentQuote && formatCredits(currentQuote.items[0]!.unitMinor);
@@ -126,7 +161,7 @@ export function Editor({
     (!free && !!storageError) ||
     (!creation &&
       (!!problem ||
-        (!free && !packages && (!currentQuote || !credits.wallet || insufficient)) ||
+        (!free && !savingOnly && !packages && (!currentQuote || !credits.wallet || insufficient)) ||
         (packages &&
           (!order?.review ||
             !canPackage ||
@@ -243,9 +278,10 @@ export function Editor({
           return;
         }
       }
-      const billing = packages ? undefined : credits.confirm(items);
+      const billing = packages || savingOnly ? undefined : credits.confirm(items);
       if (
         !packages &&
+        !savingOnly &&
         (!billing ||
           billing.totalMinor !== currentQuote?.totalMinor ||
           billing.version !== currentQuote.version)
@@ -263,7 +299,7 @@ export function Editor({
           return;
         }
       } else {
-        const plan = buildPlan(form, packages ? order : undefined);
+        const plan = preview.plan ?? buildPlan(form, packages ? order : undefined);
         const sessionId = await uploads.sessionId();
         if (!alive.current) return;
         const input = {
@@ -295,7 +331,22 @@ export function Editor({
         if (result.taskId === task.id) finish(task);
         return;
       }
-      const result = await submitCommerceOnce(gateway, task, billing);
+      if (
+        changed &&
+        (task.slots.length !== preview.plan?.slots.length ||
+          task.slots.some(
+            (s, i) =>
+              s.id !== preview.plan?.slots[i]?.id ||
+              (!changed.includes(s.id) && !selectedSetImage(task, s.id)),
+          ))
+      ) {
+        throw Error('可沿用的选图已经变化。本次未下单，请调整方案并重新核对。');
+      }
+      if (savingOnly) {
+        finish(task);
+        return;
+      }
+      const result = await submitCommerceOnce(gateway, task, billing, form.taskId ? changed : undefined);
       finish(result);
     } catch (cause) {
       if (!alive.current) return;
@@ -341,7 +392,9 @@ export function Editor({
             : '确认整套出图'
           : emptyPlan
             ? '确认生成'
-            : '确认生成 ' + count + (form.tool === 'apparel-catalog' ? ' 张 AI 图' : ' 张'));
+            : savingOnly
+              ? '免费保存并查看'
+              : '确认生成 ' + paidCount + (form.tool === 'apparel-catalog' ? ' 张 AI 图' : ' 张'));
   const packageOption = canSwitch && (
     <label className={s.inline}>
       <input
@@ -370,9 +423,83 @@ export function Editor({
     !form.description.trim() &&
     idsFor(form, 'product').length > 0;
   const showShortage =
-    insufficient && !problem && !pending && !creation && !saved && !storageError && !conflict && !busy;
+    !split &&
+    insufficient &&
+    !problem &&
+    !pending &&
+    !creation &&
+    !saved &&
+    !storageError &&
+    !conflict &&
+    !busy;
+  function separate() {
+    if (
+      lock.current ||
+      reports.pending ||
+      orderLocked ||
+      pending ||
+      creation ||
+      saved ||
+      storageError ||
+      form.taskId
+    )
+      return;
+    const created: Form[] = [];
+    try {
+      const children = splitProducts(current.current);
+      for (const child of children) {
+        persistForm(owner, child);
+        created.push(child);
+      }
+      complete();
+      navigate(draftLink(children[0]!), true);
+    } catch (cause) {
+      for (const child of created) {
+        try {
+          forgetForm(owner, child);
+        } catch {
+          /* unsent drafts are safe to keep */
+        }
+      }
+      setError(messageOf(cause));
+    }
+  }
   const footer =
-    showShortage && currentQuote && credits.wallet ? (
+    grouped && !creation && !saved && !pending && !orderLocked ? (
+      <>
+        <div className={s.total}>
+          <strong>
+            {grouped.groups.length} 件商品 · 共 {grouped.count} 张 ·{' '}
+            {grouped.total === undefined ? '等待报价' : '预计 ' + formatCredits(grouped.total) + ' 积分'}
+          </strong>
+          <small>
+            {form.taskId
+              ? '调整已有任务请保留一个商品，其他款请新建。'
+              : '按张估价，各商品分别确认。拆分免费，整套优惠需单独报价。'}
+          </small>
+          {error && (
+            <small className={s.reason} role="alert">
+              {error}
+            </small>
+          )}
+        </div>
+        <button
+          type="button"
+          className={s.primary}
+          onClick={separate}
+          disabled={
+            !!busy ||
+            reports.pending ||
+            !!storageError ||
+            !!groupProblem(form) ||
+            !!form.taskId ||
+            form.photos.some((p) => usesPhoto(form, p) && (!p.id || !!p.error))
+          }
+        >
+          拆分为 {grouped.groups.length} 份草稿
+        </button>
+      </>
+    ) : showShortage && currentQuote && credits.wallet ? (
       <>
         <div className={s.shortage} role="alert">
           <Coins size={20} />
@@ -407,6 +534,8 @@ export function Editor({
               <CircleAlert size={18} />
               {problem}
             </strong>
+          ) : savingOnly ? (
+            <strong className={s.free}>沿用已选原画 · 0 积分</strong>
           ) : free ? (
             <strong className={s.free}>免费 · 0 积分</strong>
           ) : packages ? (
@@ -423,7 +552,9 @@ export function Editor({
               </strong>
               {count > 0 && (
                 <small>
-                  {summary}
+                  {changed && paidCount < count
+                    ? '本次 ' + paidCount + ' 张，沿用 ' + (count - paidCount) + ' 张'
+                    : summary}
                   {unit && !withSize && form.tool !== 'detail' && ' × ' + unit + ' 积分/张'}
                 </small>
               )}
@@ -492,9 +623,10 @@ export function Editor({
     <Shell title={toolFor(form.tool)!.title} area={form.tool} onNew={onNew} editor footer={footer}>
       <div className={s.editorPage} id="editor-top">
         <small className={s.mobileNote}>{draftNotice}</small>
+        <Siblings owner={owner} family={form.family} except={form.id} />
         {form.notice && <Notice level={form.noticeLevel ?? 'success'} text={form.notice} />}
         {storageError && <Notice text={storageError} retry={check} level="danger" />}
-        {!packages && !free && credits.error && (
+        {!savingOnly && !packages && !free && credits.error && (
           <Notice text={credits.error} retry={credits.refresh} level="danger" />
         )}
         {uploads.notice && <Notice text={uploads.notice} />}
@@ -531,18 +663,55 @@ export function Editor({
           data-tool={form.tool}
           data-mode={form.tool === 'product-set' ? form.set.mode : undefined}
         >
+          <legend className={s.srOnly}>商品资料与出图要求</legend>
           <FormFields
             form={form}
             change={change}
             uploads={uploads}
+            plan={reports.pending || split ? undefined : preview.plan}
             total={packages ? undefined : total}
             unit={unit}
             onMode={changeMode}
             packageOption={packageOption}
           />
         </fieldset>
-        {packages && (
-          <fieldset id="package-panel" disabled={!!busy || !!storageError || !!pending} className={s.paper}>
+        {form.tool !== 'apparel-catalog' && form.photos.length > 0 && (
+          <fieldset
+            className={s.paper}
+            disabled={!!busy || !!saved || !!creation || !!pending || orderLocked || conflict}
+          >
+            <legend className={s.srOnly}>商品归属与分镜</legend>
+            <ProductGroups form={form} change={change} catalog={credits.catalog} gateway={gateway} />
+            <DirectionReview
+              form={form}
+              change={change}
+              plan={split ? undefined : preview.plan}
+              reports={reports}
+              grouped={split}
+            />
+            {preview.problem && form.orientation && form.orientation !== 'auto' && (
+              <button
+                type="button"
+                className={s.link}
+                onClick={() => change((d) => ({ ...d, orientation: 'auto' }))}
+              >
+                恢复按原图和描述判断朝向
+              </button>
+            )}
+          </fieldset>
+        )}
+        {packages && (!split || orderLocked) && (
+          <fieldset
+            id="package-panel"
+            disabled={
+              !!busy ||
+              !!storageError ||
+              !!pending ||
+              (reports.pending && !orderLocked && !packageRecovery?.orderId)
+            }
+            className={s.paper}
+          >
+            <legend className={s.srOnly}>整套订单与费用</legend>
             {waiting && <Notice text="结果仍在核对。请恢复订单状态，不要重复提交。" />}
             <Order
               state={state}

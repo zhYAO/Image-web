@@ -41,7 +41,7 @@ export function productSetPlan(
 
 export function isListingSet(plan: CommercePlan) {
   return plan.scene === 'product-set' && [3, 5].includes(plan.slots.length) &&
-    plan.slots.every((slot, index) => slot.role === PRODUCT_SET_SHOTS[index]?.role && slot.textMode === 'none');
+    plan.slots.every((slot, index) => (plan.editor?.direction || slot.role === PRODUCT_SET_SHOTS[index]?.role) && slot.textMode === 'none');
 }
 
 export function selectedSetImage(task: CommerceTask, slotId: string) {
@@ -55,7 +55,18 @@ export function selectedSetImage(task: CommerceTask, slotId: string) {
 // A positive screen-space landmark is easier to follow than "do not mirror".
 // Only lift unambiguous physical descriptions, never arbitrary source text.
 export function productOrientation(text: string) {
+  const matches = text.matchAll(/(?:^|[、，,。；;！!\n])\s*(鞋头|鞋尖|壶嘴|杯柄|把手|接口)\s*(?:朝向?|向|在|位于)\s*(?:画面)?(左|右)(?:侧|边|方)?(?=\s*(?:的(?!(?:[^、，,。；;！!\n]*)(?:不要|排除|不选|或者|还是|或|不确定|并非|错误|禁止))[^、，,。；;！!\n]+|[、，,。；;！!\n]|$))/gu);
+  return landmarks(matches);
+}
+
+// The commerce-7 compiler requires a clause-ending landmark. Keep the
+// original matcher so its prompt and compatibility hash survive a replay.
+export function legacyProductOrientation(text: string) {
   const matches = text.matchAll(/(?:^|[、，,。；;！!\n])\s*(鞋头|鞋尖|壶嘴|杯柄|把手|接口)\s*(?:朝向?|向|在|位于)\s*(?:画面)?(左|右)(?:侧|边|方)?(?=\s*(?:[、，,。；;！!\n]|$))/gu);
+  return landmarks(matches);
+}
+
+function landmarks(matches: Iterable<RegExpMatchArray>) {
   const marks = new Map<string, string>();
   for (const [, part, side] of matches) {
     const landmark = part === '鞋尖' ? '鞋头' : part!;
@@ -90,7 +101,7 @@ export function compileProductShot(
       : '拍环境中的静物，不加人物，留足空间交代环境。'),
     shot.example !== 'product' && !custom && seriesPalette(brief),
     photography(brief, custom ? 'studio' : showUse ? 'life' : scene ? 'still' : 'studio'),
-    shot.example !== 'detail' && shot.example !== 'model' && (productOrientation(slot.instruction) || productOrientation(description)),
+    shot.example !== 'detail' && shot.example !== 'model' && (legacyProductOrientation(slot.instruction) || legacyProductOrientation(description)),
     slot.instruction && `仅在符合商品事实及上述用途时调整取景：${JSON.stringify(slot.instruction)}。`,
     brief.visualStrategy && `风格参考：${JSON.stringify(brief.visualStrategy)}。`,
     kneeFramingGuidance(slot.instruction || brief.visualStrategy || '', slot.aspectRatio),

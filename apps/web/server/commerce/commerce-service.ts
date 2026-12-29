@@ -1,3 +1,4 @@
+import { directionEnabled } from './commerce-rollout';
 import { authorizeCommercePlan, readLegacyAvailability, readTask, retiredTask, storagePlan } from "./commerce-inputs";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { creditsEnabled, creditCall, pendingCreditError } from "@/server/credits/credit-service";
@@ -15,6 +16,7 @@ import {
   commercePlanSchema,
   commerceExportResultSchema,
   compileCommerceSlot,
+  commerceImageInputs,
   resolveImageModel,
   type CommercePlan,
 } from "@zimage/domain";
@@ -133,9 +135,8 @@ function failure(message: string) {
         },
   );
 }
-const compilerVersion = 'commerce-7';
-
 async function compile(plan: CommercePlan) {
+  const compilerVersion=plan.editor?.direction?'commerce-8':'commerce-7';
   const template = COMMERCE_TEMPLATES.find((t) => t.id === plan.templateId && t.published);
   if (!template)
     throw new ApiRouteError({
@@ -201,7 +202,7 @@ async function compile(plan: CommercePlan) {
         templateVersion: template.version,
         compilerVersion,
         hash: await hashCanonicalRequest({
-          slot,
+          slot:commerceImageInputs(slot),
           prompt,
           template: template.id,
           version: template.version,
@@ -211,7 +212,7 @@ async function compile(plan: CommercePlan) {
     }),
   );
 }
-export function createCommerceService(client: CommerceRpc) {
+export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseClient) {
   return {
     async dispatch(
       userId: string,
@@ -292,6 +293,8 @@ export function createCommerceService(client: CommerceRpc) {
         if (prior.error) throw failure(prior.error.message ?? prior.error.code ?? "");
         if (prior.data !== null) return readTask(prior.data);
         const plan = commercePlanSchema.parse(input.plan);
+        if(plan.editor?.direction && !directionEnabled(userId,plan.scene))
+          throw new ApiRouteError({code:'service_not_ready',status:503,retryable:true,message:'当前新方案保存已暂停。请保留草稿，已有任务可继续查看和下载。'});
         if (plan.editor || plan.apparel) {
           await authorizeCommercePlan(
             client as SupabaseClient,
@@ -299,6 +302,7 @@ export function createCommerceService(client: CommerceRpc) {
             plan,
             "sessionId" in input ? z.uuid().parse(input.sessionId) : undefined,
             taskId,
+            ownerClient,
           );
         }
       }

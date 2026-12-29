@@ -86,12 +86,12 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
 
   it('documents precisely the retained methods plus runtime GETs and the closed analysis endpoint, excluding implicit HEAD/OPTIONS', () => {
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
-      .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']).sort();
+      .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','POST /api/creative-tasks/observe','GET /api/commerce-packages','POST /api/commerce-packages']).sort();
     const actual = Object.entries(wire.paths).flatMap(([path, methods]) =>
       Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)).sort();
     expect(actual).toEqual(expected);
-    expect(Object.keys(wire.paths)).toHaveLength(53);
-    expect(actual).toHaveLength(63);
+    expect(Object.keys(wire.paths)).toHaveLength(54);
+    expect(actual).toHaveLength(64);
   });
 
   it('detects source additions and method drift independently of the OpenAPI inventory', () => {
@@ -99,8 +99,8 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     const actual = files.flatMap(file => explicitMethods(readFileSync(file, 'utf8')).map(method =>
       `${method} ${normalize(file.slice(`${root}/apps/web/app`.length).replace(/\/route\.ts$/, ''))}`));
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
-      .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','GET /api/commerce-packages','POST /api/commerce-packages']);
-    expect(files).toHaveLength(53);
+      .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','POST /api/creative-tasks/observe','GET /api/commerce-packages','POST /api/commerce-packages']);
+    expect(files).toHaveLength(54);
     expect(actual.sort()).toEqual(expected.sort());
   });
 

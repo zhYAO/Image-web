@@ -20,9 +20,8 @@ export function commerceRoute(
 ) {
   return executeRoute(async (correlationId) => {
     if (request.method !== "GET") assertTrustedOrigin(request);
-    const userId = await requireVerifiedUserId(
-      await createSupabaseServerClient(),
-    );
+    const ownerClient = await createSupabaseServerClient();
+    const userId = await requireVerifiedUserId(ownerClient);
     const input =
       operation === "get"
         ? {requestId:new URL(request.url).searchParams.get('requestId') ?? undefined}
@@ -34,7 +33,7 @@ export function commerceRoute(
       || (typeof input === 'object' && input !== null && 'plan' in input && typeof input.plan === 'object' && input.plan !== null && 'engine' in input.plan && input.plan.engine === 'apparel-catalog');
     if (apparel && (operation === 'archive' || operation === 'cancel'))
       throw new ApiRouteError({ code: 'bad_request', status: 400, message: '服装任务请在会话中管理。', retryable: false });
-    const result = await (apparel ? createApparelService(admin) : createCommerceService(admin)).dispatch(
+    const result = await (apparel ? createApparelService(admin) : createCommerceService(admin,ownerClient)).dispatch(
       userId,
       operation as ApparelOperation,
       taskId,

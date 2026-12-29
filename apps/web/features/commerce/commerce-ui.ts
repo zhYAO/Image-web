@@ -112,7 +112,7 @@ export async function exportCommerceImages(
   return `已发起 ${result.downloaded} 张下载${expired ? `，${expired} 张已到期或不可用` : ""}${result.failed ? `，${result.failed} 张下载失败，请重试` : ""}。`;
 }
 
-export async function downloadCommerceFile(gateway: CommerceGateway, task: CommerceTask, slotIds: string[], mode: 'single' | 'zip' | 'long', format: 'jpg' | 'png', focus = { x: 0.5, y: 0.5 }, safeExport?: 'ec03-white-8') {
+export async function downloadCommerceFile(gateway: CommerceGateway, task: CommerceTask, slotIds: string[], mode: 'single' | 'zip' | 'long', format: 'jpg' | 'png', focus?: {x:number;y:number}, safeExport?: 'ec03-white-8', frames?: Record<string,import('@zimage/domain').CommerceFrame>) {
   if (safeExport && (!(gateway instanceof HttpCommerceGateway) || mode !== 'single' || format !== 'png' || slotIds.length !== 1 || !canExportCommerceSafePng(task, slotIds[0]!))) throw new Error('安全导出仅支持正式下载接口中详情模块模板的当前有效单张 PNG 选图。');
   if (!(gateway instanceof HttpCommerceGateway)) return exportCommerceImages(gateway, task, slotIds);
   const selections = task.slots.filter(slot => slotIds.includes(slot.id)).flatMap(slot => {
@@ -121,7 +121,7 @@ export async function downloadCommerceFile(gateway: CommerceGateway, task: Comme
   });
   if (!selections.length) throw new Error('当前没有已选图片。');
   const blob = await gateway.downloadFile(task.id, {
-    requestId: crypto.randomUUID(), revision: task.revision, selections, mode, format, focus, ...(safeExport ? { safeExport } : {}),
+    requestId: crypto.randomUUID(), revision: task.revision, selections, mode, format, ...(frames ? {frames} : focus || !task.editor ? {focus:focus ?? {x:0.5,y:0.5}} : {}), ...(safeExport ? { safeExport } : {}),
   });
   gateway.assertOwnerCurrent();
   const url = URL.createObjectURL(blob);

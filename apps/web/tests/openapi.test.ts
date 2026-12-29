@@ -18,7 +18,7 @@ describe('OpenAPI document', () => {
       required: ['file', 'sessionId'], properties: { uploadGroupId: { type: 'string', format: 'uuid' } },
     } } } } } });
     expect(components.schemas).toMatchObject({
-      CommerceDownload: { properties: { mode: { enum: ['single', 'zip', 'long', 'preview'] } } },
+      CommerceDownload: { properties: { mode: { enum: ['single', 'zip', 'long', 'preview', 'proof'] } } },
     });
   });
 

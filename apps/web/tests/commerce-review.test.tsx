@@ -1,0 +1,146 @@
+import { afterEach, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { reviewChecks, Review, rememberProofs } from '@/features/commerce/workbench/Review';
+import { outputsOf } from '@/features/commerce/workbench/delivery';
+import { completed, draft, id } from './workbench-fixtures';
+import type { CommerceInspection } from '@zimage/domain';
+
+const sample = { digest: 'a'.repeat(64), structure: 'b'.repeat(128), texture: '1'.repeat(64), edges: [] };
+const inspection: CommerceInspection = { version: 1, source: sample, final: sample };
+function fixture() {
+  const t = completed(draft());
+  const rows = outputsOf(t).map((o) => ({ ...o, proof: { blob: new Blob(), inspection } }));
+  return { t, rows };
+}
+afterEach(() => sessionStorage.clear());
+it('keeps raw comparison warnings separate from manual keep, reject and owner state', () => {
+  const { t, rows } = fixture(),
+    owner = id();
+  const notes = reviewChecks(owner, t, rows);
+  expect(notes[rows[0]!.id]?.join('')).toMatch(/第 2 张.*重复/);
+  const item = rows[0]!;
+  const view = (user: string) => (
+    <Review owner={user} task={t} item={item} format="png" notes={notes[item.id] ?? []} />
+  );
+  const { rerender } = render(view(owner));
+  fireEvent.click(screen.getByText(/处请核对/));
+  fireEvent.click(screen.getByText('需要调整'));
+  expect(screen.getByText(/有问题，暂不用于上架/)).toBeVisible();
+  rerender(view(id()));
+  expect(screen.queryByText(/有问题，暂不用于上架/)).toBeNull();
+  rerender(view(owner));
+  expect(screen.getByText(/有问题，暂不用于上架/)).toBeVisible();
+  item.frame = { fit: 'cover', x: 0, y: 1 };
+  rerender(view(owner));
+  expect(screen.queryByText(/有问题，暂不用于上架/)).toBeNull();
+});
+it('checks the same role in a split batch and discards evidence from other users and tasks', () => {
+  const a = fixture(),
+    b = fixture(),
+    owner = id(),
+    family = id();
+  a.t.editor!.direction!.family = b.t.editor!.direction!.family = family;
+  rememberProofs(owner, a.t, a.rows);
+  expect(reviewChecks(owner, b.t, b.rows)[b.rows[0]!.id]?.join('')).toMatch(/同批/);
+  expect(reviewChecks(id(), b.t, b.rows)[b.rows[0]!.id]?.join('')).not.toMatch(/同批/);
+  expect(reviewChecks(owner, a.t, a.rows)[a.rows[0]!.id]?.join('')).not.toMatch(/同批/);
+});
+
+it('flags a missed horizontal camera on an elongated flatlay without presuming a cut or silently changing it', () => {
+  const d = draft(),
+    photo = d.photos[0]!;
+  photo.report = {
+    recent: [],
+    historyAvailable: true,
+    profile: {
+      version: 1,
+      fingerprint: '1'.repeat(32),
+      structure: '1'.repeat(16),
+      tone: 'neutral',
+      ground: 'mixed',
+      light: 'mid',
+      contrast: 'soft',
+      clarity: 'usable',
+      palette: ['222222'],
+      angle: 'even',
+      geometry: { axis: 'diagonal', busy: false },
+    },
+  };
+  const task = completed(d);
+  const item = outputsOf(task)[1]!;
+  item.proof = { inspection: { ...inspection, source: { ...sample, axis: 'diagonal' } } };
+  const check = () => reviewChecks('tester', task, [item])[item.id]?.join('');
+  expect(check()).toContain('水平');
+  item.proof.inspection!.source.axis = 'horizontal';
+  expect(check()).not.toContain('水平');
+  item.frame = { fit: 'cover', x: 0.5, y: 0.5 };
+  expect(check()).toContain('手动裁切');
+  item.proof.inspection!.source.axis = 'diagonal';
+  task.brief.description = '保持原图角度，禁止旋转';
+  expect(check()).not.toContain('水平');
+  expect(task.runs).toHaveLength(1);
+});
+
+it('checks separate uploads at the same role without treating a different product as a matched SKU', () => {
+  const a = fixture(),
+    b = fixture(),
+    owner = id();
+  for (const [item, value] of [
+    [a, 'a'],
+    [b, 'b'],
+  ] as const) {
+    item.t.editor!.direction!.inputs[0]!.profile = {
+      version: 1,
+      fingerprint: value.repeat(32),
+      structure: '1'.repeat(16),
+      tone: 'cool',
+      ground: 'light',
+      light: 'mid',
+      contrast: 'soft',
+      clarity: 'usable',
+      palette: ['444444'],
+      angle: 'even',
+    };
+  }
+  rememberProofs(owner, a.t, a.rows);
+  const row = b.rows[0]!;
+  const history = () => reviewChecks(owner, b.t, [row])[row.id]?.join('');
+  expect(history()).toContain('近期其他商品');
+  expect(history()).not.toContain('同图方案');
+  expect(reviewChecks(id(), b.t, [row])[row.id]?.join('')).not.toContain('其他商品');
+  row.slot!.role = '另一种用途';
+  expect(history()).not.toContain('其他商品');
+  row.slot!.role = a.rows[0]!.slot!.role;
+  row.slot!.shoot!.source = 'white';
+  expect(history()).not.toContain('其他商品');
+});
+
+it('flags recurring planned backgrounds separately from actual pixel similarity, allowing a new detail or locked light', () => {
+  const a = fixture(),
+    b = fixture(),
+    owner = id(),
+    family = id();
+  a.t.editor!.direction!.family = b.t.editor!.direction!.family = family;
+  const first = a.rows[0]!,
+    second = b.rows[0]!;
+  const distinct = { ...sample, digest: 'c'.repeat(64), structure: '5'.repeat(128) };
+  second.proof!.inspection = { version: 1, source: distinct, final: distinct };
+  second.slot!.shoot = structuredClone(first.slot!.shoot!);
+  rememberProofs(owner, a.t, [first]);
+  const hints = () => reviewChecks(owner, b.t, [second])[second.id]?.join('');
+  expect(hints()).toContain('布景方案相同');
+  expect(hints()).not.toMatch(/像素重复|明暗布局接近/);
+  const shot = second.slot!.shoot!;
+  const env = shot.environment;
+  shot.environment = (env + 1) % 16;
+  expect(hints()).not.toContain('布景方案相同');
+  shot.environment = env;
+  second.slot!.instruction = '局部特写';
+  expect(hints()).not.toContain('布景方案相同');
+  second.slot!.instruction = '';
+  shot.mood = 'night';
+  expect(hints()).not.toContain('布景方案相同');
+  shot.mood = 'neutral';
+  shot.source = 'background';
+  expect(hints()).not.toContain('布景方案相同');
+});

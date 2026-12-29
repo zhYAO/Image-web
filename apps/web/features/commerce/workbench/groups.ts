@@ -1,0 +1,314 @@
+import { candidateDirections, sequenceOf, productRegionSchema, type DirectionPlan } from '@zimage/domain';
+import { initialDraft, usesPhoto, type Form, type Photo } from './draft';
+
+const isRoot = (p: Photo) =>
+  p.role === 'product' && (!p.purpose || p.purpose === 'primary' || p.purpose === 'apparel');
+const isChild = (p: Photo) => p.purpose === 'member' || p.purpose === 'supplement';
+export const primaries = (form: Form) => form.photos.filter(isRoot);
+export function needsSplit(form: Form) {
+  if (form.tool === 'apparel-catalog') return false;
+  const roots = primaries(form);
+  return roots.length > 1 || roots.some((p) => p.purpose === 'apparel');
+}
+// Never silently broadcast a SKU-specific instruction, even one stored in
+// an inactive preset that the user could reopen in a child draft.
+export function scopedIntent(form: Form) {
+  if (form.orientation && form.orientation !== 'auto') return true;
+  const present = (s: string) => !!s.trim();
+  if (form.tool === 'detail')
+    return present(form.detail.strategy) || form.detail.modules.some((m) => present(m.text));
+  if (form.tool === 'clone')
+    return present(form.clone.common) || Object.values(form.clone.overrides).some(present);
+  return (
+    present(form.set.prompt) ||
+    [...Object.values(form.set.edits), ...Object.values(form.set.sourceEdits ?? {})].flat().some(present)
+  );
+}
+export function groupProblem(form: Form) {
+  if (form.tool === 'apparel-catalog') return;
+  const roots = primaries(form),
+    active = form.photos.filter((p) => usesPhoto(form, p));
+  if (new Set(form.photos.map((p) => p.key)).size !== form.photos.length)
+    return '存在重复的照片编号，请重新选择。';
+  if (active.some((p) => p.region && !productRegionSchema.safeParse(p.region).success))
+    return '商品选区无效，请重新框选。';
+  if (active.some((p) => (isChild(p) || p.bindTo) && !roots.some((r) => r.key === p.bindTo && p !== r)))
+    return '原主图已失效，请重新指定图片用途。';
+  if (active.some((p) => p.role === 'product' && !!p.bindTo && !isChild(p))) return '请检查商品图绑定。';
+  for (const root of roots) {
+    const linked = active.filter((p) => p.bindTo === root.key && p.role === 'product');
+    const members = linked.filter((p) => p.purpose === 'member');
+    if (members.length && (!root.pieces || root.pieces < members.length + 1))
+      return '请确认套装实际件数，不能少于已指定的成员。';
+    if (
+      root.purpose === 'apparel' &&
+      (members.length || root.region || active.some((p) => p.bindTo === root.key && p.role !== 'product'))
+    )
+      return '服装请保留同款照片，另行处理套装、选区与风格图。';
+    const ids = [root, ...linked].map((p) => p.id).filter(Boolean);
+    if (new Set(ids).size !== ids.length)
+      return '同一张原图无需重复补充。多主体请拆成独立商品或直接指定件数。';
+  }
+  const eligible = roots.filter((p) => p.purpose !== 'apparel');
+  if (
+    scopedIntent(form) &&
+    form.intentScope !== 'all' &&
+    (form.intentScope ? !eligible.some((p) => p.key === form.intentScope) : eligible.length > 1)
+  )
+    return '请确认拍摄要求和指定文案的适用范围。';
+  const accessories = active.filter((p) => p.role !== 'product');
+  if (roots.length && roots.every((p) => p.purpose === 'apparel') && accessories.length)
+    return '风格和背景图没有对应的非服装商品，请移除或另存。';
+  if (
+    form.tool === 'product-set' &&
+    form.set.mode === 'custom' &&
+    form.set.source === 'background' &&
+    roots.some(
+      (p) =>
+        p.purpose !== 'apparel' &&
+        !accessories.some((a) => a.role === 'background' && (!a.bindTo || a.bindTo === p.key)),
+    )
+  )
+    return '请为每件商品指定背景，或切换其他场景来源。';
+  if (
+    form.tool === 'clone' &&
+    roots.some(
+      (p) =>
+        p.purpose !== 'apparel' &&
+        !accessories.some((a) => a.role === 'style' && (!a.bindTo || a.bindTo === p.key)),
+    )
+  )
+    return '请为每件复刻商品至少指定一张参考图。';
+}
+
+// Promoting a view changes the primary in its own group only. Keep crop,
+// angle and measured evidence on the photo they describe.
+export function promotePhoto(form: Form, key: string): Form {
+  const selected = form.photos.find((p) => p.key === key && p.role === 'product');
+  if (!selected || selected.purpose === 'excluded') return form;
+  const old = primaries(form).find((p) => p.key === selected.bindTo);
+  const promote = old && isChild(selected);
+  const primary = promote
+    ? { ...selected, purpose: old.purpose, bindTo: undefined, pieces: old.pieces, facts: old.facts }
+    : selected;
+  const rest = form.photos
+    .filter((p) => p !== selected)
+    .map((p): Photo => {
+      if (!promote) return p;
+      if (p === old)
+        return { ...p, purpose: selected.purpose, bindTo: key, pieces: undefined, facts: undefined };
+      return p.bindTo === old.key ? { ...p, bindTo: key } : p;
+    });
+  return {
+    ...form,
+    photos: [primary, ...rest],
+    intentScope: promote && form.intentScope === old.key ? key : form.intentScope,
+    variant: undefined,
+    alternatives: undefined,
+  };
+}
+
+// Freeze only the chosen variant and ordering. A replay does not consult
+// current history. Try rotations first, then a bounded repair if necessary.
+export function allocateScenes(
+  choices: number[],
+  count: number,
+  avoid: number[],
+  positions: number[][] = [],
+  planned: number[][] = [],
+) {
+  const used = new Set(planned.flat());
+  const orders = [avoid];
+  if (avoid.length + count > 16) {
+    for (let i = 1; i < avoid.length; i++) orders.push([...avoid.slice(i), ...avoid.slice(0, i)]);
+  }
+  // The same position is the strongest comparison, first in this batch
+  // and then in history. A repeat in a different position is less visible.
+  // At most five pictures contribute to each digit of the score.
+  const historyPosition = 100;
+  function evaluate(variant: number, order: number[]) {
+    const sequence = sequenceOf(variant, order, count);
+    const conflicts = sequence.reduce(
+      (sum, n, i) =>
+        sum +
+        (planned.some((other) => other[i] === n) ? 1000 : 0) +
+        (positions[i]?.includes(n) ? historyPosition : 0) +
+        (used.has(n) ? 10 : 0) +
+        (avoid.includes(n) ? 1 : 0),
+      0,
+    );
+    return { variant, sequence, conflicts, order };
+  }
+  let best = evaluate(choices[0]!, avoid);
+  for (const variant of choices)
+    for (const order of orders) {
+      if (!best.conflicts) return best;
+      const option = evaluate(variant, order);
+      if (option.conflicts < best.conflicts) best = option;
+    }
+  if (best.conflicts < historyPosition) return best;
+  // A rotation preserves adjacent scenes, so the same pair can stay stuck
+  // together after all rotations. Swap one pair of priorities (at most
+  // 120 pairs). Preserve the actual history set and the frozen sequencer.
+  const priority = best.order;
+  for (let i = priority.length - 1; i > 0; i--) {
+    for (let j = 0; j < i; j++) {
+      const order = priority.slice();
+      [order[i], order[j]] = [order[j]!, order[i]!];
+      for (const variant of choices) {
+        const option = evaluate(variant, order);
+        if (option.conflicts < best.conflicts) best = option;
+        if (best.conflicts < historyPosition) return best;
+      }
+    }
+  }
+  return best;
+}
+
+// One independently priced task per primary. Keep the original business
+// session, but never copy a paid receipt or an existing task into a child.
+export function productGroup(form: Form, root: Photo): Form {
+  const others = form.photos.filter((p) => p.role === 'product' && p.bindTo === root.key && isChild(p));
+  const refs = form.photos.filter(
+    (p) => p.role !== 'product' && usesPhoto(form, p) && (!p.bindTo || p.bindTo === root.key),
+  );
+  const multiple = primaries(form).length > 1;
+  const description = root.facts ?? (multiple ? '' : form.description);
+  const product = { ...root, bindTo: undefined, purpose: undefined, facts: undefined };
+  if (root.purpose === 'apparel') {
+    return {
+      ...initialDraft('apparel-catalog', form.settings),
+      id: root.key,
+      sessionId: form.sessionId,
+      description,
+      photos: [product, ...others.map((p) => ({ ...p, bindTo: undefined, purpose: undefined }))],
+    };
+  }
+  const child: Form = {
+    ...form,
+    description,
+    intentScope: undefined,
+    photos: [product, ...others, ...refs.map((p) => ({ ...p, bindTo: undefined }))],
+  };
+  if (form.intentScope && form.intentScope !== 'all' && form.intentScope !== root.key) {
+    child.orientation = 'auto';
+    child.set = {
+      ...child.set,
+      prompt: '',
+      edits: { listing: [], compact: [], custom: [] },
+      sourceEdits: undefined,
+    };
+    child.clone = { ...child.clone, common: '', overrides: {}, url: '' };
+    child.detail = {
+      ...child.detail,
+      strategy: '',
+      modules: child.detail.modules.map((m) => ({
+        ...m,
+        text: '',
+        mode: m.mode === 'exact' ? 'none' : m.mode,
+      })),
+    };
+  }
+  if (form.tool === 'clone' && multiple) {
+    child.clone = {
+      ...child.clone,
+      url: '',
+      overrides: Object.fromEntries(
+        refs.flatMap((p) =>
+          p.id && Object.hasOwn(child.clone.overrides, p.id) ? [[p.id, child.clone.overrides[p.id]!]] : [],
+        ),
+      ),
+    };
+  }
+  return child;
+}
+export function splitProducts(form: Form): Form[] {
+  if (form.tool === 'apparel-catalog') return [form];
+  const problem = groupProblem(form);
+  if (problem) throw Error(problem);
+  const roots = primaries(form);
+  if (!roots.length) return [{ ...form, photos: form.photos.filter((p) => usesPhoto(form, p)) }];
+  if (!needsSplit(form)) return [productGroup(form, roots[0]!)];
+  if (form.photos.some((p) => usesPhoto(form, p) && (!p.id || p.error))) throw Error('请先完成上传。');
+  if (form.taskId || form.revision) throw Error('调整已有任务只能保留一个商品，请新建方案或明确同款关系。');
+  // Allocate in stable identity order so a drag does not change creative intent.
+  const assigned = new Map<string, number>();
+  const reserved = new Map<string, number[]>();
+  const planned: number[][] = [];
+  for (const p of roots.slice().sort((a, b) => a.key.localeCompare(b.key))) {
+    if (p.purpose === 'apparel') continue;
+    const used = new Set(planned.flat());
+    const avoid = [...new Set([...used, ...(p.report?.usedScenes ?? [])])];
+    const choices = candidateDirections(
+      p.report?.profile,
+      p.facts ?? '',
+      p.key,
+      [...assigned.values(), ...(p.report?.recent ?? [])],
+      avoid,
+    );
+    if (!choices.length) throw Error('可用风格已分配完，请减少商品数量或分批策划。');
+    const custom = form.set.mode === 'custom';
+    if (
+      form.tool !== 'product-set' ||
+      (custom && !(form.set.source === 'recommended' && form.set.sceneIndex < 0))
+    ) {
+      assigned.set(p.key, choices[0]!);
+      continue;
+    }
+    const count = custom ? form.set.count : form.set.mode === 'listing' ? 5 : 3;
+    const best = allocateScenes(choices, count, avoid, p.report?.positionScenes, planned);
+    reserved.set(p.key, best.order);
+    assigned.set(p.key, best.variant);
+    planned.push(best.sequence);
+  }
+  return roots.map((p, index) => {
+    const child = productGroup(form, p);
+    return {
+      ...child,
+      id: crypto.randomUUID(),
+      uploadGroupId: crypto.randomUUID(),
+      family: form.id,
+      previous: undefined,
+      retained: undefined,
+      previousPlan: undefined,
+      alternatives: undefined,
+      variant: assigned.get(p.key),
+      reservedScenes: reserved.get(p.key),
+      detail: { ...child.detail, package: false },
+      notice:
+        '商品 ' + (index + 1) + ' / ' + roots.length + ' · 已拆为独立草稿。请分别核对图片、文案和费用。',
+    };
+  });
+}
+
+export function switchSource(form: Form, source: Form['set']['source']): Form {
+  const set = form.set;
+  if (set.source === source) return form;
+  const sourceEdits = { ...set.sourceEdits, [set.source]: set.edits.custom };
+  return {
+    ...form,
+    set: { ...set, source, sourceEdits, edits: { ...set.edits, custom: sourceEdits[source] ?? [] } },
+  };
+}
+
+export function evidenceFor(form: Form): DirectionPlan['inputs'] {
+  const photos = form.photos.filter((p) => usesPhoto(form, p) && p.id && p.role !== 'logo');
+  return [...photos.filter((p) => p.role === 'product'), ...photos.filter((p) => p.role !== 'product')].map(
+    (p, index) => ({
+      id: p.id!,
+      role:
+        p.role === 'product'
+          ? index === 0
+            ? 'primary'
+            : p.purpose === 'member'
+              ? 'member'
+              : 'supplement'
+          : p.role === 'background'
+            ? 'background'
+            : 'style',
+      region: p.region,
+      view: p.view,
+      profile: p.report?.profile,
+    }),
+  );
+}

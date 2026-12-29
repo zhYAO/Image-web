@@ -17,12 +17,15 @@
     "setup:langgraph": "node scripts/setup-langgraph.mjs"
   },
   "dependencies": {
-    "@langchain/core": "1.2.9",
-    "@langchain/langgraph": "1.4.9",
-    "@langchain/langgraph-checkpoint-postgres": "1.0.4",
+    "@embedpdf/fonts-arabic": "1.0.0",
+    "@embedpdf/fonts-sc": "1.0.0",
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",
     "@jsquash/webp": "1.5.0",
+    "@langchain/core": "1.2.9",
+    "@langchain/langgraph": "1.4.9",
+    "@langchain/langgraph-checkpoint-postgres": "1.0.4",
+    "@resvg/resvg-wasm": "2.6.2",
     "@supabase/ssr": "0.12.4",
     "@supabase/supabase-js": "2.112.3",
     "@zimage/domain": "workspace:*",

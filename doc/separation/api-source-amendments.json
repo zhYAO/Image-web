@@ -46,8 +46,8 @@
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "f7aa1b1b9988f12b3a7ecceec423142c4c15a6a8791ed23c48ef5b0db5499ca5",
-      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports."
+      "afterSha256": "c433dba452fae6adf28b75178478169f2905a927d37cc0bf7b1ee1ad176932cf",
+      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals."
     },
     {
       "path": "/api/creative-batches/[id]/download",
