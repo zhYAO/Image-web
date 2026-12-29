@@ -358,6 +358,39 @@ it('never sells a reconstruction of hidden apparel details as confirmed evidence
   expect(retouchPreview(clean, 'first').slots).toHaveLength(1);
 });
 
+it('makes the supplied evidence match the garment face that is obscured, without treating precautions as defects', () => {
+  const front2 = { ...front, id: crypto.randomUUID() };
+  for (const message of ['胸前被手挡住', '围巾盖住了领口', '围巾请拿掉', 'remove the scarf', '领子看不见']) {
+    for (const photos of [[worn], [front, back], [worn, detail(worn)]]) {
+      const blocked = catalog('外套', photos, ['hero']);
+      blocked.brief.description = message;
+      expect(() => retouchRoute(blocked, 'first'), message).toThrow(/无遮挡/);
+    }
+    const supported = catalog('外套', [worn, front], ['hero']);
+    supported.brief.description = message;
+    expect(retouchRoute(supported, 'first').first).toBe(supported.slots[0]!.id);
+  }
+  const wrongSide = catalog('外套', [front, front2], ['angles']);
+  wrongSide.brief.facts = '后背被头发挡住';
+  expect(() => retouchRoute(wrongSide, 'first')).toThrow(/背面/);
+  const both = catalog('外套', [worn, front, back], ['angles']);
+  both.brief.facts = wrongSide.brief.facts;
+  expect(retouchRoute(both, 'first').first).toBe(both.slots[0]!.id);
+  for (const clean of [
+    '不要挡住领口',
+    '不要去掉围巾',
+    '请避免遮住衣领',
+    '无任何遮挡',
+    '领口没有被遮住',
+    'do not remove the scarf',
+    '衣领清楚，不添加围巾',
+  ]) {
+    const goal = catalog('外套', [worn], ['hero']);
+    goal.brief.description = clean;
+    expect(retouchRoute(goal, 'first').first, clean).toBe(goal.slots[0]!.id);
+  }
+});
+
 it('the old paid snapshot does not require the model to still be for sale', () => {
   const preview = retouchPreview(catalog('不对称黑上衣', [front], ['hero', 'outfit']), 'first');
   const archived = JSON.parse(JSON.stringify(preview).replaceAll('gpt-image-2.6-flare', 'retired-model'));

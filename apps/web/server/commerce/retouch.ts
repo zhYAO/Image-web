@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   lastRetouchAttempt,
+  retouchEvidenceProblem,
   type CommercePlan,
   type CommerceSubmit,
   type CommerceTask,
@@ -24,6 +25,11 @@ export function retouchPaused(): never {
   });
 }
 
+function requireEvidence(r: NonNullable<CommercePlan['retouch']>) {
+  const message = retouchEvidenceProblem(r.goal);
+  if (message) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message });
+}
+
 // The source link belongs to the server's promotion service. An arbitrary
 // upload, even an identical file name or a user-supplied asset URL, is not it.
 export function retouchAssets(
@@ -32,6 +38,7 @@ export function retouchAssets(
 ) {
   const r = plan.retouch;
   if (!r) return;
+  requireEvidence(r);
   const originals = [...r.goal.brief.productReferenceIds, ...r.goal.brief.styleReferenceIds];
   const byId = new Map(rows.map((row) => [row.id, row]));
   if (originals.some((id) => byId.get(id)?.source_generation_id !== null)) conflict();
@@ -108,6 +115,7 @@ export function guardAdoption(task: CommerceTask, plan: CommercePlan, expectedRe
     ...(approvedOriginalIds && { approvedOriginalIds }),
   };
   if (!isDeepStrictEqual(expected, task.retouch)) conflict();
+  requireEvidence(r);
   proofSource(task, r);
 }
 
@@ -124,6 +132,7 @@ export function guardPurchase(task: CommerceTask, input: CommerceSubmit) {
     new Set(input.slotIds).size !== input.slotIds.length
   )
     conflict();
+  requireEvidence(r);
   if (r.stage === 'accepted') {
     if (task.id !== r.taskId || task.revision !== r.revision + 1 || input.slotIds.includes(r.sampleId))
       conflict();

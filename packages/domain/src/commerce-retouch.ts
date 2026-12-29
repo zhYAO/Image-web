@@ -43,23 +43,49 @@ function frameFor(plan: CommerceTarget, slot: CommerceSlot) {
     return garmentFrame(plan.apparel, part.id, plan.brief.description ?? '', slot.instruction);
 }
 
-// Text marks a need for evidence. It cannot certify that a part is visible.
+// Treat stated occlusion as a request for evidence, not a visual diagnosis.
+// A crop of the blocked area or a view of the opposite face cannot supply it.
 export function retouchEvidenceProblem(plan: CommerceTarget) {
   const a = plan.apparel;
-  const photos = a?.presentation?.inputs.filter((p) => p.view !== 'detail');
+  const photos = a?.presentation?.inputs.filter((p) => !p.extract && p.view !== 'detail');
   if (!photos?.length || !a) return;
-  const text = [a.productName, plan.brief.description, ...plan.slots.map((s) => s.instruction)].join(' ');
-  const removal =
-    /(?:去掉|移除|拿掉|消除|摘掉|脱掉|抹除|remove).{0,16}(?:围巾|披肩|挎包|背包|手臂|scarf|shawl)/iu.test(
-      text,
+  const text = [
+    a.productName,
+    plan.brief.description,
+    plan.brief.facts,
+    plan.brief.visualStrategy,
+    ...plan.slots.map((s) => s.instruction),
+  ]
+    .filter(Boolean)
+    .join('。');
+  const missing = new Set<string>();
+  for (const clause of text.split(/[，,。；;！!\n]/u)) {
+    const evidence = clause.replace(
+      /(?:不要|禁止|无需|避免|别|不会|未|没有|无任何|并未|无)(?:再|被|让)?[^，。]{0,7}?(?:挡住|遮挡|遮住|盖住|去掉|移除|拿掉|摘掉)|(?:do not|don't|never)\s+(?:remove|hide|cover|obscure)\b/giu,
+      '',
     );
-  const blocked = /(?:被.{0,12}(?:挡住|遮挡|挡着|覆盖)|遮住|看不见|挡住了?|occluded|hidden by)/iu.test(text);
-  if ((removal || blocked) && (!photos.some((p) => p.view === 'front') || photos.length === 1))
-    return '关键部位可能被遮挡，请先补同款无遮挡的全貌实拍，避免猜测领口、肩线和纹样。';
+    if (
+      !/(?:去掉|移除|拿掉|消除|摘掉|脱掉|抹除|取下|remove).{0,16}(?:围巾|披肩|挎包|背包|手臂|scarf|shawl)|(?:围巾|披肩|挎包|背包|手臂).{0,8}(?:去掉|移除|拿掉|摘掉|取下)|被.{0,12}覆盖|遮挡|遮住|挡住|挡着|盖住|看不见|看不清|occluded|hidden by|obscured by/iu.test(
+        evidence,
+      )
+    )
+      continue;
+    const rear = /后背|背后|背面|背部|后领|后肩|后腰|后袋|后片|\b(?:back|rear)\b/iu.test(evidence);
+    const front = !rear || /前胸|胸前|正面|前片|前襟|前袋|胸袋|\bfront\b/iu.test(evidence);
+    for (const face of [...(front ? ['front'] : []), ...(rear ? ['back'] : [])]) {
+      const usable = photos.filter((p) => p.view === face || p.view === 'worn' || p.view === 'auto');
+      if (!usable.some((p) => p.view === face) || usable.length < 2)
+        missing.add(face === 'front' ? '正面' : '背面');
+    }
+  }
+  if (missing.size)
+    return (
+      '关键部位可能被遮挡，请先补同款无遮挡的' +
+      [...missing].join('和') +
+      '全貌实拍，避免猜测领口、肩线和纹样。'
+    );
 }
 function apparelRoute(plan: CommerceTarget, mode: RetouchMode): RetouchRoute {
-  const missing = retouchEvidenceProblem(plan);
-  if (missing) throw Error(missing);
   const a = plan.apparel!;
   if (!a.presentation || a.presentation.version < 17) throw Error('请先升级服装取景方案并核对原片。');
   const whole = a.modules.filter((m) => m.kind === 'ai' && (m.id === 'hero' || m.id === 'angles'));
@@ -138,6 +164,10 @@ function routeFor(
 }
 
 export function retouchRoute(goal: CommerceTarget, mode: RetouchMode) {
+  // New writes re-check today's evidence policy. Reading an already issued
+  // receipt only reconstructs the archived projection and needs no new photo.
+  const issue = retouchEvidenceProblem(goal);
+  if (issue) throw Error(issue);
   return routeFor(goal, mode, (s) => resolveImageModel(s).capability.maxReferences ?? 10);
 }
 

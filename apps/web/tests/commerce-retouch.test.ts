@@ -58,6 +58,22 @@ function fixture(mode: 'first' | 'reference' = 'first') {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe('retouch admission', () => {
+  it('keeps the old receipt readable but prevents a new purchase using a hidden collar', () => {
+    const { proof, task, plan, next, buy } = fixture();
+    for (const p of [proof, task, plan, next]) {
+      p.brief.description = p.retouch!.goal.brief.description = '围巾盖住了领口';
+    }
+    expect(commercePlanSchema.safeParse(proof).success).toBe(true);
+    expect(commercePlanSchema.safeParse(plan).success).toBe(true);
+    expect(() => guardPurchase(next, buy)).toThrow(/无遮挡/);
+    expect(() => guardAdoption(task, plan, task.revision)).toThrow(/无遮挡/);
+    expect(() =>
+      retouchAssets(
+        proof,
+        proof.brief.productReferenceIds.map((id) => ({ id, source_generation_id: null })),
+      ),
+    ).toThrow(/无遮挡/);
+  });
   it('recovers the original list from a tagged test order without interpreting arbitrary style assets as a guide', () => {
     const { next, guide } = fixture();
     const stored = {
