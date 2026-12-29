@@ -168,4 +168,70 @@ select is((select q->>'totalMinor'from advanced_quote),'380','advanced quote sum
 select is((select q#>>'{stages,2,amountMinor}'from advanced_quote),'70','first desktop module freezes desktop price');
 select is((select q#>>'{stages,4,amountMinor}'from advanced_quote),'120','first mobile module freezes mobile price');
 select is(private.commerce_package_actual_amount((select jsonb_build_object('quote',q,'stages',jsonb_build_array(jsonb_build_object('kind','image','status','succeeded','amountMinor',70),jsonb_build_object('kind','image','status','failed','amountMinor',70),jsonb_build_object('kind','image','status','failed','amountMinor',120),jsonb_build_object('kind','image','status','succeeded','amountMinor',120)))from advanced_quote))->>'captureMinor','190','partial success captures the corresponding specs without shared stage fees');
+
+insert into public.sessions(id,user_id,title)values(pg_temp.k('garment-session'),pg_temp.k('owner'),'Garment test');
+-- A mixed catalog keeps all originals for the hero, but a bound fabric shot
+-- carries only the matching crop, followed by the optional transparent logo.
+insert into public.reference_uploads(id,user_id,session_id,storage_path,original_filename,mime_type,size_bytes,width,height)
+select pg_temp.k(n),pg_temp.k('owner'),pg_temp.k('garment-session'),
+       pg_temp.k('owner')||'/'||pg_temp.k('garment-session')||'/references/'||n||'.png',n||'.png','image/png',100,256,256
+from unnest(array['shirt','pocket','cuff','logo']) n;
+create function pg_temp.garment_plan(ver integer, with_logo boolean) returns jsonb language plpgsql as $$
+declare
+  shirt uuid:=pg_temp.k('shirt'); pocket uuid:=pg_temp.k('pocket'); cuff uuid:=pg_temp.k('cuff');
+  hero uuid:=pg_temp.k('hero'); fabric uuid:=pg_temp.k('fabric');
+  photos jsonb:=jsonb_build_array(shirt,pocket,cuff);
+  styles jsonb:=case when with_logo then jsonb_build_array(pg_temp.k('logo')) else '[]'::jsonb end;
+  focus jsonb:=jsonb_build_object('id',shirt,'box','{"x":0.2,"y":0.1,"w":0.3,"h":0.3}'::jsonb);
+  slot jsonb:='{"provider":"openai","model":"gpt-image-2.6-flare","aspectRatio":"3:4","resolution":"1K","instruction":"","exactText":""}';
+begin
+  return jsonb_strip_nulls(jsonb_build_object(
+    'scene','apparel-catalog','templateId','soft-studio',
+    'brief',jsonb_build_object('name','Shirt','facts','','sellingPoints','','platform','taobao','placement','main',
+      'productReferenceIds',photos,'styleReferenceIds',styles),
+    'apparel',jsonb_build_object('renderVersion',1,'sizeColumns','[]'::jsonb,'sizeRows','[]'::jsonb,
+      'logoReferenceId',styles->0,
+      'modules',jsonb_build_array(jsonb_build_object('id','hero','kind','ai','slotId',hero),
+                                 jsonb_build_object('id','fabric','kind','ai','slotId',fabric)),
+      'presentation',jsonb_build_object('version',ver,'garment','top','heroStyle','auto','fabricFocus',focus,
+        'inputs',jsonb_build_array(jsonb_build_object('id',shirt,'view','front'),
+          jsonb_build_object('id',pocket,'view','detail','extract',focus),
+          jsonb_build_object('id',cuff,'view','detail','extract',jsonb_set(focus,'{box,y}','0.6'))))),
+    'slots',jsonb_build_array(slot||jsonb_build_object('id',hero,'role','整套首屏','referenceIds',photos||styles),
+      slot||jsonb_build_object('id',fabric,'role','面料与工艺微距','referenceIds',jsonb_build_array(pocket)||styles))));
+end $$;
+create function pg_temp.check_garment(plan jsonb) returns void language sql as $$
+  select private.commerce_check_inputs(plan,pg_temp.k('owner'),pg_temp.k('garment-session'))
+$$;
+select lives_ok($$select pg_temp.check_garment(jsonb_set(p,'{slots,1,referenceIds}',p#>'{slots,0,referenceIds}'))
+  from pg_temp.garment_plan(15,false) p$$,'v15 continues to send all photos for both shots');
+select lives_ok($$select pg_temp.check_garment(jsonb_set(jsonb_set(p,'{apparel,presentation,fabricFocus,box,x}','0.5'),
+  '{slots,1,referenceIds}',p#>'{slots,0,referenceIds}')) from pg_temp.garment_plan(17,true) p$$,
+  'moving the focus off the crop restores all references including the logo');
+select lives_ok($$select pg_temp.check_garment(pg_temp.garment_plan(16,false))$$,
+  'v16 fabric receives only the bound pocket while the hero keeps all photos');
+select lives_ok($$select pg_temp.check_garment(pg_temp.garment_plan(17,true))$$,
+  'v17 appends the PNG logo after the matching crop');
+select throws_ok($$select pg_temp.check_garment(pg_temp.garment_plan(15,false))$$,
+  'P0001','invalid_apparel_slots','legacy plans cannot silently drop references');
+select throws_ok($$select pg_temp.check_garment(pg_temp.garment_plan(17,false) #- '{apparel,presentation,fabricFocus}')$$,
+  'P0001','invalid_apparel_slots','only a bound focus can narrow the fabric input');
+select throws_ok($$select pg_temp.check_garment(jsonb_set(pg_temp.garment_plan(17,false),
+  '{slots,1,referenceIds}',jsonb_build_array(pg_temp.k('cuff'))))$$,
+  'P0001','invalid_apparel_slots','the cuff is not the chosen pocket even though both belong to the same shirt');
+select throws_ok($$select pg_temp.check_garment(jsonb_set(pg_temp.garment_plan(17,false),
+  '{apparel,presentation,inputs,1,extract,id}',to_jsonb(pg_temp.k('cuff'))))$$,
+  'P0001','invalid_apparel_slots','a crop cannot claim an unrelated parent at the same coordinates');
+select throws_ok($$select pg_temp.check_garment(jsonb_set(pg_temp.garment_plan(17,true),
+  '{slots,1,referenceIds}',jsonb_build_array(pg_temp.k('logo'),pg_temp.k('pocket'))))$$,
+  'P0001','invalid_apparel_slots','the logo cannot precede the crop');
+select throws_ok($$select pg_temp.check_garment(jsonb_set(pg_temp.garment_plan(17,false),
+  '{slots,0,referenceIds}',jsonb_build_array(pg_temp.k('pocket'))))$$,
+  'P0001','invalid_apparel_slots','the hero cannot inherit the fabric-only list');
+select lives_ok($$select pg_temp.check_garment(jsonb_set(jsonb_set(p,'{apparel,presentation,fabricFocus,id}',p#>'{brief,productReferenceIds,1}'),
+  '{slots,1,referenceIds}',p#>'{slots,0,referenceIds}')) from pg_temp.garment_plan(17,false) p$$,
+  'a new focus inside an existing detail still uses the full set');
+select lives_ok($$select pg_temp.check_garment(jsonb_set(pg_temp.garment_plan(17,true),
+  '{apparel,presentation,fabricFocus,box,x}','0.20000000000001'))$$,
+  'subpixel drag noise keeps the original crop binding');
 select finish();rollback;
