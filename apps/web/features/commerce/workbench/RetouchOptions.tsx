@@ -4,8 +4,10 @@ import {
   imageCreditItem,
   retouchRoute,
   type CommercePlan,
+  type CommerceGateway,
   type CreditCatalog,
 } from '@zimage/domain';
+import { PhotoCorrection } from './PhotoCorrection';
 import { quote } from './billing';
 import { originalGarments, garmentGroupKey, primaries } from './groups';
 import { type Change, type Form } from './draft';
@@ -81,6 +83,7 @@ function Grouping({ form, change }: { form: Form; change: Change }) {
 }
 export function RetouchOptions({
   form,
+  gateway,
   change,
   plan,
   catalog,
@@ -88,6 +91,7 @@ export function RetouchOptions({
   split,
 }: {
   form: Form;
+  gateway: CommerceGateway;
   change: Change;
   plan?: CommercePlan;
   catalog?: CreditCatalog;
@@ -132,6 +136,7 @@ export function RetouchOptions({
   return (
     <div className={v.options}>
       {apparel && <Grouping form={form} change={change} />}
+      <PhotoCorrection gateway={gateway} photos={form.photos} />
       {!split && (count > 0 || form.retouchMode) && (
         <>
           <div className={v.heading}>

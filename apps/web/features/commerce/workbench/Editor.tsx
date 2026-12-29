@@ -694,6 +694,7 @@ export function Editor({
             >
               <legend className={s.srOnly}>美化与款色确认</legend>
               <RetouchOptions
+                gateway={gateway}
                 form={form}
                 change={change}
                 plan={preview.plan}

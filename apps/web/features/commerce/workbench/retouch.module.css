@@ -157,3 +157,43 @@
     font-size: 14px;
   }
 }
+
+.correction {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-block: 12px 4px;
+  border-top: 1px solid var(--border);
+}
+.correction select {
+  max-width: 100%;
+}
+.correction canvas {
+  display: block;
+  margin: 0 auto 10px;
+  max-height: 45vh;
+  max-width: 100%;
+  height: auto;
+  background: repeating-conic-gradient(#e3e3e3 0 25%, white 0 50%) 0 / 18px 18px;
+}
+.correction fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.correction fieldset label {
+  display: grid;
+  grid-template-columns: auto minmax(60px, 1fr) 4.5em;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+.correction input {
+  width: 100%;
+  accent-color: var(--active);
+}
+.correction output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
