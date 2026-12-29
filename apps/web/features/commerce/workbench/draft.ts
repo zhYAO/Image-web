@@ -102,6 +102,7 @@ export const formSchema = z.object({
   manual: z.boolean().optional(),
   previousPlan: commercePlanSchema.optional(),
   retouchMode: z.enum(['first', 'reference']).optional(),
+  backgroundOnly: z.boolean().optional(),
   approvedOriginalIds: z.array(z.uuid()).min(2).max(10).optional(),
   retained: z.array(z.uuid()).optional(),
   forceSlots: z.array(z.uuid()).optional(),

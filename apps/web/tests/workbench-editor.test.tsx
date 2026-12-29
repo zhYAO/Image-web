@@ -104,6 +104,46 @@ afterEach(() => {
 });
 
 describe('V2.1 editor', () => {
+  it('estimates both stages while buying just one approved garment proof', async () => {
+    const { data, ready, initial, submit, create, task, quote: confirm } = props('apparel-catalog');
+    ready();
+    initial.photos[0]!.garmentView = 'front';
+    initial.apparel.productName = '真皮夹克';
+    initial.apparel.selected = ['hero', 'angles', 'outfit'];
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+    create.mockImplementation(async (input) => task(input.plan));
+    render(<Editor {...data} />);
+    fireEvent.click(await screen.findByRole('radio', { name: /美化首图/ }));
+    expect(screen.getByText(/首图计入.*3 张/)).toBeInTheDocument();
+    expect(screen.queryByText(/沿用 2 张/)).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+    click('确认美化 1 张');
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0]![0]).toHaveLength(1);
+    expect(create.mock.calls[0]![0].plan.slots).toHaveLength(1);
+    expect(create.mock.calls[0]![0].plan.retouch?.goal.slots).toHaveLength(3);
+    expect(submit.mock.calls[0]![1]).toMatchObject({ recreate: false, retouch: { stage: 'preview' } });
+  });
+  it('requires explicit confirmation for a second garment and removes it on changes', async () => {
+    const { data, ready, initial, submit } = props('apparel-catalog');
+    ready();
+    initial.photos.push(refPhoto(id(), 'product', 1));
+    initial.apparel.productName = '夹克';
+    initial.apparel.selected = ['hero'];
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+    render(<Editor {...data} />);
+    fireEvent.click(await screen.findByRole('radio', { name: /美化首图/ }));
+    expect(button('确认美化 1 张')).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /同款同色/ }));
+    expect(button('确认美化 1 张')).toBeEnabled();
+    click(/选择第 2 张服装照片/);
+    set('第 2 张服装照片的视图', 'back');
+    expect(button('确认美化 1 张')).toBeDisabled();
+    const group = screen.getByLabelText('第 2 张的款色分组');
+    fireEvent.change(group, { target: { value: initial.photos[1]!.key } });
+    expect(button('拆分为 2 份草稿')).toBeEnabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('shows the motion and hem warning before a purchase and removes it for a verified full front', () => {
     const { data, ready, initial, submit } = props('apparel-catalog');
     ready();

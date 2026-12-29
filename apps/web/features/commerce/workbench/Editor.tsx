@@ -33,6 +33,8 @@ import { draftLink, persistForm, forgetForm } from './storage';
 import { ProductGroups, groupQuote, Siblings } from './ProductGroups';
 import { needsSplit, splitProducts, groupProblem } from './groups';
 import { useSampleReports } from './useSampleReports';
+import { RetouchOptions } from './RetouchOptions';
+import { useRetouch } from './useRetouch';
 import { DirectionReview } from './DirectionReview';
 import { useDraft } from './useDraft';
 import { chargeableSlots, chargeError, formItems, quote, shortage } from './billing';
@@ -81,6 +83,7 @@ export function Editor({
   const { saved, creation, packageRecovery } = recovery;
   const uploads = useUploads(gateway, current, change, ensureSession);
   const credits = useCredits();
+  const access = useRetouch(owner, gateway);
   const [busy, setBusy] = useState('');
   const lock = useRef(false);
   const [error, setError] = useState('');
@@ -128,8 +131,11 @@ export function Editor({
       return { problem: messageOf(cause, '请核对分镜要求与原图。') };
     }
   }, [form, order, packages]);
+  const goal = preview.plan?.retouch?.goal ?? preview.plan;
   const problem =
-    preview.problem ?? (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined);
+    (form.retouchMode && !access?.submit ? '先美化尚未开放或已暂停，可切换为直接用原片。' : undefined) ??
+    preview.problem ??
+    (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined);
   const changed = preview.plan && !packages ? chargeableSlots(form, preview.plan) : undefined;
   const savingOnly = !!changed && changed.length === 0;
   const items =
@@ -394,7 +400,9 @@ export function Editor({
             ? '确认生成'
             : savingOnly
               ? '免费保存并查看'
-              : '确认生成 ' + paidCount + (form.tool === 'apparel-catalog' ? ' 张 AI 图' : ' 张'));
+              : form.retouchMode
+                ? '确认美化 1 张'
+                : '确认生成 ' + paidCount + (form.tool === 'apparel-catalog' ? ' 张 AI 图' : ' 张'));
   const packageOption = canSwitch && (
     <label className={s.inline}>
       <input
@@ -405,7 +413,7 @@ export function Editor({
           record({ packageRecovery: undefined, packagePending: undefined });
           setOffer(undefined);
           receive(undefined);
-          change((d) => ({ ...d, detail: { ...d.detail, package: !packages } }));
+          change((d) => ({ ...d, retouchMode: undefined, detail: { ...d.detail, package: !packages } }));
         }}
       />
       使用整套报价（含分析和策划）
@@ -552,9 +560,11 @@ export function Editor({
               </strong>
               {count > 0 && (
                 <small>
-                  {changed && paidCount < count
-                    ? '本次 ' + paidCount + ' 张，沿用 ' + (count - paidCount) + ' 张'
-                    : summary}
+                  {form.retouchMode
+                    ? '仅本次美化 1 张，余图另行确认'
+                    : changed && paidCount < count
+                      ? '本次 ' + paidCount + ' 张，沿用 ' + (count - paidCount) + ' 张'
+                      : summary}
                   {unit && !withSize && form.tool !== 'detail' && ' × ' + unit + ' 积分/张'}
                 </small>
               )}
@@ -668,13 +678,31 @@ export function Editor({
             form={form}
             change={change}
             uploads={uploads}
-            plan={reports.pending || split ? undefined : preview.plan}
+            plan={reports.pending || split ? undefined : goal}
             total={packages ? undefined : total}
             unit={unit}
             onMode={changeMode}
             packageOption={packageOption}
           />
         </fieldset>
+        {!packages &&
+          (access?.enabled || form.retouchMode || form.backgroundOnly) &&
+          idsFor(form, 'product').length > 0 && (
+            <fieldset
+              className={s.paper}
+              disabled={!!busy || !!saved || !!creation || !!pending || orderLocked || conflict}
+            >
+              <legend className={s.srOnly}>美化与款色确认</legend>
+              <RetouchOptions
+                form={form}
+                change={change}
+                plan={preview.plan}
+                catalog={credits.catalog}
+                available={!!access?.submit}
+                split={split}
+              />
+            </fieldset>
+          )}
         {form.tool !== 'apparel-catalog' && form.photos.length > 0 && (
           <fieldset
             className={s.paper}
@@ -685,7 +713,7 @@ export function Editor({
             <DirectionReview
               form={form}
               change={change}
-              plan={split ? undefined : preview.plan}
+              plan={split ? undefined : goal}
               reports={reports}
               grouped={split}
             />

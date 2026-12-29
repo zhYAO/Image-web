@@ -1,0 +1,196 @@
+'use client';
+import {
+  formatCredits,
+  imageCreditItem,
+  retouchRoute,
+  type CommercePlan,
+  type CreditCatalog,
+} from '@zimage/domain';
+import { quote } from './billing';
+import { originalGarments, garmentGroupKey, primaries } from './groups';
+import { type Change, type Form } from './draft';
+import { outputCount } from './plans';
+import s from './workbench.module.css';
+import v from './retouch.module.css';
+
+function Grouping({ form, change }: { form: Form; change: Change }) {
+  const photos = originalGarments(form);
+  if (photos.length < 2) return null;
+  const roots = primaries(form);
+  const ids = photos.flatMap((p) => (p.id ? [p.id] : []));
+  const initial = photos[0]!;
+  return (
+    <div className={v.grouping}>
+      <strong>款色与视图</strong>
+      <p>
+        同一款同一颜色可补充不同角度。不同款色先拆成各自的草稿，实拍裁片跟随来源。尺码、Logo
+        与商品资料只带到首款。
+      </p>
+      {!form.taskId &&
+        photos.map((p, i) => (
+          <label key={p.key} className={s.inline}>
+            <span>
+              图 {i + 1} · {p.name}
+            </span>
+            <select
+              aria-label={`第 ${i + 1} 张的款色分组`}
+              value={garmentGroupKey(form, p)}
+              onChange={(e) => {
+                const key = e.target.value;
+                change((d) => ({
+                  ...d,
+                  approvedOriginalIds: undefined,
+                  photos: d.photos.map((x) => {
+                    if (!photos.some((photo) => photo.key === x.key)) return x;
+                    const old = garmentGroupKey(d, x);
+                    return { ...x, garmentGroup: x.key === p.key || old === p.key ? key : old };
+                  }),
+                }));
+              }}
+            >
+              <option value={initial.key}>首款 · 图 1</option>
+              {i !== 0 && <option value={p.key}>单独一款 · 图 {i + 1}</option>}
+              {roots
+                .filter((r) => r.key !== initial.key && r.key !== p.key)
+                .map((r) => (
+                  <option key={r.key} value={r.key}>
+                    同图 {photos.indexOf(r) + 1} 的款色
+                  </option>
+                ))}
+            </select>
+          </label>
+        ))}
+      {form.retouchMode && roots.length < 2 && (
+        <label className={s.inline}>
+          <input
+            type="checkbox"
+            disabled={ids.length !== photos.length}
+            checked={ids.join() === form.approvedOriginalIds?.join()}
+            onChange={() =>
+              change((d) => ({
+                ...d,
+                approvedOriginalIds: ids.join() === d.approvedOriginalIds?.join() ? undefined : ids,
+              }))
+            }
+          />
+          已核对全部实拍属于同款同色，正背面和局部没有串款
+        </label>
+      )}
+    </div>
+  );
+}
+export function RetouchOptions({
+  form,
+  change,
+  plan,
+  catalog,
+  available,
+  split,
+}: {
+  form: Form;
+  change: Change;
+  plan?: CommercePlan;
+  catalog?: CreditCatalog;
+  available: boolean;
+  split: boolean;
+}) {
+  const proof = plan?.retouch;
+  const goal = proof?.goal;
+  const apparel = form.tool === 'apparel-catalog';
+  const current = form.retouchMode ?? (form.backgroundOnly ? 'background' : 'direct');
+  const count = outputCount(form);
+  const clean =
+    apparel &&
+    count === 1 &&
+    form.apparel.selected.some((m) => m === 'hero' || m === 'angles') &&
+    !form.apparel.legacyCamera;
+  const noWhole =
+    apparel && !form.apparel.selected.some((id) => id === 'hero' || id === 'angles' || id === 'outfit');
+  const special = form.clone.mode === 'faithful' && form.tool === 'clone';
+  const options = [
+    { id: 'direct', name: '直接用原片', note: '按原方案生成全部图位' },
+    ...(!noWhole && !special
+      ? ([
+          { id: 'first', name: '美化首图', note: '先拍一张，采用后计入成品' },
+          { id: 'reference', name: '单独美化作参考', note: '先预拍一张，费用另计' },
+        ] as const)
+      : []),
+    ...(clean || form.backgroundOnly
+      ? ([{ id: 'background', name: '只换背景', note: '锁定原机位、光影和姿态' }] as const)
+      : []),
+  ] as const;
+  const estimate =
+    goal &&
+    plan &&
+    quote(
+      catalog,
+      [...goal.slots, ...(proof.mode === 'reference' ? plan.slots : [])].map((slot) =>
+        imageCreditItem({ ...slot, count: 1 }),
+      ),
+    );
+  const warning = goal && retouchRoute(goal, proof.mode).warning;
+  return (
+    <div className={v.options}>
+      {apparel && <Grouping form={form} change={change} />}
+      {!split && (count > 0 || form.retouchMode) && (
+        <>
+          <div className={v.heading}>
+            <h3>商品展示方式</h3>
+            {proof && (
+              <span>整套预估 {estimate ? formatCredits(estimate.totalMinor) + ' 积分' : '待核价'}</span>
+            )}
+          </div>
+          <div className={v.modes}>
+            {options.map((option) => (
+              <label key={option.id}>
+                <input
+                  type="radio"
+                  name={'treatment-' + form.id}
+                  checked={current === option.id}
+                  disabled={option.id !== 'direct' && !available}
+                  onChange={() =>
+                    change((d) => ({
+                      ...d,
+                      backgroundOnly: option.id === 'background' || undefined,
+                      retouchMode: option.id === 'first' || option.id === 'reference' ? option.id : undefined,
+                    }))
+                  }
+                />
+                <span>
+                  <strong>{option.name}</strong>
+                  <small>{option.note}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+          {noWhole && <p>工艺微距使用实拍局部，尺码图由原资料排版。这些图无需额外美化。</p>}
+          {special && <p>高度复刻沿用指定构图和参考顺序。</p>}
+          {form.retouchMode && (
+            <div aria-live="polite">
+              <p>
+                {form.retouchMode === 'first'
+                  ? `首图计入成品，共 ${count} 张，采用后最多再拍 ${Math.max(0, count - 1)} 张。`
+                  : `预拍 1 张只供参考，另拍 ${count} 张成品。`}
+                预拍成功即计费。核对后单独确认余图报价，未采用也会保留预拍记录。
+              </p>
+              {goal && (
+                <p>
+                  {proof.guideSlotIds.length
+                    ? '会参考美化效果的图位有' +
+                      goal.slots
+                        .filter((item) => proof.guideSlotIds.includes(item.id))
+                        .map((s) => s.role)
+                        .join('、') +
+                      '。'
+                    : '没有需要附加美化图的图位。'}
+                  实物结构始终以原片为准。{warning}
+                </p>
+              )}
+              <small>无色卡时请人工核对色差、文字与细小结构。</small>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

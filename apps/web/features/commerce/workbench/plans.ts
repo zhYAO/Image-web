@@ -105,6 +105,15 @@ export function formProblem(draft: Form) {
   const current = draft.photos.filter((p) => usesPhoto(draft, p));
   if (current.some((p) => p.error)) return '请替换或移除未上传成功的图片。';
   if (current.some((p) => !p.id)) return '图片上传中，请稍候。';
+  if (
+    draft.backgroundOnly &&
+    (draft.tool !== 'apparel-catalog' ||
+      draft.retouchMode ||
+      draft.apparel.legacyCamera ||
+      outputCount(draft) !== 1 ||
+      !draft.apparel.selected.some((m) => m === 'hero' || m === 'angles'))
+  )
+    return '只换背景请单选服装首屏或版型，或改为直接用原片。';
   const groupError = groupProblem(draft);
   if (groupError) return groupError;
   if (needsSplit(draft)) return '请先逐件核对分组，确认每件商品的原图和费用。';
@@ -456,7 +465,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       const modules: CommerceApparel['modules'] = selected.map((id) => {
         if (id === 'size') return { id, kind: 'rendered' };
         const child = slot(APPAREL_SHOTS[id].name, {
-          instruction: apparel.edits[id] ?? '',
+          instruction: (draft.backgroundOnly ? '仅换背景。' : '') + (apparel.edits[id] ?? ''),
           referenceIds: garmentShotReferences(presentation, id, products, style),
         });
         plan.slots.push(child);
