@@ -6,8 +6,8 @@ import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
 
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('sample'), neutral: z.boolean() }),
-  z.strictObject({ kind: z.literal('guide'), referenceId: z.uuid() }),
+  z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: z.literal(2).optional() }),
+  z.strictObject({ kind: z.literal('guide'), referenceId: z.uuid(), version: z.literal(2).optional() }),
 ]);
 export const retouchSourceSchema = z.strictObject({
   taskId: z.uuid(),
@@ -158,7 +158,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
 // proposal, never a set of jobs queued before the merchant accepts it.
 function projection(retouch: Retouch): CommercePlan {
   const { goal, mode, sampleId } = retouch;
-  const photos = goal.apparel?.presentation?.inputs.filter(p=>!p.extract).map(p=>p.id);
+  const photos = goal.apparel?.presentation?.inputs.filter((p) => !p.extract).map((p) => p.id);
   if (photos && photos.length > 1) {
     if (photos.join() !== retouch.approvedOriginalIds?.join())
       throw Error('请逐张核对是否同款同色，其他款式或颜色请分开生成。');
@@ -172,9 +172,10 @@ function projection(retouch: Retouch): CommercePlan {
   const sample = goal.slots.find((s) => s.id === first);
   if (first ? first !== sampleId : goal.slots.some((s) => s.id === sampleId))
     throw Error('美化图与待交付机位不匹配。');
+  const edition = retouch.version === 2 ? { version: 2 as const } : {};
   const master: CommerceSlot = {
     ...(sample ?? cleanSlot(goal, sampleId)),
-    retouch: { kind: 'sample', neutral: !first },
+    retouch: { kind: 'sample', neutral: !first, ...edition },
   };
   const a = goal.apparel;
   if (retouch.stage === 'preview') {
@@ -206,7 +207,7 @@ function projection(retouch: Retouch): CommercePlan {
     // Keep the transparent logo last. Other tools number style references
     // explicitly, so their order stays intact and the guide follows them.
     referenceIds.splice(referenceIds.length - Number(!!a?.logoReferenceId), 0, id);
-    return { ...s, referenceIds, retouch: { kind: 'guide', referenceId: id } };
+    return { ...s, referenceIds, retouch: { kind: 'guide', referenceId: id, ...edition } };
   });
   return { ...goal, slots, retouch };
 }
@@ -220,7 +221,7 @@ export function retouchPreview(
   if (goal.retouch) throw Error('请从实拍原图开始美化。');
   const { first, guided } = retouchRoute(goal, mode);
   return projection({
-    version: 1,
+    version: 2,
     goal,
     mode,
     guideSlotIds: guided,

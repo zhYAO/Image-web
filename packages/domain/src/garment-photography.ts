@@ -529,7 +529,13 @@ function styling(kind: Kind, noPerson: boolean, locked: boolean): Frame {
 /** Same decision for the editor, provider and result review. Only the caller
  * that compiles the actual shot validates its requested, paid module. */
 
-export function garmentFrame(apparel: CommerceApparel, id: GarmentShot, description: string, edit: string) {
+export function garmentFrame(
+  apparel: CommerceApparel,
+  id: GarmentShot,
+  description: string,
+  edit: string,
+  edition?: 2,
+) {
   const p = apparel.presentation!;
   const current = p.version >= 2;
   const name = apparel.productName?.trim() ?? '';
@@ -716,7 +722,9 @@ export function garmentFrame(apparel: CommerceApparel, id: GarmentShot, descript
     const evidence =
       kind === 'bottom'
         ? '未拍清的腰扣、门襟、铆钉、腰标及口袋边缘用原有侧向遮挡或布料叠合处理，不露出假想结构。'
-        : '袖口、领口、开衩和不对称设计以原图坐标为准，不把被挡住的部位对称补齐。';
+        : edition === 2 && subject?.hem === 'natural' && id !== 'outfit' && !locked
+          ? '袖口、领口和衣片交接以原图坐标为准，不把被挡住的部位对称补齐。'
+          : '袖口、领口、开衩和不对称设计以原图坐标为准，不把被挡住的部位对称补齐。';
     let depth = '';
     if (!locked && kind === 'bottom') {
       if (p.version === 3 && view === 'side')
@@ -750,6 +758,9 @@ export function garmentFrame(apparel: CommerceApparel, id: GarmentShot, descript
         : frame.title,
     sideFacing,
     motion,
+    hem: subject?.hem,
+    belt: subject?.belt,
+    preserveLegs,
     caution: !locked && (id === 'hero' || id === 'angles') ? subject?.caution : undefined,
     extracts:
       p.version >= 8 && !cutout ? extractNotes(p, id, index, precise ? canUseDetail : undefined) : undefined,
@@ -814,17 +825,52 @@ function trouserField(bottom: number, text: string, onTable: boolean) {
   );
 }
 
+// Give the stylist a visible target before the camera instructions. This
+// wording only applies to newly issued proofs and their approved companions.
+// Honor intentional movement, asymmetric cuts and explicit overlap first.
+function restyle(frame: ReturnType<typeof garmentFrame>, id: GarmentShot) {
+  const rest = frame.hem === 'natural' && id !== 'outfit' && !frame.motion;
+  const display = frame.support === 'volume' && id === 'angles' && frame.oblique;
+  const separated =
+    frame.trousers &&
+    frame.view === 'side' &&
+    !frame.preserveLegs &&
+    frame.support === 'flat' &&
+    frame.arrangedLegs;
+  const directions = [
+    rest &&
+      '这是一件在无风摄影室静置整理好的裙装。整理前片使上下层充分搭合，从腰线顺着纵向自然褶谷一直覆盖到下缘，正对镜头是连续的布面。整条下缘落在同一条浅弧上，布量收在细密的纵褶里。保留实物的轻薄质感、已有包边和叠穿层次。肩带和垂袖各沿原连接点归位。取下人体和所有搭配品。',
+    separated &&
+      '先认腰头、育克线、外侧缝和可见袋口，按实拍保留它们的方位和可见面积。腰胯重叠关系固定。把两条空裤管从大腿下端分向两旁，平整放下，呈窄人字。两只脚口互不相切，中间露出半个脚口宽的背景，两条完整裤管都能沿长边追踪。裤长、裤口原宽、左右翻折和接缝均依原片。',
+    display &&
+      '这里拍的是侧向的版型信息。让视线沿近侧肩线进入衣身，若实物有袖，近侧袖口的内缘与远侧袖口形成可见的透视差，侧缝和厚薄由近到远自然遮挡。领口与下摆共同服从这一角度。只看有证据的边缘，避免新增部件。',
+    frame.belt &&
+      '腰带先沿原腰线水平穿绕，保留原结的受力点和松紧。带尾只到实拍对应的高度，斜切端、长短差和衣摆可分别辨认。',
+    !rest &&
+      !frame.trousers &&
+      frame.kind === 'top' &&
+      id !== 'outfit' &&
+      '先整理领口内外层次和肩线，再沿裁片接缝理顺袖山至袖口。松量来自原版型，下摆的收束或散开要与原片一致。单侧花边、袖袋和拼片只按实拍出现的位置保留。',
+  ];
+  return { rest, directions: directions.filter(Boolean).join('') };
+}
+
 export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, apparel: CommerceApparel) {
   const p = apparel.presentation!;
   const mod = apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (!mod || mod.kind !== 'ai') throw Error('请检查服装模块与画面顺序。');
   const description = brief.description?.trim() ?? '',
     edit = slot.instruction.trim();
-  const frame = garmentFrame(apparel, mod.id, description, edit);
+  const frame = garmentFrame(apparel, mod.id, description, edit, slot.retouch?.version);
   if (frame.problem) throw Error(frame.problem);
   const current = p.version >= 2;
   const flat = p.version >= 4 && frame.support === 'flat';
-  const separateScarf = (mod.id === 'outfit' || slot.retouch?.kind === 'sample') && !frame.locked && frame.layers?.labels.includes('围巾或披肩');
+  const styling =
+    slot.retouch?.version === 2 && !frame.locked && !frame.macro ? restyle(frame, mod.id) : undefined;
+  const separateScarf =
+    (mod.id === 'outfit' || slot.retouch?.kind === 'sample') &&
+    !frame.locked &&
+    frame.layers?.labels.includes('围巾或披肩');
   const surface =
     p.version >= 13 &&
     separateScarf &&
@@ -925,6 +971,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       .join('\n');
   }
   return [
+    styling?.directions,
     '单幅服装商品摄影，' + slot.aspectRatio + '，' + slot.resolution + '。' + frame.photo,
     '以第' +
       (frame.index + 1) +
@@ -943,7 +990,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
           ? '下列资料只用于识别单品、颜色与结构。人物、场景与穿搭要求留待后续，当前只拍衣物。'
           : '共同拍摄要求，') + JSON.stringify(description),
     frame.extracts,
-    frame.construction,
+    !styling?.rest && frame.construction,
     surface ?? frame.layers?.instruction,
     p.version >= 11 &&
       !surface &&
@@ -956,6 +1003,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       '花型只从未遮挡的同料衣片取样。由袖身和露出的前片核对纹样的大小、配色和疏密，再沿前襟延续同一面料。拼接、撞色或异料只按可见分界保留。',
     !frame.cutout &&
       !frame.macro &&
+      !styling?.rest &&
       (frame.motion
         ? '按指定动态展现原有裙量与褶向，保留腰线和实际长度，临时露出的空隙不代表剪裁。'
         : current
@@ -979,7 +1027,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     current &&
       !frame.cutout &&
       (frame.view === 'worn' || frame.view === 'auto') &&
-      (frame.motion
+      (frame.motion || styling?.rest
         ? '仅按能看清的一面拍摄，不推定为正面。分清单品与独立配饰，不复制人物身份和街景。'
         : '若为穿搭实拍，先区分目标单品和配饰，勿复制人物身份、姿势、街景及风吹造成的瞬时变形。只按能看清的那一面取景，不能推定为正面。'),
     '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
