@@ -26,7 +26,7 @@ const amendments = JSON.parse(readFileSync(`${root}/doc/separation/api-source-am
   routes: { path: string; source: string; beforeSha256: string; afterSha256: string; reason: string }[];
 };
 const publicRuntime = ['/api/public-config', '/api/meta'];
-const additions = [...publicRuntime, '/api/creation-library'];
+const additions = [...publicRuntime, '/api/creation-library', '/api/creative-tasks/retouch'];
 const retainedRoutes = baseline.routes.filter(route => !amendments.retiredRoutes.includes(route.path));
 const normalize = (path: string) => path.replace(/\[([^\]]+)\]/g, '{$1}');
 const document = buildOpenApiDocument();
@@ -90,8 +90,8 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     const actual = Object.entries(wire.paths).flatMap(([path, methods]) =>
       Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)).sort();
     expect(actual).toEqual(expected);
-    expect(Object.keys(wire.paths)).toHaveLength(54);
-    expect(actual).toHaveLength(64);
+    expect(Object.keys(wire.paths)).toHaveLength(55);
+    expect(actual).toHaveLength(65);
   });
 
   it('detects source additions and method drift independently of the OpenAPI inventory', () => {
@@ -100,7 +100,7 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
       `${method} ${normalize(file.slice(`${root}/apps/web/app`.length).replace(/\/route\.ts$/, ''))}`));
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
       .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','POST /api/creative-tasks/observe','GET /api/commerce-packages','POST /api/commerce-packages']);
-    expect(files).toHaveLength(54);
+    expect(files).toHaveLength(55);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
