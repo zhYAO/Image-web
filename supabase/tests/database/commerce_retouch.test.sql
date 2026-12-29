@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 select set_config('request.jwt.claims','{}',true);
-update private.runtime_flags set enabled=true where flag='generation_enabled';
+update private.runtime_flags set enabled=true where flag in ('generation_enabled','upload_enabled');
 update private.provider_runtime_config set enabled=true where provider='openai';
 delete from private.provider_health_windows where provider='openai';
 update private.credit_settings set enabled=true where singleton;
@@ -89,6 +89,48 @@ rollback to check_version;
 savepoint proof_included;
 select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
 select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');
+savepoint guide_budget;
+update private.runtime_flags set enabled=false where flag='upload_enabled';
+select throws_ok($$select pg_temp.buy('hero',1)$$,'P0001','feature_disabled:upload','no proof purchased with transfers disabled');
+rollback to guide_budget;
+
+insert into private.preview_usage_ledger(user_id,operation,metric,amount,business_key,correlation_id)
+ values(pg_temp.rid('owner'),'upload','upload_count',64,'guide-quota',gen_random_uuid());
+select throws_ok($$select pg_temp.buy('hero',1)$$,'P0001','retouch_quota_daily','no charge when a required upload is unavailable');
+select is((select count(*) from private.credit_operations where user_id=pg_temp.rid('owner')),0::bigint,'no abandoned reservation');
+select is((select count(*) from public.commerce_runs where task_id=(pg_temp.rv('preview')->>'id')::uuid),0::bigint,'no provider order');
+update private.preview_usage_ledger set state='released' where business_key='guide-quota';
+select lives_ok($$select pg_temp.buy('hero',1)$$,'released entries do not occupy an upload');
+rollback to guide_budget;
+
+insert into private.preview_usage_ledger(user_id,operation,metric,amount,business_key,correlation_id)
+ values(pg_temp.rid('owner'),'upload','upload_count',64,'guide-quota',gen_random_uuid());
+select pg_temp.store('preview',pg_temp.write_photos(jsonb_set(pg_temp.start_plan(),'{retouch,guideSlotIds}','[]'),0));
+select lives_ok($$select pg_temp.buy('hero',1)$$,'an independent first delivery needs no promotion');
+rollback to guide_budget;
+insert into private.preview_usage_ledger(user_id,operation,metric,amount,business_key,correlation_id)
+ values(pg_temp.rid('owner'),'upload','upload_bytes',500*1024*1024,'guide-quota',gen_random_uuid());
+select throws_ok($$select pg_temp.buy('hero',1)$$,'P0001','retouch_quota_daily','platform volume fully consumed');
+update private.preview_usage_ledger set created_at=now()-interval '1 day' where business_key='guide-quota';
+select lives_ok($$select pg_temp.buy('hero',1)$$,'yesterday does not count towards this UTC day');
+rollback to guide_budget;
+
+insert into public.reference_uploads(id,user_id,session_id,storage_path,original_filename,mime_type,size_bytes,width,height,upload_expires_at)
+ select pg_temp.rid('cap-'||k),pg_temp.rid('owner'),pg_temp.rid('session'),pg_temp.rid('owner')||'/'||pg_temp.rid('session')||'/references/cap-'||k,
+ k||'.png','image/png',100,100,100,now()+interval '1 day' from generate_series(1,61) k;
+select throws_ok($$select pg_temp.buy('hero',1)$$,'P0001','retouch_quota_session','no reservation when the session has no free references');
+update public.reference_uploads set status='expired',write_state='pending' where id=pg_temp.rid('cap-61');
+select throws_ok($$select pg_temp.buy('hero',1)$$,'P0001','retouch_quota_session','the last in-progress transfer also occupies the session slot');
+update public.reference_uploads set write_state='ready' where id=pg_temp.rid('cap-61');
+select lives_ok($$select pg_temp.buy('hero',1)$$,'63 active and one expired permit a new proof');
+rollback to guide_budget;
+
+insert into private.preview_usage_ledger(user_id,operation,metric,amount,business_key,correlation_id)
+ values(pg_temp.rid('owner'),'upload','upload_count',63,'guide-quota',gen_random_uuid());
+select lives_ok($$select pg_temp.buy('hero',1)$$,'one daily upload remains available');
+select is((select sum(amount) from private.preview_usage_ledger where user_id=pg_temp.rid('owner') and metric='upload_count'),63::numeric,'the check does not reserve any upload');
+rollback to guide_budget;
+
 select pg_temp.store('ordered',pg_temp.buy('hero',1));
 select pg_temp.store('result',pg_temp.rv('ordered')#>'{runs,0,items,0,generationId}');
 update public.generations set status='succeeded',provider_submission_state='submitted',storage_bucket='generated',
@@ -129,6 +171,11 @@ update public.generations set asset_expires_at=now()+interval '1 day' where id=(
 select is(pg_temp.rv('accepted')#>'{brief,productReferenceIds}',jsonb_build_array(pg_temp.rid('raw')),'guide stays out of the product list');
 select is(jsonb_array_length(pg_temp.rv('accepted')->'runs'),1,'adoption itself does not buy anything');
 select throws_ok($$select pg_temp.buy('hero',2,'{"recreate":true}')$$,'40001','retouch_conflict','cannot charge the adopted proof again');
+savepoint completed_guide;
+insert into private.preview_usage_ledger(user_id,operation,metric,amount,business_key,correlation_id)
+ values(pg_temp.rid('owner'),'upload','upload_count',64,'guide-quota',gen_random_uuid());
+select lives_ok($$select pg_temp.buy('look',2)$$,'an existing guide needs no second promotion');
+rollback to completed_guide;
 select pg_temp.store('rest',pg_temp.buy('look',2));
 select is(jsonb_array_length(pg_temp.rv('rest')#>'{runs,1,items}'),1,'only a new scene was charged');
 select is((select config->'referenceIds' from public.generation_batches where id=(pg_temp.rv('rest')#>>'{runs,1,items,0,batchId}')::uuid),

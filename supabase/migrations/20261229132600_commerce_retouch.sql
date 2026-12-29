@@ -16,6 +16,41 @@ begin
 end $$;
 revoke all on function private.garment_slot_inputs(jsonb,jsonb) from public,anon,authenticated;
 
+-- A transfer happens only after a human decision. Do not consume a slot
+-- here or promise it will still be free later. Compare the hard limits in
+-- reserve_preview_usage and reference_capacity_64 before selling a proof.
+-- This preflight is read-only. Promotion rechecks the actual byte count,
+-- usage ledger, global limit and concurrent pending uploads under lock.
+create function private.check_retouch_capacity(owner_id uuid, session_key uuid)
+returns void language plpgsql stable set search_path='' as $$
+declare
+  paid boolean:=coalesce((select enabled from private.credit_settings where singleton),false);
+  day_start timestamptz:=date_trunc('day',timezone('utc',now())) at time zone 'UTC';
+  personal_count bigint;
+  personal_bytes bigint;
+  total_count bigint;
+  total_bytes bigint;
+begin
+  if not coalesce((select enabled from private.runtime_flags where flag='upload_enabled'),false)
+    then raise exception 'feature_disabled:upload'; end if;
+  if (select count(*) from public.reference_uploads where session_id=session_key
+        and (status='active' or write_state='pending')) >= 64
+    then raise exception 'retouch_quota_session'; end if;
+
+  select coalesce(sum(amount) filter(where metric='upload_count' and user_id=owner_id),0),
+         coalesce(sum(amount) filter(where metric='upload_bytes' and user_id=owner_id),0),
+         coalesce(sum(amount) filter(where metric='upload_count'),0),
+         coalesce(sum(amount) filter(where metric='upload_bytes'),0)
+    into personal_count,personal_bytes,total_count,total_bytes
+    from private.preview_usage_ledger
+    where metric in ('upload_count','upload_bytes') and state<>'released' and created_at>=day_start;
+  if personal_count >= (case when paid then 64 else 10 end)
+    or personal_bytes >= (case when paid then 640 else 50 end)*1024*1024
+    or total_count >= 200 or total_bytes >= 500*1024*1024
+    then raise exception 'retouch_quota_daily'; end if;
+end $$;
+revoke all on function private.check_retouch_capacity(uuid,uuid) from public,anon,authenticated;
+
 -- Called after dispatch has locked the owner/session/task and reconciled
 -- the selections. Recheck on both save and submit, including credit calls.
 create function private.check_commerce_retouch(
@@ -158,6 +193,9 @@ begin
         or (again and repeatable is distinct from true)
         then raise exception using errcode='40001',message='retouch_conflict'; end if;
     end loop;
+    if r->>'stage'='preview' and jsonb_array_length(r->'guideSlotIds')>0 then
+      perform private.check_retouch_capacity(owner_id,session_key);
+    end if;
   end if;
 end $$;
 revoke all on function private.check_commerce_retouch(uuid,uuid,uuid,integer,text,jsonb,jsonb,jsonb) from public,anon,authenticated;

@@ -49,6 +49,15 @@ export function creditFailure(
       message: "这次请求或方案已变化，请重新确认。",
       retryable: false,
     });
+  if (/retouch_quota_(daily|session)/.test(message))
+    return new ApiRouteError({
+      code: "quota_exceeded",
+      status: 429,
+      message: message.includes("retouch_quota_session")
+        ? "本会话的 64 张参考图名额已满，无法转存美化图。请使用原片或在新会话准备。"
+        : "转存美化图所需的上传额度已用完，北京时间 08:00 重置。可改用原片。此次未扣费。",
+      retryable: false,
+    });
   if (/quota/.test(message))
     return new ApiRouteError({
       code: "quota_exceeded",

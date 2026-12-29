@@ -53,6 +53,14 @@ describe("credit accounting boundaries", () => {
     expect(creditFailure({ message: "insufficient_credits" }).code).toBe(
       "insufficient_credits",
     );
+    for (const [message, hint] of [
+      ['retouch_quota_daily', '08:00'],
+      ['retouch_quota_session', '64 张'],
+    ] as const) {
+      expect(creditFailure({ message })).toMatchObject({
+        status: 429, code: 'quota_exceeded', retryable: false, message: expect.stringContaining(hint),
+      });
+    }
     expect(creditFailure({ message: "quota_exceeded" }).code).toBe(
       "quota_exceeded",
     );

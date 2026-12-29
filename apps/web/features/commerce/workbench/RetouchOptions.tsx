@@ -194,7 +194,10 @@ export function RetouchOptions({
             <p key={message}>{message}</p>
           ))}
           {apparel && !noWhole && <small>原片已平整可沿用原片。免费校正只另存副本，不改变生图依据。</small>}
-          {noWhole && <p>工艺微距使用实拍局部，尺码图由原资料排版。这些图无需额外美化。</p>}
+          {apparel && form.apparel.selected.includes('fabric') && (
+            <p>工艺微距仍由 AI 生成。核对花纹和针脚时，请框选清晰细节，选择“下载实拍局部”。</p>
+          )}
+          {noWhole && form.apparel.selected.includes('size') && <p>尺码图按原资料排版，无需美化。</p>}
           {special && <p>高度复刻沿用指定构图和参考顺序。</p>}
           {form.retouchMode && (form.retouchMode !== 'first' || firstSupported) && !special && !noWhole && (
             <div aria-live="polite">
@@ -215,6 +218,11 @@ export function RetouchOptions({
                       '。'
                     : '没有需要附加美化图的图位。'}
                   实物结构始终以原片为准。{warning}
+                </p>
+              )}
+              {!!proof?.guideSlotIds.length && (
+                <p>
+                  采纳时转存美化图会占用一次上传额度。原画超过 10 MB 或名额不足时，可保留预拍，改用原片。
                 </p>
               )}
               <small>无色卡时请人工核对色差、文字与细小结构。</small>

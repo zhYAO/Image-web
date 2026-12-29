@@ -2,7 +2,7 @@ import { guardAdoption, guardPurchase, retouchPaused } from './retouch';
 import { directionEnabled, retouchAccess } from './commerce-rollout';
 import { authorizeCommercePlan, readLegacyAvailability, readTask, retiredTask, storagePlan } from "./commerce-inputs";
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { creditsEnabled, creditCall, pendingCreditError } from "@/server/credits/credit-service";
+import { creditsEnabled, creditCall, creditFailure, pendingCreditError } from "@/server/credits/credit-service";
 import {
   APPAREL_SHOTS, COMMERCE_TEMPLATES,
   MODEL_REGISTRY_VERSION,
@@ -45,6 +45,7 @@ interface CommerceRpc {
   }>;
 }
 function failure(message: string) {
+  if (/retouch_quota_(daily|session)/.test(message)) return creditFailure({ message });
   if (/image_model_upgrade_required|image_model_unavailable/.test(message)) return new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: UNSUPPORTED_IMAGE_CONFIG_MESSAGE });
   if (/invalid_commerce_plan|PGRST202|commerce_not_ready/.test(message))
     return new ApiRouteError({

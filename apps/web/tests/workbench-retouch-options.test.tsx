@@ -60,6 +60,28 @@ describe('proof options before any purchase', () => {
     expect(change.mock.calls[0]![0](form).retouchMode).toBeUndefined();
     expect(submit).not.toHaveBeenCalled();
   });
+  it('discloses the upload needed for a guide only when another slot will use it', () => {
+    const garment = draft('apparel-catalog');
+    garment.apparel.selected = ['hero', 'angles'];
+    garment.photos[0]!.garmentView = 'front';
+    garment.apparel.productName = '衬衫';
+    garment.retouchMode = 'first';
+    show(garment);
+    expect(screen.getByText(/占用一次上传额度/)).toHaveTextContent(/10 MB/);
+  });
+  it('does not require promotion for single-slot delivery', () => {
+    const garment = draft('apparel-catalog');
+    garment.apparel.selected = ['hero'];
+    garment.retouchMode = 'first';
+    show(garment);
+    expect(screen.queryByText(/占用一次上传额度/)).toBeNull();
+  });
+  it('describes an AI detail as a generated image and offers a path to the actual cutout', () => {
+    const garment = draft('apparel-catalog');
+    garment.apparel.selected = ['fabric'];
+    show(garment);
+    expect(screen.getByText(/微距仍由 AI 生成/)).toHaveTextContent(/下载实拍局部/);
+  });
   it('describes the separate charge on one piece and allows a background-only alternative', () => {
     const form = draft('apparel-catalog');
     form.apparel.selected = ['hero'];
