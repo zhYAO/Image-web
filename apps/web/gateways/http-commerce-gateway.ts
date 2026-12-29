@@ -2,6 +2,7 @@ import { assetUrlBatcher } from './asset-url-batcher';
 import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
 import {
+  apiErrorSchema,
   commerceTaskSchema,
   decodeInspection,
   type CommerceInspection,
@@ -20,6 +21,7 @@ type JsonRequest = <T>(
   schema: ZodType<T>,
   init?: RequestInit,
 ) => Promise<T>;
+const temporaryRead = (code?: string) => code === 'service_not_ready' || code === 'network';
 export class HttpCommerceGateway implements CommerceGateway {
   private readonly signAsset = assetUrlBatcher((path, schema, init) => this.json(path, schema, init));
   private readonly assetCache = new Map<
@@ -41,19 +43,39 @@ export class HttpCommerceGateway implements CommerceGateway {
   inspectionFor(file:Blob){ return this.inspections.get(file); }
   async downloadFile(taskId: string, input: unknown) {
     this.assertOwnerCurrent();
-    const response = await this.fetcher(`/api/creative-tasks/${taskId}/download`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
-    });
-    this.assertOwnerCurrent();
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
+    const body = JSON.stringify(input);
+    // Proofs only read the currently selected image. Never replay an export
+    // manifest, even if the failing endpoint and payload look similar.
+    const read = async (canRetry: boolean): Promise<Response> => {
+      const response = await this.fetcher(`/api/creative-tasks/${taskId}/download`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
       this.assertOwnerCurrent();
-      throw new Error(body?.message || '导出失败，请稍后重试。');
-    }
+      if (response.ok) return response;
+      const failure = await response.json().catch(() => null);
+      this.assertOwnerCurrent();
+      const result = apiErrorSchema.safeParse(failure);
+      if (
+        canRetry &&
+        [500, 502, 503, 504].includes(response.status) &&
+        !response.headers.has('retry-after') &&
+        result.success &&
+        result.data.retryable &&
+        temporaryRead(result.data.code) &&
+        body &&
+        commerceDownloadSchema.safeParse(JSON.parse(body)).data?.mode === 'proof'
+      ) {
+        return read(false);
+      }
+      throw new Error(failure?.message || '导出失败，请稍后重试。');
+    };
+    const response = await read(true);
     const blob = await response.blob();
     this.assertOwnerCurrent();
-    const metrics=decodeInspection(response.headers?.get('x-zimage-inspection'));
-    if(metrics) this.inspections.set(blob,metrics);
+    const metrics = decodeInspection(response.headers?.get('x-zimage-inspection'));
+    if (metrics) this.inspections.set(blob, metrics);
     return blob;
   }
   async previewForDelivery(taskId: string, revision: number, slotId: string, generationId: string) {
@@ -64,10 +86,18 @@ export class HttpCommerceGateway implements CommerceGateway {
     if (blob.type !== 'image/png' || !blob.size) throw new Error('暂时无法载入套图预览。');
     return blob;
   }
-  async observeSample(input:z.infer<typeof sampleRequestSchema>){
-    this.assertOwnerCurrent();
-    const value=await this.json('/api/creative-tasks/observe',sampleReportSchema,{
-      method:'POST',body:JSON.stringify(sampleRequestSchema.parse(input)),
+  async observeSample(input: z.infer<typeof sampleRequestSchema>) {
+    const body = JSON.stringify(sampleRequestSchema.parse({ ...input, cameraVersion: 4 }));
+    const read = () => {
+      this.assertOwnerCurrent();
+      return this.json('/api/creative-tasks/observe', sampleReportSchema, { method: 'POST', body });
+    };
+    // This endpoint only reads the original. Never replay the upload,
+    // task write, analysis purchase or image order.
+    const value = await read().catch((error: unknown) => {
+      if (!(error instanceof WorkspaceError && error.safe.retryable && temporaryRead(error.safe.apiCode)))
+        throw error;
+      return read();
     });
     this.assertOwnerCurrent();
     return value;

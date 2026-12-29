@@ -33,6 +33,7 @@ import { CommercePackageStatus } from '../CommercePackageStatus';
 import { submitCommerceOnce } from '../commerce-submission';
 import { type Navigate } from './Editor';
 import { Choices } from './Fields';
+import { canReplan } from './replan';
 import { Transfer, canTransfer } from './Transfer';
 import { Modal, Shell, Notice } from './Shell';
 import { numberOf, toolFor } from './tools';
@@ -115,7 +116,9 @@ export function Results({
   const { pending, receipt, review, cancelling, canAdjust, canArchive, available, rows } = actions;
   const [format, choose] = useState<Format>('jpg');
   const [view, show] = useState<{ id: string; compare?: boolean }>();
-  const [dialog, open] = useState<'sources' | 'long' | 'more' | 'detail' | 'reuse' | 'deliverables'>();
+  const [dialog, open] = useState<
+    'sources' | 'long' | 'more' | 'detail' | 'reuse' | 'replan' | 'deliverables'
+  >();
   const [busy, mark] = useState('');
   const [notice, report] = useState('');
   const [problem, fail] = useState('');
@@ -508,11 +511,7 @@ export function Results({
             return (
               <article className={s.result} key={item.id}>
                 {valid ? (
-                  <button
-                    type="button"
-                    className={s.frame}
-                    onClick={() => show({ id: item.id })}
-                  >
+                  <button type="button" className={s.frame} onClick={() => show({ id: item.id })}>
                     <span className={s.srOnly}>预览</span>{' '}
                     <PhotoView gateway={gateway} item={item} key={item.image?.generationId ?? item.id} />
                     <span className={s.icon}>
@@ -577,7 +576,11 @@ export function Results({
                   )}
                 </div>
                 {valid && item.proof?.error && (
-                  <button type="button" className={s.link + ' ' + s.reloadProof} onClick={() => retryProof(item)}>
+                  <button
+                    type="button"
+                    className={s.link + ' ' + s.reloadProof}
+                    onClick={() => retryProof(item)}
+                  >
                     重新载入第 {item.index + 1} 张成品
                   </button>
                 )}
@@ -656,6 +659,11 @@ export function Results({
       )}
       {dialog === 'more' && (
         <Modal title="更多操作" onClose={close}>
+          {canReplan(task) && (
+            <button type="button" className={s.secondary} onClick={() => open('replan')}>
+              用原图重新策划
+            </button>
+          )}
           {actions.canReuse && (
             <button type="button" className={s.secondary} onClick={() => open('reuse')}>
               复用配置做新款
@@ -668,8 +676,9 @@ export function Results({
           )}
         </Modal>
       )}
-      {(dialog === 'detail' || dialog === 'reuse') && (
+      {(dialog === 'detail' || dialog === 'reuse' || dialog === 'replan') && (
         <Transfer
+          key={[owner, task.id, task.revision, dialog].join('/')}
           mode={dialog}
           close={close}
           task={task}

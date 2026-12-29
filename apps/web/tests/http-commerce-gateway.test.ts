@@ -1,4 +1,4 @@
-import { buildCommerceSlots } from "@zimage/domain";
+import { buildCommerceSlots, WorkspaceError } from "@zimage/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpWorkspaceGateway } from "@/gateways/http-workspace-gateway";
 import { HttpCommerceGateway } from "@/gateways/http-commerce-gateway";
@@ -257,5 +257,141 @@ describe("HTTP commerce contract", () => {
     expect(body.get("sessionId")).toBe(task.sessionId);
     expect(body.get("uploadGroupId")).toBe(group);
     expect(body.has("previewUrl")).toBe(false);
+  });
+});
+
+describe('free product observation', () => {
+  const input = { sessionId: crypto.randomUUID(), id: crypto.randomUUID(), role: 'product' as const };
+  const transient = new WorkspaceError({
+    code: 'NETWORK',
+    apiCode: 'service_not_ready',
+    message: '读取超时',
+    retryable: true,
+  });
+  it('rechecks the owner and rereads only the same sample after an explicitly transient read error', async () => {
+    const ok = { historyAvailable: false, recent: [] };
+    const read = vi.fn().mockRejectedValueOnce(transient).mockResolvedValue(ok);
+    const owner = vi.fn();
+    const gateway = new HttpCommerceGateway(read, fetch, owner);
+    await expect(gateway.observeSample(input)).resolves.toBe(ok);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls[0]).toEqual(read.mock.calls[1]);
+    expect(read.mock.calls[0]?.[0]).toBe('/api/creative-tasks/observe');
+    expect(JSON.parse(read.mock.calls[0]?.[2].body)).toEqual({ ...input, cameraVersion: 4 });
+    expect(owner).toHaveBeenCalledTimes(3);
+  });
+  it('stops after one retry and never reads another account, an expired reference or a rate-limited request', async () => {
+    for (const [reason, expected] of [
+      [transient, 2],
+      [new WorkspaceError({ ...transient.safe, apiCode: 'asset_expired' }), 1],
+      [new WorkspaceError({ ...transient.safe, apiCode: 'quota_exceeded' }), 1],
+      [new WorkspaceError({ ...transient.safe, retryable: false }), 1],
+      [new Error('bad contract'), 1],
+    ] as const) {
+      const read = vi.fn().mockRejectedValue(reason);
+      await expect(new HttpCommerceGateway(read).observeSample(input)).rejects.toBe(reason);
+      expect(read).toHaveBeenCalledTimes(expected);
+    }
+    const read = vi.fn().mockRejectedValue(transient);
+    const owner = vi
+      .fn()
+      .mockImplementationOnce(() => {})
+      .mockImplementation(() => {
+        throw Error('changed');
+      });
+    await expect(new HttpCommerceGateway(read, fetch, owner).observeSample(input)).rejects.toThrow('changed');
+    expect(read).toHaveBeenCalledOnce();
+  });
+});
+
+describe('recover only read-only samples and proofs after a transient server error', () => {
+  const input = {
+    requestId: crypto.randomUUID(),
+    revision: 1,
+    mode: 'proof',
+    format: 'png',
+    selections: [{ slotId: crypto.randomUUID(), generationId: crypto.randomUUID() }],
+  };
+  const failure = (status = 500, code = 'network', retryable = true) =>
+    Response.json(
+      {
+        code,
+        message: '服务暂时不可用',
+        retryable,
+        correlationId: crypto.randomUUID(),
+      },
+      { status },
+    );
+  it('rechecks ownership and sends the same free observation again for a verified temporary network error', async () => {
+    const error = new WorkspaceError({
+      code: 'NETWORK',
+      apiCode: 'network',
+      retryable: true,
+      message: '暂时不可用',
+    });
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue({ recent: [], historyAvailable: true });
+    const check = vi.fn();
+    const gateway = new HttpCommerceGateway(read, fetch, check);
+    await expect(
+      gateway.observeSample({ id: crypto.randomUUID(), sessionId: crypto.randomUUID(), role: 'background' }),
+    ).resolves.toBeDefined();
+    expect(read.mock.calls[1]).toEqual(read.mock.calls[0]);
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+  it('uses the same proof and crop exactly once more after a transient 500 and stops on ownership change', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(failure())
+      .mockResolvedValueOnce(new Response('abc'));
+    const read = new HttpCommerceGateway(vi.fn(), fetcher);
+    await expect(read.downloadFile(crypto.randomUUID(), input)).resolves.toMatchObject({ size: 3 });
+    expect(fetcher.mock.calls).toHaveLength(2);
+    expect(fetcher.mock.calls[0]).toEqual(fetcher.mock.calls[1]);
+    const again = vi.fn<typeof fetch>().mockImplementation(async () => failure(503));
+    await expect(
+      new HttpCommerceGateway(vi.fn(), again).downloadFile(crypto.randomUUID(), input),
+    ).rejects.toThrow();
+    expect(again).toHaveBeenCalledTimes(2);
+    const check = vi
+      .fn()
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {})
+      .mockImplementation(() => {
+        throw Error('changed');
+      });
+    again.mockClear();
+    await expect(
+      new HttpCommerceGateway(vi.fn(), again, check).downloadFile(crypto.randomUUID(), input),
+    ).rejects.toThrow('changed');
+    expect(again).toHaveBeenCalledOnce();
+  });
+  it('does not replay exports, expired results, maintenance or ambiguous responses', async () => {
+    for (const mode of ['single', 'long', 'zip', 'proof']) {
+      const errors =
+        mode === 'proof'
+          ? [
+              failure(410, 'asset_expired'),
+              failure(409, 'conflict'),
+              failure(500, 'network', false),
+              failure(429, 'quota_exceeded'),
+              failure(403),
+              new Response('bad gateway', { status: 502 }),
+              new Response('{}', { status: 500 }),
+            ]
+          : [failure()];
+      const pause = failure(503);
+      pause.headers.set('retry-after', '30');
+      errors.push(pause);
+      for (const r of errors) {
+        const send = vi.fn<typeof fetch>().mockResolvedValue(r);
+        await expect(
+          new HttpCommerceGateway(vi.fn(), send).downloadFile(crypto.randomUUID(), { ...input, mode }),
+        ).rejects.toThrow();
+        expect(send).toHaveBeenCalledOnce();
+      }
+    }
   });
 });

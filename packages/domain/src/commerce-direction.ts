@@ -20,6 +20,8 @@ const geometrySchema = z
     busy: z.boolean(),
   })
   .strict();
+const emphasis = z.enum(['upper', 'middle', 'lower', 'even']);
+const edgeColors = z.array(z.enum(['blue', 'cyan', 'magenta', 'red', 'amber', 'green'])).max(2);
 export const sampleProfileSchema = z
   .object({
     version: z.literal(1),
@@ -35,6 +37,9 @@ export const sampleProfileSchema = z
       .max(3),
     angle: z.enum(['left', 'right', 'even']),
     geometry: geometrySchema.optional(),
+    // Photo measurements only. Old paid references omit both.
+    emphasis: emphasis.optional(),
+    edgeColors: edgeColors.optional(),
     structure: z.string().regex(/^[0-9a-f]{16}$/),
   })
   .strict();
@@ -44,18 +49,33 @@ export const sampleRequestSchema = z
     sessionId: z.uuid(),
     id: z.uuid(),
     role: z.enum(['product', 'background', 'style']),
+    cameraVersion: z.literal(4).optional(),
     region: productRegionSchema.optional(),
   })
   .strict();
 const directionNumber = z.number().int().min(0).max(15);
+const previousVariants = z.array(directionNumber).max(12).optional();
+const framingHistory = z
+  .object({
+    set: previousVariants,
+    detail: previousVariants,
+    custom: previousVariants,
+    background: previousVariants,
+    style: previousVariants,
+  })
+  .strict();
 export const sampleReportSchema = z
   .object({
     profile: sampleProfileSchema,
     recent: z.array(directionNumber).max(3),
     historyAvailable: z.boolean(),
+    framing: framingHistory.optional(),
+    adjacentFraming: framingHistory.optional(),
     usedScenes: z.array(directionNumber).max(16).optional(),
     adjacentScenes: z.array(directionNumber).max(16).optional(),
     positionScenes: z.array(z.array(directionNumber).max(5)).max(5).optional(),
+    earlierPositions: z.array(z.array(directionNumber).max(16)).max(5).optional(),
+    otherPositions: z.array(z.array(directionNumber).max(16)).max(5).optional(),
   })
   .strict();
 export type SampleReport = z.infer<typeof sampleReportSchema>;
@@ -83,7 +103,9 @@ export const directionSchema = z
     variant: directionNumber,
     // Freeze the comparison set for replay. Missing on early v2 drafts.
     avoidScenes: z.array(directionNumber).max(16).optional(),
-    cameraVersion: z.union([z.literal(2), z.literal(3)]).optional(),
+    // An optimized assignment is frozen just like the camera itself.
+    arrangement: z.array(directionNumber).min(1).max(5).optional(),
+    cameraVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
     sampleScene: z.literal(true).optional(),
     referencePositions: z.record(z.uuid(), z.number().int().min(0).max(19)).optional(),
@@ -122,7 +144,9 @@ export const shotDesignSchema = z
     // Measured palette is an observation about the photograph, not an assertion
     // about the material, function, or identity of the object.
     palette: sampleProfileSchema.shape.palette.optional(),
-    photo: sampleProfileSchema.pick({ tone: true, angle: true, contrast: true, ground: true }).optional(),
+    photo: sampleProfileSchema
+      .pick({ tone: true, angle: true, contrast: true, ground: true, edgeColors: true })
+      .optional(),
     camera: z
       .object({
         angle: z.enum(['level', 'low', 'high']).optional(),
@@ -133,7 +157,10 @@ export const shotDesignSchema = z
       .optional(),
     staging: z
       .object({
-        revision: z.literal(3).optional(),
+        revision: z.union([z.literal(3), z.literal(4)]).optional(),
+        emphasis: emphasis.optional(),
+        // The reference sets the mood, not the contours of the product.
+        subject: sampleProfileSchema.pick({ tone: true, contrast: true }).optional(),
         kind: z.enum(['signature', 'graphic', 'context', 'study', 'balance']),
         axis: geometrySchema.shape.axis.optional(),
       })

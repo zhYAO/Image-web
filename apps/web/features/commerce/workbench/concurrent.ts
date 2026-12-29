@@ -1,5 +1,5 @@
 // Advisory only. Serialise the initial choice, not editing, payment or generation.
-// A shared lock advertises scene numbers for a live editor. It carries no
+// A shared lock advertises scene or camera numbers for a live editor. It carries no
 // photograph, fingerprint, product text, session, request or generation ID.
 const lifetime = 180_000;
 const maximumPeers = 6;
@@ -50,6 +50,7 @@ export async function coordinateDraft(
   draft: string,
   editor: AbortSignal,
   propose: (others: number[][]) => number[] | undefined,
+  channel: 'scenes' | 'style' | 'background' | 'custom' | 'detail' = 'scenes',
 ): Promise<number[][] | undefined> {
   if (!owner || editor.aborted) return;
   const pending = new AbortController();
@@ -59,7 +60,10 @@ export async function coordinateDraft(
   try {
     const locks = navigator.locks;
     if (!locks?.query || !locks.request) return;
-    const scope = 'zimage:commerce:planning:1:' + encodeURIComponent(owner);
+    // A locked backdrop may vary its camera only. Do not advertise that
+    // camera number as a chosen location to a free set in another tab.
+    const namespace = channel === 'scenes' ? 'planning' : 'camera:' + channel;
+    const scope = 'zimage:commerce:' + namespace + ':1:' + encodeURIComponent(owner);
     const prefix = scope + ':';
     const signal = pending.signal;
     const unavailable = new Promise<undefined>((resolve) =>

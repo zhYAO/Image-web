@@ -14,7 +14,7 @@ import * as credits from '@/features/credits/CreditsProvider';
 import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
 import { PhotoView } from '@/features/commerce/workbench/Viewer';
 import { TaskPage } from '@/features/commerce/workbench/TaskPage';
-import { Transfer, canTransfer } from '@/features/commerce/workbench/Transfer';
+import { Transfer, canTransfer, type TransferMode } from '@/features/commerce/workbench/Transfer';
 import { completed, draft, id } from './workbench-fixtures';
 import { latestDraft, persistForm, writeRecovery } from '@/features/commerce/workbench/storage';
 import * as delivery from '@/features/commerce/workbench/delivery';
@@ -81,9 +81,12 @@ describe('V2.1 manual delivery', () => {
     const failed = screen.getAllByRole('button', { name: /^预览 .*成品预览暂不可用/ });
     expect(failed).toHaveLength(task.slots.length);
     let release!: () => void;
-    request.mockImplementationOnce(() => new Promise((_, reject) => {
-      release = () => reject(new Error('still offline'));
-    }));
+    request.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          release = () => reject(new Error('still offline'));
+        }),
+    );
     fireEvent.click(reload);
     await screen.findByRole('button', { name: /^预览 .*成品载入中/ });
     expect(request).toHaveBeenCalledTimes(task.slots.length + 1);
@@ -391,11 +394,59 @@ describe('V2.1 manual delivery', () => {
   });
 });
 describe('V2.1 handoff', () => {
-  function open(task: CommerceTask, mode: 'detail' | 'reuse' = 'detail') {
+  function open(task: CommerceTask, mode: TransferMode = 'detail') {
     const { props, gateway, submit } = setup(task);
     const view = () => render(<Transfer {...props} task={task} mode={mode} close={vi.fn()} />);
     return { props, gateway, submit, view };
   }
+  it('offers a fresh shoot with the same originals and keeps the completed task intact', async () => {
+    const task = completed(draft());
+    const { props, gateway, submit } = setup(task);
+    const create = vi.spyOn(gateway, 'create');
+    render(<TaskPage {...props} />);
+    await screen.findByRole('button', { name: '更多操作' });
+    click('更多操作');
+    click('用原图重新策划');
+    await screen.findByText(/重新观察.*整组/);
+    fireEvent.click(await screen.findByRole('button', { name: '重新策划 5 张' }));
+    const next = latestDraft(props.owner, 'product-set')!;
+    expect(next.id).not.toBe(task.id);
+    expect(next.sessionId).toBe(task.sessionId);
+    expect(next.taskId).toBeUndefined();
+    expect(next.photos.map((p) => p.id)).toEqual(task.brief.productReferenceIds);
+    expect(next.photos[0]?.report).toBeUndefined();
+    expect(next.description).toBe(task.brief.description);
+    expect(props.navigate).toHaveBeenCalledOnce();
+    expect(create).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('requires every original for a new shoot, including the background', async () => {
+    const f = draft();
+    Object.assign(f.set, { mode: 'custom', count: 2, source: 'background' });
+    const bg = id();
+    f.photos.push({ id: bg, key: bg, role: 'background', name: '参考' });
+    const task = completed(f);
+    const { view, props, gateway, submit } = open(task, 'replan');
+    vi.mocked(gateway.referenceUrl!).mockImplementation(async (id) => ({
+      url: 'https://test.invalid/ref',
+      expired: id === bg,
+    }));
+    view();
+    await screen.findByText(/参考.*失效.*重新上传/);
+    expect(screen.queryByRole('button', { name: '重新策划 2 张' })).toBeNull();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('blocks an old receipt or revision that changed before transfer', async () => {
+    const task = completed(draft());
+    const { view, props, gateway, submit } = open(task, 'replan');
+    vi.mocked(gateway.get).mockResolvedValue({ ...task, revision: 2 });
+    view();
+    await screen.findByText(/原任务已变化/);
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(gateway.referenceUrl).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T10 skips expired sources and preserves original order when the user selects from over six', async () => {
     const task = completed(draft('apparel-catalog', 9)),
       ids = task.brief.productReferenceIds;

@@ -308,6 +308,8 @@ export function ProductGroups({
               region,
               report: undefined,
               otherDraftScenes: undefined,
+              otherDraftCameras: undefined,
+              priorShoot: undefined,
               observationFailed: false,
             };
             if (split)

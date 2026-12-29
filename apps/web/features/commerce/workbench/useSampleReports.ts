@@ -1,11 +1,34 @@
 import { useEffect, useRef, useReducer, type RefObject } from 'react';
 import { coordinateDraft } from './concurrent';
-import { usesDraftScenes, proposeDraftScenes } from './plans';
+import {
+  freshDirection,
+  usesDraftScenes,
+  proposeDraftScenes,
+  cameraScope,
+  proposeDraftCamera,
+} from './plans';
 import { sampleReportSchema, type CommerceGateway } from '@zimage/domain';
 import { primaries } from './groups';
 import { usesPhoto, type Change, type Form, type Photo } from './draft';
 
 const identity = (photo: Photo) => JSON.stringify([photo.key, photo.id, photo.role, photo.region]);
+const planningSubject = (form: Form) => {
+  const roots = primaries(form);
+  if (!roots.length && form.tool === 'clone')
+    return form.photos.find((p) => p.role === 'style' && usesPhoto(form, p));
+  return roots.length === 1 && roots[0]?.purpose !== 'apparel' ? roots[0] : undefined;
+};
+function missingHistory(form: Form) {
+  if (form.manual || form.tool === 'apparel-catalog') return [];
+  const roots = primaries(form);
+  const subjects = roots.length ? roots : [planningSubject(form)];
+  return subjects.flatMap((p) =>
+    p && p.id && p.purpose !== 'apparel' && p.report?.historyAvailable === false ? [identity(p)] : [],
+  );
+}
+
+const canRefresh = (form: Form) => freshDirection(form) && !form.alternatives;
+
 export function useSampleReports(
   form: Form,
   change: Change,
@@ -30,12 +53,13 @@ export function useSampleReports(
   const alive = useRef(false);
   const reservation = useRef<AbortController | null>(null);
   const draftId = form.id;
-  const roots = primaries(form);
-  const primary = roots.length === 1 && !locked ? roots[0] : undefined;
+  const primary = !locked ? planningSubject(form) : undefined;
+  const scope = cameraScope(form);
   const subjectKey =
-    primary && usesDraftScenes(form, primary) && !form.alternatives
+    primary && (usesDraftScenes(form, primary) || scope) && !form.alternatives
       ? JSON.stringify([
           identity(primary),
+          scope,
           form.set.mode,
           form.set.count,
           form.set.edits[form.set.mode],
@@ -74,32 +98,69 @@ export function useSampleReports(
         .then(async (value) => {
           const report = sampleReportSchema.parse(value);
           let otherDraftScenes: Photo['otherDraftScenes'];
+          let otherDraftCameras: Photo['otherDraftCameras'];
+          const channel = cameraScope(current.current);
           const subject = () => {
             const latest = current.current;
-            return alive.current &&
-              latest.sessionId === sessionId &&
-              latest.id === draftId &&
-              primaries(latest).length === 1
-              ? latest.photos.find((p) => identity(p) === key && usesDraftScenes(latest, p))
-              : undefined;
+            const photo = planningSubject(latest);
+            if (
+              !photo ||
+              !alive.current ||
+              latest.sessionId !== sessionId ||
+              latest.id !== draftId ||
+              identity(photo) !== key ||
+              latest.alternatives ||
+              channel !== cameraScope(latest)
+            )
+              return;
+            if (channel || usesDraftScenes(latest, photo)) return photo;
           };
           if (subject()) {
             reservation.current?.abort();
             const lease = new AbortController();
             reservation.current = lease;
-            otherDraftScenes = await coordinateDraft(owner, draftId, lease.signal, (others) => {
-              const photo = subject();
-              if (photo) return proposeDraftScenes(current.current, { ...photo, report }, others);
-            });
+            const propose = channel ? proposeDraftCamera : proposeDraftScenes;
+            const peers = await coordinateDraft(
+              owner,
+              draftId,
+              lease.signal,
+              (others) => {
+                const photo = subject();
+                if (photo) return propose(current.current, { ...photo, report }, others);
+              },
+              channel,
+            );
+            if (peers && subject() && !lease.signal.aborted) {
+              if (channel) otherDraftCameras = { scope: channel, variants: peers.map((p) => p[0]!) };
+              else otherDraftScenes = peers;
+            }
           }
-          write(key, { report, otherDraftScenes, observationFailed: false });
+          write(key, { report, otherDraftScenes, otherDraftCameras, observationFailed: false });
         })
         .catch(() => write(key, { observationFailed: true }));
     }
   }, [gateway, locked, queue, sessionId, change, settled, owner, current, draftId]);
+  const missing = missingHistory(form);
   return {
     pending: outstanding.length > 0,
     failed,
+    incomplete: missing.length,
+    // Do not silently re-plan on a timer or rewrite a manual, split or
+    // purchased direction. Only re-read the affected, still active originals.
+    refreshHistory:
+      missing.length && applicable && sessionId && !locked && canRefresh(form) && !outstanding.length
+        ? () =>
+            change((d) => {
+              if (d.id !== draftId || d.sessionId !== sessionId || !canRefresh(d)) return d;
+              const wanted = missingHistory(d).filter((k) => missing.includes(k));
+              return {
+                ...d,
+                photos: d.photos.map((p) =>
+                  wanted.includes(identity(p)) ? { ...p, report: undefined, observationFailed: false } : p,
+                ),
+              };
+            })
+        : undefined,
     retry: () =>
       change((d) => ({
         ...d,

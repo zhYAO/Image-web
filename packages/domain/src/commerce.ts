@@ -152,6 +152,11 @@ export const commercePlanSchema = z
         issue('分镜只能引用本组已核对的有序素材。');
       if ([...direction.edited,...Object.keys(direction.override ?? {})].some(id=>!slots.some(s=>s.id===id)))
         issue('单张调整不属于当前方案。');
+      const arrangement=direction.arrangement;
+      if (arrangement && (direction.cameraVersion!==4 || (scene!=='product-set' && !direction.sampleScene) ||
+          arrangement.length!==slots.length || direction.variant!==arrangement[0] ||
+          new Set(arrangement).size!==arrangement.length))
+        issue('布景分配与本组画面不一致，请重新策划。');
       if (direction.sampleScene && (scene!=='product-main' || editor.sceneSource!=='recommended' || editor.sceneIndex!==undefined))
         issue('按样品策划和固定场景不能同时使用。');
       if (scene==='product-main' && (!editor.sceneSource || (editor.sceneSource==='custom' && (!editor.common?.trim() || brief.visualStrategy!==editor.common))))
@@ -493,7 +498,10 @@ export function validateCommercePlan(
     if (slot.shoot && (scene === 'product-main' || scene === 'product-set')) {
       // Resolve all locks and defaults first. Different slot IDs and labels
       // alone cannot justify buying the exact same material and shot twice.
-      const key = JSON.stringify([slot.referenceIds, slot.provider, slot.model, slot.aspectRatio, slot.resolution, prompt]);
+      const normalized = slot.shoot.staging?.revision === 4
+        ? prompt.normalize('NFKC').replace(/[\s，,。;；！!？?]+/gu, '')
+        : prompt;
+      const key = JSON.stringify([slot.referenceIds, slot.provider, slot.model, slot.aspectRatio, slot.resolution, normalized]);
       const previous = submittedShots.get(key);
       if (previous !== undefined) {
         throw new Error(`第 ${previous + 1} 张与第 ${index + 1} 张的原图与拍摄要求完全相同，请调整取景或减少张数。`);

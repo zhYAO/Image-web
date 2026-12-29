@@ -39,6 +39,35 @@ function tone(r: number, g: number, b: number): Tone {
   return b >= r ? 'cool' : 'warm';
 }
 
+type EdgeColor = NonNullable<SampleProfile['edgeColors']>[number];
+
+// Keep a clipped edge of the product or a tiny watermark from setting
+// the color of the whole shoot. Look only for broad saturated regions.
+function edgeColor(r: number, g: number, b: number): EdgeColor | undefined {
+  if (Math.max(r, g, b) - Math.min(r, g, b) < 54) return;
+  if (Math.min(r, b) - g > 35 && Math.min(r, b) > Math.max(r, b) * 0.52) return 'magenta';
+  if (Math.min(g, b) - r > 35 && Math.min(g, b) > Math.max(g, b) * 0.62) return 'cyan';
+  if (b > r && b > g) return 'blue';
+  if (r >= g) return g > b + 40 ? 'amber' : 'red';
+  return 'green';
+}
+
+// Salience is not segmentation. A band suggests a possible area to
+// inspect on the primary photo, never a label or claim about an object.
+function emphasis(map: Float32Array): SampleProfile['emphasis'] {
+  const bands = [0, 0, 0];
+  for (let y = 7; y < 73; y++)
+    for (let x = 13; x < 67; x++) {
+      const i = y * 80 + x;
+      const change = Math.abs(map[i - 1]! - map[i + 1]!) + Math.abs(map[i - 80]! - map[i + 80]!);
+      const j = Math.floor((y - 7) / 22);
+      bands[j] = bands[j]! + Math.max(0, Math.min(change, 125) - 24);
+    }
+  const max = Math.max(...bands);
+  if (max < 2000 || max < (bands[0]! + bands[1]! + bands[2]!) * 0.44) return 'even';
+  return (['upper', 'middle', 'lower'] as const)[bands.indexOf(max)];
+}
+
 /** Photograph observations only. Never infer an SKU, readable text, function,
  * transparency of the product, or a material claim from these measurements. */
 export function measureSample(owner: string, bytes: Uint8Array, region: ProductRegion = whole) {
@@ -56,6 +85,7 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
       sh = region.h * height;
     const tones: Record<Tone, number> = { neutral: 0, warm: 0, cool: 0, green: 0, violet: 0 };
     const colors = new Map<string, number>();
+    const perimeter = new Map<EdgeColor, number>();
     let n = 0,
       edge = 0,
       blank = 0,
@@ -90,6 +120,10 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
           else if (lum < 85) dark++;
         }
         if (a < 32) continue;
+        if (rim && a >= 192) {
+          const hue = edgeColor(r, g, b);
+          if (hue) perimeter.set(hue, (perimeter.get(hue) ?? 0) + 1);
+        }
         n++;
         sum += lum;
         squares += lum * lum;
@@ -134,6 +168,12 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
       structure,
       palette,
       geometry: photoGeometry(map, sw, sh),
+      emphasis: emphasis(map),
+      edgeColors: [...perimeter.entries()]
+        .filter(([, weight]) => weight >= edge * 0.048)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([hue]) => hue),
       tone: Object.entries(tones).sort((a, b) => b[1] - a[1])[0]![0],
       ground:
         blank / edge > 0.55 ? 'clear' : white / edge > 0.6 ? 'light' : dark / edge > 0.58 ? 'dark' : 'mixed',
@@ -183,9 +223,17 @@ export async function profileOfAuthorizedRow(
 const historicalShot = z.object({
   id: z.string(),
   module: z.string().optional(),
-  shoot: z.object({ source: z.enum(['sample', 'suggested']), environment: z.number().int().min(0).max(15) }),
+  shoot: z.object({
+    source: z.enum(['sample', 'suggested', 'background', 'custom', 'style']),
+    environment: z.number().int().min(0).max(15),
+  }),
 });
-async function recentDirections(userClient: SupabaseClient, userId: string, profile: SampleProfile) {
+async function recentDirections(
+  userClient: SupabaseClient,
+  userId: string,
+  profile: SampleProfile,
+  withCameras: boolean,
+) {
   // The FK on commerce_runs is (task_id,revision). A merely saved draft
   // or a rejected/unknown order must never displace a delivered direction.
   const load = async (other: boolean) => {
@@ -197,19 +245,27 @@ async function recentDirections(userClient: SupabaseClient, userId: string, prof
       .eq('commerce_tasks.user_id', userId)
       .eq('commerce_tasks.sessions.status', 'active')
       .eq('commerce_runs.commerce_run_items.generations.status', 'succeeded')
-      .in('plan->slots->0->shoot->>source', ['sample', 'suggested', 'white'])
+      .in(
+        'plan->slots->0->shoot->>source',
+        other && !withCameras
+          ? ['sample', 'suggested', 'white']
+          : ['sample', 'suggested', 'white', 'background', 'custom', 'style'],
+      )
       .order('created_at', { ascending: false });
     const field = 'plan->editor->direction->inputs->0->profile->>fingerprint';
     const { data, error } = await (other
-      ? query.neq(field, profile.fingerprint).limit(2)
-      : query.eq(field, profile.fingerprint).limit(9));
+      ? query.neq(field, profile.fingerprint).limit(withCameras ? 20 : 14)
+      : query.eq(field, profile.fingerprint).limit(18));
     if (error || !data) return;
     // Keep the three most recent creative sets and the three most recent
     // A+ layouts. Switching tools must not evict a just-delivered photo set.
     const used = new Set<number>(),
       recent: number[] = [];
     const counts = { detail: 0, set: 0 };
+    const framing: NonNullable<SampleReport['framing']> = {};
     const positions = Array.from({ length: 5 }, () => new Set<number>());
+    const earlier = Array.from({ length: 5 }, () => new Set<number>());
+    let otherSceneCount = 0;
     for (const row of data) {
       const selected = new Set(
         (row.commerce_runs ?? []).flatMap((run) => run.commerce_run_items.map((item) => item.slot_id)),
@@ -220,18 +276,42 @@ async function recentDirections(userClient: SupabaseClient, userId: string, prof
         return parsed.success && selected.has(parsed.data.id) ? [{ ...parsed.data, index }] : [];
       });
       if (!delivered.length) continue;
+      // A supplied room or custom instruction fixes the scenery. Rotate
+      // the camera independently, without treating its unused environment
+      // number as delivery of a free studio setting.
+      const value =
+        typeof row.variant === 'number' || (typeof row.variant === 'string' && /^\d+$/.test(row.variant))
+          ? Number(row.variant)
+          : NaN;
+      const valid = Number.isInteger(value) && value >= 0 && value < 16;
+      const free = delivered.filter(({ shoot }) => shoot.source === 'sample' || shoot.source === 'suggested');
       const category = delivered[0]!.module ? 'detail' : 'set';
-      if (counts[category]++ >= 3) continue;
-      for (const shot of delivered) {
+      if (valid && (!other || withCameras)) {
+        const source = delivered[0]!.shoot.source;
+        const scope =
+          category === 'detail' || free.length
+            ? category
+            : source === 'background' || source === 'style'
+              ? source
+              : 'custom';
+        const previous = (framing[scope] ??= []);
+        if (previous.length < (other ? 2 : 12) && !previous.includes(value)) previous.push(value);
+      }
+      if (!free.length) continue;
+      // A fixed backdrop takes up a camera position, not a free setting.
+      if ((other && otherSceneCount++ >= 2) || counts[category]++ >= 3) {
+        // Keep older same-position collisions visible without letting
+        // stale work crowd out the most recently successful sets.
+        if (category === 'set') for (const shot of free) earlier[shot.index]?.add(shot.shoot.environment);
+        continue;
+      }
+      for (const shot of free) {
         used.add(shot.shoot.environment);
         if (category === 'set') positions[shot.index]?.add(shot.shoot.environment);
       }
-      if (recent.length < 3 && row.variant != null && /^\d+$/.test(String(row.variant))) {
-        const value = Number(row.variant);
-        if (Number.isInteger(value) && value >= 0 && value < 16) recent.push(value);
-      }
+      if (valid && recent.length < 3) recent.push(value);
     }
-    return { scenes: [...used], recent, positions };
+    return { scenes: [...used], recent, positions, framing, earlier };
   };
   // Read both windows in parallel under the caller's RLS. Different photos
   // influence only scene priority. Never copy identity, product facts or a
@@ -242,6 +322,10 @@ async function recentDirections(userClient: SupabaseClient, userId: string, prof
   ]);
   return {
     historyAvailable: !!same && !!other,
+    framing: same?.framing,
+    adjacentFraming: other?.framing,
+    earlierPositions: same?.earlier.map((values) => [...values]),
+    otherPositions: other?.earlier.map((values) => [...values]),
     recent: same?.recent ?? [],
     usedScenes: [...new Set([...(same?.scenes ?? []), ...(other?.scenes ?? [])])],
     adjacentScenes: other?.scenes,
@@ -257,7 +341,7 @@ export async function observeOwnedSample(
   raw: unknown,
   userClient?: SupabaseClient,
 ): Promise<SampleReport> {
-  const { sessionId, id, role, region } = sampleRequestSchema.parse(raw);
+  const { sessionId, id, role, region, cameraVersion } = sampleRequestSchema.parse(raw);
   const [entry] = await ownedReferenceMetadata(admin, userId, {
     sessionId,
     references: [{ id, role: role === 'product' ? 'product' : 'style' }],
@@ -271,11 +355,21 @@ export async function observeOwnedSample(
   // These tables are read-only under the authenticated user's RLS, and
   // intentionally revoked for the service role used for private storage.
   const history =
-    role === 'product' && userClient
-      ? await recentDirections(userClient, userId, profile).catch(() => ({
+    (role === 'product' || (role === 'style' && cameraVersion === 4)) && userClient
+      ? await recentDirections(userClient, userId, profile, cameraVersion === 4).catch(() => ({
           historyAvailable: false,
           recent: [],
         }))
       : { historyAvailable: role !== 'product', recent: [] };
-  return sampleReportSchema.parse({ profile, ...history });
+  // A page opened before the rollout still parses strict v1 objects.
+  const report = sampleReportSchema.parse({ profile, ...history });
+  if (cameraVersion !== 4) {
+    delete report.framing;
+    delete report.adjacentFraming;
+    delete report.earlierPositions;
+    delete report.otherPositions;
+    delete report.profile.emphasis;
+    delete report.profile.edgeColors;
+  }
+  return report;
 }

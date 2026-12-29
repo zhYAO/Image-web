@@ -7,7 +7,7 @@ import { measureSample, observeOwnedSample } from '@/server/commerce-analysis/sa
 const owner = crypto.randomUUID(),
   sessionId = crypto.randomUUID(),
   id = crypto.randomUUID();
-const input = { sessionId, id, role: 'product' } as const;
+const input = { sessionId, id, role: 'product', cameraVersion: 4 } as const;
 
 describe('source-driven observation without another provider call', () => {
   it('uses visually upright pixels, not filenames, and only records known properties', async () => {
@@ -49,6 +49,22 @@ describe('source-driven observation without another provider call', () => {
     expect(sampleRequestSchema.safeParse({ ...input, region: { x: 0.5, y: 0, w: 1, h: 1 } }).success).toBe(
       false,
     );
+  });
+  it('locates visible transitions in an upright crop and separates perimeter colors from the product', async () => {
+    const sample = await solid(360, 480, '#101010', [
+      [0, 0, 50, 480, '#11229b'],
+      [310, 0, 50, 480, '#a92896'],
+      [66, 42, 228, 50, '#ffffff'],
+      [66, 110, 228, 38, '#eeeeee'],
+    ]);
+    const a = await measureSample(owner, sample);
+    expect(a.emphasis).toBe('upper');
+    expect(a.edgeColors).toEqual(expect.arrayContaining(['blue', 'magenta']));
+    const trimmed = await measureSample(owner, sample, { x: 0.17, y: 0, w: 0.65, h: 0.7 });
+    expect(trimmed.edgeColors).toEqual([]);
+    const neutral = await measureSample(owner, await solid(300, 300, '#808080'));
+    expect(neutral.emphasis).toBe('even');
+    expect(neutral.edgeColors).toEqual([]);
   });
   it.each(['session', 'metadata', 'storage'])(
     'keeps a temporary %s outage recoverable instead of reporting an expired photo',
@@ -176,9 +192,49 @@ describe('source-driven observation without another provider call', () => {
         return q;
       },
     } as unknown as SupabaseClient;
+    const directedRows = [
+      'background',
+      'custom',
+      'style',
+      'background',
+      'background',
+      'background',
+      'faithful',
+      'white',
+    ].map((source, i) => ({
+      variant: i,
+      shots: [{ id: 'done', shoot: { source, environment: 1 } }],
+      commerce_runs: [{ commerce_run_items: [{ slot_id: i === 3 ? 'pending' : 'done' }] }],
+    }));
+    const hasDirected = {
+      from: () => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          neq: () => q,
+          in: () => q,
+          order: () => q,
+          limit: () => ({ data: directedRows }),
+        };
+        return q;
+      },
+    } as unknown as SupabaseClient;
+    const constrained = await observeOwnedSample(client, owner, input, hasDirected);
+    expect(constrained.framing).toMatchObject({ background: [0, 4, 5], custom: [1], style: [2] });
+    const earlier = await observeOwnedSample(client, owner, { sessionId, id, role: 'product' }, hasDirected);
+    expect(JSON.parse(JSON.stringify(earlier))).not.toHaveProperty('framing');
+    expect(JSON.parse(JSON.stringify(earlier.profile))).not.toHaveProperty('edgeColors');
+    expect(JSON.parse(JSON.stringify(earlier.profile))).not.toHaveProperty('emphasis');
+    expect(constrained.adjacentFraming).toEqual({ background: [0, 4], custom: [1], style: [2] });
+    expect(earlier).not.toHaveProperty('adjacentFraming');
+    expect(constrained.usedScenes).toEqual([]);
+    expect(constrained.recent).toEqual([]);
     const interleaved = await observeOwnedSample(client, owner, input, mixed);
     expect(interleaved.recent).toEqual([1, 2, 3]);
     expect(interleaved.usedScenes).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(interleaved.earlierPositions?.[0]).toContain(7);
+    expect(interleaved.framing?.set).toEqual([1, 3, 5, 7]);
+    expect(earlier).not.toHaveProperty('earlierPositions');
     // A separate upload of another SKU must see delivered creative work,
     // without mistaking another product's photos for the user's current one.
     const queries: string[][] = [];

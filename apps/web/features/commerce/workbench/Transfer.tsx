@@ -6,6 +6,7 @@ import type { CommerceGateway, CommerceTask } from '@zimage/domain';
 import { fromTask, transferDetail, type Form } from './draft';
 import { draftLink, latestDraft, lockedDraft, replaceDraft } from './storage';
 import { deadlinePassed, taskActions } from './useTask';
+import { canReplan, originalIds, replanFromOriginals } from './replan';
 import { toolFor } from './tools';
 import { Reference } from './Fields';
 import { messageOf } from './uploads';
@@ -13,7 +14,35 @@ import { Modal, Notice } from './Shell';
 import type { Navigate } from './Editor';
 import s from './workbench.module.css';
 
-export type TransferMode = 'detail' | 'reuse';
+export type TransferMode = 'detail' | 'reuse' | 'replan';
+
+async function validatedOriginals(gateway: CommerceGateway, task: CommerceTask, mode: TransferMode) {
+  if (mode !== 'replan')
+    return filterReferences(
+      gateway,
+      task,
+      mode === 'detail'
+        ? task.brief.productReferenceIds
+        : task.apparel?.logoReferenceId
+          ? [task.apparel.logoReferenceId]
+          : [],
+    );
+  const current = await gateway.get(task.id);
+  if (
+    current.id !== task.id ||
+    current.sessionId !== task.sessionId ||
+    current.revision !== task.revision ||
+    !canReplan(current)
+  )
+    throw Error('原任务已变化，请刷新后再重新策划。');
+  const ids = originalIds(current);
+  const before = originalIds(task);
+  if (ids.length !== before.length || ids.some((id, i) => id !== before[i]))
+    throw Error('原任务已变化，请刷新后再重新策划。');
+  const available = await filterReferences(gateway, current, ids);
+  if (available.length !== ids.length) throw Error('商品图或参考图已失效，请重新上传。本次未新建草稿。');
+  return available;
+}
 export const canTransfer = (task: CommerceTask) =>
   task.scene !== 'detail' &&
   task.brief.productReferenceIds.length > 0 &&
@@ -46,6 +75,7 @@ export function Transfer({
   close: () => void;
 }) {
   const detail = mode === 'detail';
+  const replan = mode === 'replan';
   const tool = detail ? 'detail' : toolFor(task.scene)!.id;
   const [existing] = useState(() => latestDraft(owner, tool));
   const [available, set] = useState<string[]>();
@@ -66,7 +96,7 @@ export function Transfer({
   useEffect(() => {
     if (!canContinue) return;
     let live = true;
-    void filterReferences(gateway, task, detail ? task.brief.productReferenceIds : logo ? [logo] : [])
+    void validatedOriginals(gateway, task, mode)
       .then((ids) => {
         if (!live) return;
         set(ids);
@@ -78,7 +108,7 @@ export function Transfer({
     return () => {
       live = false;
     };
-  }, [gateway, task, detail, logo, attempt, canContinue]);
+  }, [gateway, task, mode, attempt, canContinue]);
   function proceed() {
     if (!available || !canContinue || (over && !selection.length)) return;
     try {
@@ -86,9 +116,11 @@ export function Transfer({
         throw Error('任务状态已变化，请先刷新。');
       const previous = latestDraft(owner, tool);
       if (previous?.id !== existing?.id) throw Error('当前草稿已变化，请重新打开后核对。');
-      const form: Form = detail
-        ? transferDetail(task, selection, task.brief.productReferenceIds.length - available.length)
-        : fromTask(task, 'reuse', !!logo && includeLogo && available.includes(logo));
+      const form: Form = replan
+        ? replanFromOriginals(task)
+        : detail
+          ? transferDetail(task, selection, task.brief.productReferenceIds.length - available.length)
+          : fromTask(task, 'reuse', !!logo && includeLogo && available.includes(logo));
       replaceDraft(owner, form, existing);
       close();
       navigate(draftLink(form));
@@ -97,7 +129,10 @@ export function Transfer({
     }
   }
   return (
-    <Modal title={detail ? '用原图做 A+ 详情页' : '复用配置做新款'} onClose={close}>
+    <Modal
+      title={replan ? '用原图重新策划' : detail ? '用原图做 A+ 详情页' : '复用配置做新款'}
+      onClose={close}
+    >
       {!canContinue && existing ? (
         <>
           <Notice
@@ -120,7 +155,11 @@ export function Transfer({
         </>
       ) : (
         <>
-          {detail ? (
+          {replan ? (
+            <p>
+              重新观察本次原图，保留商品、参考图和手写要求，尽量错开已用取景。打开草稿免费，确认生成后按整组重新计费。原订单和选图保持不变。
+            </p>
+          ) : detail ? (
             <p>只带入有效商品原图和已确认的商品描述。打开草稿不扣费。</p>
           ) : (
             <p>沿用原来的模板、比例和模块顺序。请为新款上传商品图，重新填写商品和尺码资料。</p>
@@ -178,7 +217,11 @@ export function Transfer({
                 disabled={over && !selection.length}
                 className={s.primary}
               >
-                {detail && selection.length ? '带入 ' + selection.length + ' 张原图' : '打开新草稿'}
+                {replan
+                  ? '重新策划 ' + task.slots.length + ' 张'
+                  : detail && selection.length
+                    ? '带入 ' + selection.length + ' 张原图'
+                    : '打开新草稿'}
               </button>
             </>
           ) : (

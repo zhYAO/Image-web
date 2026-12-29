@@ -1,5 +1,6 @@
 import {
   APLUS_SPECS,
+  allowsOverheadCamera,
   automaticCaption,
   candidateDirections,
   planShot,
@@ -20,7 +21,14 @@ import {
   type PackageOrderView,
 } from '@zimage/domain';
 import { assignSlotIds, idsFor, titleFor, usesPhoto, type Form, type Photo } from './draft';
-import { allocateScenes, groupProblem, needsSplit, splitProducts, evidenceFor } from './groups';
+import {
+  allocateScenes,
+  groupProblem,
+  needsSplit,
+  splitProducts,
+  evidenceFor,
+  preferFraming,
+} from './groups';
 
 import { examples } from './set-examples';
 export { examples };
@@ -56,7 +64,9 @@ export const customExample = (form: Form, i: number) => {
   const legacy = form.previousPlan?.editor?.direction && !form.previousPlan.editor.direction.cameraVersion;
   const cameraText = [form.description, form.set.source === 'custom' ? form.set.prompt : ''].join('。');
   const flexibleAngle =
-    shootConflict(cameraText + '。俯拍') || /只(?:能|要)?平视|固定机位|保持原图机位/u.test(cameraText);
+    form.previousPlan && form.previousPlan.editor?.direction?.cameraVersion !== 4
+      ? shootConflict(cameraText + '。俯拍') || /只(?:能|要)?平视|固定机位|保持原图机位/u.test(cameraText)
+      : !allowsOverheadCamera(cameraText);
   const captions = legacy
     ? ['场景全貌', '轮廓近景', '可见细节', '空间关系']
     : ['场景全貌', '环境远景', '可见细节', flexibleAngle ? '光影与留白' : '俯视与光影'];
@@ -165,22 +175,46 @@ function referencePositions(ids: string[], before?: Record<string, number>) {
 
 // Keep the original comparison set when one shot is edited. The explicit
 // override applies to that shot only, leaving all other choices in place.
-export function usesDraftScenes(form: Form, root: Photo) {
-  const { set } = form;
+export function freshDirection(form: Form) {
   return (
-    form.tool === 'product-set' &&
     !form.taskId &&
     !form.revision &&
     !form.previousPlan &&
     !form.family &&
     !form.manual &&
     form.variant === undefined &&
-    !form.reservedScenes &&
+    !form.reservedScenes
+  );
+}
+
+export function usesDraftScenes(form: Form, root: Photo) {
+  const { set } = form;
+  return (
+    freshDirection(form) &&
+    form.tool === 'product-set' &&
     form.creativeMain !== false &&
     root.role === 'product' &&
     (!root.purpose || root.purpose === 'primary') &&
     (set.mode !== 'custom' || (set.source === 'recommended' && set.sceneIndex === -1))
   );
+}
+
+export function cameraScope(form: Form) {
+  if (!freshDirection(form)) return;
+  if (form.tool === 'detail') return 'detail' as const;
+  if (form.tool === 'clone' && form.clone.mode === 'style') return 'style' as const;
+  if (form.tool === 'product-set' && form.set.mode === 'custom' && form.set.source !== 'recommended')
+    return form.set.source;
+}
+
+export function proposeDraftCamera(form: Form, root: Photo, peers: number[][]) {
+  const scope = cameraScope(form);
+  if (!scope || !root.report || form.alternatives) return;
+  if (form.tool === 'product-set' && form.set.edits.custom.some((v) => v.trim())) return;
+  const observed = { ...root, otherDraftCameras: { scope, variants: peers.map((p) => p[0]!) } };
+  return [
+    automaticDirection({ ...form, description: root.facts ?? form.description }, observed, 1, false).variant,
+  ];
 }
 
 function automaticDirection(
@@ -190,19 +224,51 @@ function automaticDirection(
   automatic: boolean,
   otherDraftScenes?: number[][],
 ) {
-  const used = otherDraftScenes?.length
-    ? [...new Set([...otherDraftScenes.flat(), ...(root.report?.usedScenes ?? [])])]
-    : root.report?.usedScenes;
-  const choices = candidateDirections(
-    root.report?.profile,
-    draft.description,
-    root.key,
-    root.report?.recent,
-    used,
+  const prior = draft.previousPlan ? undefined : root.priorShoot;
+  const positionHistory = root.report?.positionScenes;
+  const positions =
+    automatic && prior?.scenes.length
+      ? Array.from({ length: 5 }, (_, i) => {
+          const n = prior.scenes[i];
+          const row = positionHistory?.[i] ?? [];
+          return n == null ? row : [...new Set([n, ...row])];
+        })
+      : positionHistory;
+  const priorScenes = prior?.scenes.filter((n) => n !== null) ?? [];
+  const used =
+    otherDraftScenes?.length || priorScenes.length
+      ? [
+          ...new Set([
+            ...(otherDraftScenes?.flat() ?? []),
+            ...priorScenes,
+            ...(root.report?.usedScenes ?? []),
+          ]),
+        ]
+      : root.report?.usedScenes;
+  const cameras = root.otherDraftCameras;
+  const peers =
+    cameras && cameras.scope === cameraScope(draft) ? cameras.variants : otherDraftScenes?.map((s) => s[0]!);
+  // Carry the selected source even if it fell outside the history window.
+  const recent = prior ? [prior.variants[0]!, ...(root.report?.recent ?? [])] : root.report?.recent;
+  const choices = preferFraming(
+    draft,
+    root,
+    candidateDirections(root.report?.profile, draft.description, root.key, recent, used),
+    prior ? [...new Set([...prior.variants, ...(peers ?? [])])] : peers,
   );
   const proposed =
-    draft.variant === undefined && automatic && (root.report?.positionScenes || otherDraftScenes?.length)
-      ? allocateScenes(choices, count, used ?? [], root.report?.positionScenes, otherDraftScenes)
+    draft.variant === undefined &&
+    automatic &&
+    (positions || root.report?.earlierPositions || root.report?.otherPositions || otherDraftScenes?.length)
+      ? allocateScenes(
+          choices,
+          count,
+          used ?? [],
+          positions,
+          otherDraftScenes,
+          root.report?.earlierPositions,
+          root.report?.otherPositions,
+        )
       : undefined;
   return {
     variant: draft.variant ?? proposed?.variant ?? choices[0]!,
@@ -404,6 +470,16 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       plan.scene === 'product-set' || sampleScene,
       usesDraftScenes(draft, root) && root.report ? root.otherDraftScenes : undefined,
     );
+    const cameraVersion = previous ? previous.cameraVersion : 4;
+    const assignment =
+      previous && sameSubject ? previous.arrangement : (draft.arrangement ?? proposed?.arrangement);
+    const arrangement =
+      cameraVersion === 4 &&
+      (plan.scene === 'product-set' || sampleScene) &&
+      assignment?.[0] === variant &&
+      assignment.length === plan.slots.length
+        ? assignment
+        : undefined;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,
@@ -419,9 +495,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       keepMood: draft.keepMood !== false,
       orientation: draft.orientation ?? 'auto',
       variant,
-      cameraVersion: draft.previousPlan?.editor?.direction
-        ? draft.previousPlan.editor.direction.cameraVersion
-        : 3,
+      cameraVersion,
+      arrangement,
       avoidScenes:
         tool === 'product-set'
           ? previous && sameSubject
@@ -448,23 +523,36 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
 export function shootText(plan: CommercePlan, index: number) {
   const slot = plan.slots[index]!,
     shot = slot.shoot!;
-  const { art, macro, userFrame } = shotCamera(plan.brief, slot, plan.slots);
+  const { art, macro, userFrame, explicit, view } = shotCamera(plan.brief, slot, plan.slots);
   if (shot.source === 'white') return '白底 · 完整轮廓与自然接触阴影';
   if (shot.source === 'faithful') return '按对应的参考图复刻构图、景深、光向和比例';
   const free = shot.source === 'sample' || shot.source === 'suggested';
-  const frame = userFrame
-    ? '按指定机位与构图'
-    : macro
-      ? '放大已知局部，保留相邻结构'
-      : shot.staging?.kind === 'study'
-        ? '完整呈现实物与部件位置'
-        : art.frame;
+  const frame = view
+    ? explicit + art.frame
+    : userFrame
+      ? '按指定机位与构图'
+      : macro
+        ? '放大已知局部，保留相邻结构'
+        : shot.staging?.kind === 'study'
+          ? '完整呈现实物与部件位置'
+          : art.frame;
+  const scene = free
+    ? art.scene
+    : !view
+      ? '保留指定环境和光影'
+      : shot.source === 'background'
+        ? '保留原空间和光向'
+        : shot.source === 'style'
+          ? view.fixed
+            ? '沿用参考光色，按指定构图'
+            : '提取参考光色，重新布景'
+          : '按指定画面要求拍摄';
   return [
     art.name,
-    free ? art.scene : '保留指定环境和光影',
+    scene,
     frame,
-    free ? art.lighting : '',
-    shot.limited ? '只展示清楚的外观' : art.detail,
+    free && !view?.keepLight ? art.lighting : '',
+    shot.limited ? '只展示清楚的外观' : view && frame.includes(art.detail) ? '' : art.detail,
   ]
     .filter(Boolean)
     .join(' · ');

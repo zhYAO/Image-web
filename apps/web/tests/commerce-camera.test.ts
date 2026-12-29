@@ -1,0 +1,752 @@
+import { describe, expect, it } from 'vitest';
+import {
+  commercePlanSchema,
+  compileCommerceSlot,
+  planShot,
+  shotCamera,
+  type CommercePlan,
+  type SampleProfile,
+} from '@zimage/domain';
+import { draft, id, completed } from './workbench-fixtures';
+import { buildPlan, shootText } from '@/features/commerce/workbench/plans';
+import { allocateScenes, splitProducts } from '@/features/commerce/workbench/groups';
+import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
+import { chargeableSlots } from '@/features/commerce/workbench/billing';
+
+const observed: SampleProfile = {
+  version: 1,
+  fingerprint: 'a'.repeat(32),
+  structure: '722020202024027f',
+  geometry: { axis: 'vertical', busy: false },
+  contrast: 'high',
+  tone: 'cool',
+  ground: 'mixed',
+  clarity: 'usable',
+  light: 'mid',
+  angle: 'even',
+  palette: ['32327c'],
+};
+function sample() {
+  const form = draft();
+  form.description = '';
+  form.photos[0]!.report = { profile: { ...observed }, recent: [], historyAvailable: true };
+  return form;
+}
+function fixed(source: 'custom' | 'background') {
+  const form = sample();
+  Object.assign(form.set, {
+    mode: 'custom',
+    source,
+    count: 4,
+    prompt: source === 'background' ? '' : '夜晚霓虹，深蓝街景与洋红色边缘光，禁止白底，不要展台，不出现人。',
+  });
+  if (source === 'background') form.photos.push(refPhoto(id(), 'background', 1));
+  return form;
+}
+const rendered = (p: CommercePlan) =>
+  p.slots.map((s) => compileCommerceSlot(p.brief, s, p.templateId, p.slots));
+function camera(p: CommercePlan, i: number) {
+  return shotCamera(p.brief, p.slots[i]!, p.slots);
+}
+
+describe('requested pictures differ beyond color, environment numbers and generic boilerplate', () => {
+  it.each(['background', 'custom'] as const)(
+    'separates %s by four physical compositions and stages them before the product lock',
+    (source) => {
+      const form = fixed(source);
+      for (let v = 0; v < 16; v++) {
+        form.variant = v;
+        const p = buildPlan(form);
+        const prompts = rendered(p);
+        expect(p.editor!.direction!.cameraVersion).toBe(4);
+        expect(prompts[0]).toMatch(/七成|四分之三|八成/);
+        expect(prompts[1]).toMatch(/仅占.{0,10}(三成|四分之一)/);
+        expect(prompts[2]).toMatch(/局部特写.+出框/);
+        expect(prompts[3]).toMatch(/俯视.+(地平线|立面)/);
+        expect(prompts.every((s) => !s.includes('锁定可见侧'))).toBe(true);
+        for (const [i, text] of prompts.entries()) {
+          const { art } = camera(p, i);
+          expect(shootText(p, i)).toContain(art.frame);
+          expect(text.slice(0, 230)).toContain(art.frame);
+          expect(text).not.toMatch(/纯白无缝|摄影棚|商品放在/);
+          if (source === 'custom') {
+            expect(text).toContain(form.set.prompt);
+            expect(text).toContain('严格无人');
+          } else expect(text).toContain('禁止替换空间');
+        }
+      }
+    },
+  );
+  it('changes the actual composition and subject evidence on repeat work even with a locked background', () => {
+    const f = fixed('background');
+    const hist: number[] = [];
+    const rows = Array.from({ length: 4 }, () => {
+      Object.assign(f.photos[0]!.report!, { framing: { background: [...hist] } });
+      const p = buildPlan(f);
+      hist.unshift(p.editor!.direction!.variant);
+      return p.slots.map((_, i) => camera(p, i).art.frame);
+    });
+    for (let i = 0; i < 4; i++) expect(new Set(rows.map((r) => r[i])).size).toBe(4);
+    f.variant = hist[3];
+    expect(buildPlan(f).editor!.direction!.variant).toBe(hist[3]);
+  });
+  it.each(['background', 'custom'] as const)(
+    'changes viewpoint and shooting distance instead of sliding the subject across the same %s set',
+    (source) => {
+      const f = fixed(source);
+      const report = f.photos[0]!.report!;
+      // Ignore composition labels, lateral placement, colors and lighting.
+      // A new setting number alone must not count as another camera.
+      const heights = (p: CommercePlan) =>
+        [0, 1, 3].map((i) => {
+          const frame = camera(p, i).art.frame;
+          if (i === 3) return frame.match(/约[^，]+?度/u)?.[0];
+          return frame.split('，')[0]!.replace(/由实物(?:中段|前侧)平视/u, '平视');
+        });
+      const scale = (p: CommercePlan) =>
+        [0, 1, 3].map((i) => camera(p, i).art.frame.match(/占(?:可用)?画幅约([^，]+)/u)?.[1]);
+      for (let previous = 0; previous < 16; previous++) {
+        const a = buildPlan({ ...f, variant: previous });
+        report.framing = { [source]: [previous] };
+        const b = buildPlan(f);
+        expect(heights(b).every((v, i) => v && v !== heights(a)[i])).toBe(true);
+        expect(scale(b).filter((v, i) => v && v !== scale(a)[i]).length).toBeGreaterThanOrEqual(2);
+        expect(camera(b, 2).view?.focus).not.toBe(camera(a, 2).view?.focus);
+        // The same rule must hold when the full view is the only purchased slot.
+        f.set.count = 1;
+        expect(camera(buildPlan(f), 0).art.frame).toEqual(camera(b, 0).art.frame);
+        f.set.count = 4;
+      }
+    },
+  );
+  it('leaves different physical arrangements even with six identical samples and the same backdrop', () => {
+    const f = fixed('background');
+    f.photos.unshift(
+      ...Array.from({ length: 5 }, (_, i) => ({
+        ...refPhoto(id(), 'product', i + 1),
+        report: f.photos[0]!.report,
+      })),
+    );
+    const children = splitProducts(f).map((g) => buildPlan(g));
+    for (let i = 0; i < 4; i++) {
+      const frames = children.map((p) => camera(p, i).art.frame);
+      expect(new Set(frames).size).toBe(6);
+    }
+    expect(
+      splitProducts({ ...f, photos: [...f.photos].reverse() })
+        .reverse()
+        .map((g) => rendered(buildPlan(g))),
+    ).toEqual(children.map(rendered));
+  });
+  it('does not reduce a locked angle or a multi-piece set to the same full-length shot', () => {
+    for (const constraint of [
+      '完整展示，禁止近景，只拍平视',
+      '不要俯拍，不要微距',
+      '保持原图角度，不旋转',
+      'full product in frame, no close-ups, eye-level only',
+    ]) {
+      const f = fixed('background');
+      f.description = constraint;
+      f.photos[0]!.pieces = 2;
+      const p = buildPlan(f);
+      expect(rendered(p).join('')).not.toMatch(/大角度俯视|局部特写|主动让|仰拍|俯视平铺/);
+      expect(new Set(p.slots.map((s, i) => camera(p, i).art.frame))).toHaveLength(4);
+    }
+  });
+  it('honours locked composition, spacing and negative instructions without adding a competing shot', () => {
+    const f = fixed('custom');
+    f.set.prompt = '原图位置和固定构图，居中，保持原比例，占画面六成，禁止特写。';
+    const prompts = rendered(buildPlan(f));
+    expect(prompts.join('')).not.toMatch(/三分|三成|四成|七成|八成|俯视|局部特写/);
+    f.set.prompt = '只拍低机位，主体居右，完整展示。';
+    expect(rendered(buildPlan(f)).join('')).not.toMatch(/平视|大角度俯视|左侧约|取景居中|局部特写/);
+  });
+  it('keeps a fixed camera at the requested background and does not discard a locked reference angle', () => {
+    for (const constraint of ['机位固定', '保持原图机位', '不要移动相机', 'keep the camera still']) {
+      const f = fixed('background');
+      f.description = constraint;
+      const plan = buildPlan(f);
+      expect(plan.slots[3]!.role).toBe('光影与留白');
+      const text = rendered(plan);
+      for (const prompt of text) {
+        expect(prompt).toContain(constraint);
+        expect(prompt).not.toMatch(/空间内移动相机|调整视角|大角度俯视|从实物底缘附近微仰|斜上方约/);
+      }
+    }
+    const clone = draft('clone');
+    clone.clone.mode = 'style';
+    clone.description = '相机位置不变，锁定原图角度';
+    expect(rendered(buildPlan(clone)).join('')).not.toMatch(/舍弃参考的主体位置|调整视角/);
+  });
+  it('does not turn an explicit request to vary a composition into a camera lock', () => {
+    for (const instruction of [
+      '不要固定机位，不要沿用原图构图。每张都要有区别。',
+      '不必保持原图角度或原图构图，保留商品原色。',
+      'Do not keep the same composition. Avoid a fixed camera.',
+    ]) {
+      const f = fixed('background');
+      f.description = instruction;
+      const plan = buildPlan(f);
+      expect(plan.slots[3]!.role).toBe('俯视与光影');
+      expect(camera(plan, 2).macro).toBe(true);
+      expect(rendered(plan)[3]).toMatch(/大角度俯视/);
+      expect(rendered(plan).join('')).not.toContain('锁定指定空间、原有光向和构图');
+    }
+    const fixedFrame = fixed('background');
+    fixedFrame.description = '不要改变原图机位，保持原图构图。';
+    expect(rendered(buildPlan(fixedFrame)).join('')).toContain('锁定指定空间、原有光向和构图');
+  });
+  it('handles common high and low camera instructions without treating light or a stand as a viewpoint', () => {
+    for (const constraint of ['不要高角度拍摄', '不允许低角度取景', '禁止从上往下拍', '不要低视点']) {
+      const f = fixed('custom');
+      f.description = constraint;
+      expect(rendered(buildPlan(f)).join('')).not.toMatch(
+        /大角度俯视|空间内移动相机|镜头放低|附近微仰|斜上方约|贴地望向/,
+      );
+    }
+    const f = fixed('custom');
+    f.description = '低角度支架，保留高角度光源。';
+    expect(buildPlan(f).slots[3]!.shoot?.camera?.angle).toBeUndefined();
+    f.description = '从下往上拍。';
+    expect(buildPlan(f).slots[0]!.shoot?.camera?.angle).toBe('low');
+    f.description = '禁止高角度拍摄，但必须鸟瞰。';
+    expect(() => rendered(buildPlan(f))).toThrow(/冲突|俯拍/);
+  });
+  it('reinforces the two failed angles with visible anchors and obeys a single-shot override', () => {
+    const f = sample();
+    f.photos[0]!.report!.profile.geometry = { axis: 'diagonal', busy: false };
+    const p = buildPlan(f);
+    const [vertical, horizontal] = rendered(p);
+    expect(vertical).toMatch(/两端.+上下|上端.+下端/);
+    expect(horizontal).toMatch(/两端.+同一水平线/);
+    expect(camera(p, 1).expectedAxis).toBe('horizontal');
+    f.description = '保持原图摆放，禁止旋转。';
+    expect(rendered(buildPlan(f)).join('')).not.toMatch(/两端.+同一水平线|长边与画面下沿平行/);
+    const h = fixed('custom');
+    h.set.edits.custom = ['低机位，杯子完整居右', '左侧俯拍，保留杯盖', '极近景聚焦按钮和红色面层交界'];
+    const instructions = rendered(buildPlan(h));
+    expect(instructions[0]).toMatch(/上缘.+(窄|线)/);
+    expect(instructions[1]).not.toMatch(/环境占画面/);
+    expect(instructions[2]).toContain('按钮和红色面层交界');
+  });
+  it('treats style as a new set design and faithful as a fixed reference, including duplicate styles and no subject', () => {
+    const d = draft('clone', 2);
+    d.photos.unshift(refPhoto(id(), 'product'));
+    d.clone.mode = 'style';
+    const p = buildPlan(d);
+    const [context, balance] = rendered(p);
+    expect(context).toMatch(/仅占.{0,10}(三成|四分之一)/);
+    expect(balance).toMatch(/视觉平衡/);
+    expect([context, balance].every((s) => s?.includes('重新布景'))).toBe(true);
+    d.clone.mode = 'faithful';
+    expect(rendered(buildPlan(d)).every((s) => s.includes('高度复刻') && !s.includes('重新布景'))).toBe(true);
+    d.photos.shift();
+    d.clone.mode = 'style';
+    expect(rendered(buildPlan(d)).every((s) => s.includes('唯一') && !s.includes('清空原有商品'))).toBe(true);
+  });
+  it('keeps one series across a pair of A+ canvases, gives each module evidence and obeys copy-only billing', () => {
+    const d = draft('detail');
+    d.description = '红色随行杯，深色杯盖，盖侧有黑色按钮。';
+    d.detail.advanced = true;
+    d.detail.modules = detailPreset(16);
+    const task = completed(d);
+    const p = buildPlan(fromTask(task, 'adjust'));
+    const rows = rendered(p);
+    expect(rows[1]).toMatch(/局部焦点是「深色杯盖」/);
+    expect(rows[2]).toContain('盖侧有黑色按钮');
+    expect(new Set(p.slots.slice(0, 16).map((_, i) => camera(p, i).art.frame))).toHaveLength(16);
+    expect(new Set(p.slots.map((_, i) => camera(p, i).art.lighting))).toHaveLength(1);
+    for (let i = 0; i < 16; i++) expect(camera(p, i).art).toEqual(camera(p, i + 16).art);
+    const adjusted = fromTask(task, 'adjust');
+    Object.assign(adjusted.detail.modules[1]!, { mode: 'exact', text: '杯盖' });
+    expect(chargeableSlots(adjusted, buildPlan(adjusted))).toEqual([]);
+  });
+  it('keeps old frozen plans stable and limits a change to its own image', () => {
+    const d = fixed('background');
+    const task = completed(d);
+    const adjustment = fromTask(task, 'adjust');
+    const pos = task.slots[2]!.id;
+    adjustment.alternatives = { [pos]: (task.editor!.direction!.variant + 1) % 16 };
+    const changed = buildPlan(adjustment);
+    expect(chargeableSlots(adjustment, changed)).toEqual([pos]);
+    const legacy = structuredClone(task);
+    legacy.editor!.direction!.cameraVersion = 3;
+    legacy.slots.forEach((s, i) => {
+      s.shoot = planShot(legacy, s, i);
+    });
+    const restored = buildPlan(fromTask(legacy, 'adjust'));
+    expect(restored.slots).toEqual(legacy.slots);
+    expect(rendered(restored)).toEqual(rendered(legacy));
+    expect(rendered(legacy)).not.toEqual(rendered(task));
+    task.slots[0]!.shoot!.staging!.revision = 3;
+    expect(commercePlanSchema.safeParse(task).success).toBe(false);
+  });
+});
+
+describe('independent axes under hard camera and brand constraints', () => {
+  it('uses the subject shape and contrast even when multiple sellers choose exactly the same environment', () => {
+    const subjects: Partial<SampleProfile>[] = [
+      { tone: 'warm', contrast: 'high', ground: 'light' },
+      { tone: 'cool', contrast: 'soft', ground: 'mixed' },
+      { tone: 'neutral', geometry: { axis: 'diagonal', busy: false } },
+      { tone: 'warm', geometry: { axis: 'horizontal', busy: true } },
+      { tone: 'neutral', geometry: { axis: 'balanced', busy: false } },
+    ];
+    for (const variant of [0, 4, 9, 14]) {
+      const plans = subjects.map((p) => {
+        const d = sample();
+        d.variant = variant;
+        Object.assign(d.photos[0]!.report!.profile, p);
+        return buildPlan(d);
+      });
+      for (let i = 0; i < 5; i++) {
+        expect(new Set(plans.map((p) => camera(p, i).art.frame)).size).toBeGreaterThanOrEqual(4);
+        expect(new Set(plans.map((p) => camera(p, i).art.lighting)).size).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+  it('keeps a mandatory landmark visible rather than cutting off the specified end of the product', () => {
+    const d = sample();
+    d.set.mode = 'compact';
+    d.description = '只取鞋头向右、鞋跟向左的一只旧鞋';
+    d.orientation = 'toe-right';
+    const p = buildPlan(d);
+    expect(rendered(p).every((s) => s.includes('鞋头在画面右侧') && !s.includes('局部特写'))).toBe(true);
+    expect(camera(p, 1).art.frame).not.toBe(camera(p, 0).art.frame);
+  });
+  it('does not override a written background, an explicitly retained camera, or a shot written solely as a negative', () => {
+    const d = sample();
+    d.description = '整组纯黑背景，原图机位不变，保持居中，保持光向。';
+    expect(rendered(buildPlan(d)).join('')).not.toMatch(/风格方向|上方约六十度|重心略靠|三分交点|局部特写/);
+    d.description = '保持原图角度和原图位置，全部完整入镜。';
+    expect(rendered(buildPlan(d)).join('')).not.toMatch(/三分交点|三成|四成|上方约六十度|局部特写/);
+    d.description = '不要俯拍，不要道具，画面中不要人。';
+    const prompts = rendered(buildPlan(d));
+    expect(prompts.join('')).not.toMatch(/大角度俯视|主动添加|拍摄道具|正上方垂直/);
+    expect(prompts.every((s) => s.includes('严格无人'))).toBe(true);
+  });
+  it('resolves global restrictions in both Chinese and English without suppressing a compatible shot', () => {
+    const d = sample();
+    d.description = '不要任何近景或特写，不得改变摆放。';
+    expect(rendered(buildPlan(d)).join('')).not.toMatch(/局部特写|上方约六十度/);
+    d.description = 'No close-ups. Keep the original angle. No people or props.';
+    expect(rendered(buildPlan(d)).join('')).not.toMatch(/局部特写|上方约六十度|镜头放低|俯视画面/);
+    d.description = '夜景，禁止使用白底，保持原物朝向。';
+    expect(rendered(buildPlan(d)).every((s) => s.includes('低调暗场'))).toBe(true);
+    d.description = '所有图居中且不能裁切。';
+    d.set.edits.listing = ['杯子完整居右'];
+    expect(() => buildPlan(d)).toThrow(/位置|居中/);
+  });
+  it('ignores inactive negatives and accepts a change to a single explicitly controlled shot without leaking defaults', () => {
+    const d = sample();
+    d.set.edits.listing[1] = '只使用窗边自然光，禁止俯拍和特写。';
+    expect(rendered(buildPlan(d))[1]).not.toMatch(/上方约六十度|局部特写|风格方向/);
+    d.set.edits.listing[1] = '不要居左，改为居右。';
+    expect(rendered(buildPlan(d))[1]).toContain('右侧约三分之二');
+    d.set.edits.listing[1] = '保持原图摆放，不要低角度。';
+    expect(rendered(buildPlan(d))[1]).not.toMatch(/上方约六十度|背景水平线贴近/);
+  });
+  it('catches identical manual shots hidden in whitespace and punctuation before the price is accepted', () => {
+    const d = fixed('background');
+    d.set.edits.custom = ['正面平视，构图居中。', ' 正面平视,  构图居中 '];
+    expect(() => buildPlan(d)).toThrow(/相同|重复/);
+    d.set.edits.custom = ['深色反光', '浅色反光'];
+    expect(buildPlan(d).slots).toHaveLength(4);
+  });
+  it('does not invent unseen faces or request a macro against a limited photo or confirmed bundle', () => {
+    const d = sample();
+    d.photos[0]!.report!.profile.clarity = 'limited';
+    d.set.edits.listing[0] = '只拍局部微距';
+    expect(() => buildPlan(d)).toThrow(/清晰|清楚|补充/);
+    d.photos[0]!.report!.profile.clarity = 'usable';
+    d.photos[0]!.pieces = 3;
+    expect(() => buildPlan(d)).toThrow(/多件|套装/);
+    d.set.edits.listing[0] = '完整合照';
+    expect(rendered(buildPlan(d)).every((s) => s.includes('实物共3件') && !s.includes('局部特写'))).toBe(
+      true,
+    );
+  });
+});
+
+it('does not loop back to the first hero after three other sets, including mixed counts and unrelated history', () => {
+  for (const initial of ['listing', 'compact'] as const) {
+    const d = sample();
+    const report = d.photos[0]!.report!;
+    const rows: number[][] = [];
+    const texts = new Set<string>();
+    for (let i = 0; i < 8; i++) {
+      d.set.mode = i === 0 ? initial : 'compact';
+      report.recent = rows.slice(0, 3).map((row) => row[0]!);
+      report.usedScenes = [...new Set([...rows.slice(0, 3).flat(), (i + 2) % 16, (i + 4) % 16])];
+      report.positionScenes = Array.from({ length: 5 }, (_, k) =>
+        rows.slice(0, 3).flatMap((row) => (row[k] === undefined ? [] : [row[k]!])),
+      );
+      Object.assign(report, {
+        earlierPositions: Array.from({ length: 5 }, (_, k) =>
+          rows.slice(3).flatMap((row) => (row[k] === undefined ? [] : [row[k]!])),
+        ),
+        framing: { set: rows.map((row) => row[0]) },
+      });
+      const p = buildPlan(d);
+      const now = p.slots.map((s) => s.shoot!.environment);
+      expect(rows.map((r) => r[0])).not.toContain(now[0]);
+      for (const text of rendered(p)) {
+        expect(texts.has(text)).toBe(false);
+        texts.add(text);
+      }
+      rows.unshift(now);
+    }
+  }
+});
+
+it('rejects the old camera cycle even when the current order would use fewer seen settings', () => {
+  const d = sample();
+  d.set.mode = 'compact';
+  const report = d.photos[0]!.report!;
+  report.positionScenes = [[1, 2, 5], [3, 6, 9], [1, 4, 7], [], []];
+  report.usedScenes = [1, 2, 5, 3, 6, 9, 4, 7];
+  const prior = buildPlan(d).slots.map((s) => s.shoot!.environment);
+  Object.assign(report, { earlierPositions: prior.map((n) => [n]) });
+  const changed = buildPlan(d);
+  expect(changed.slots.map((s, i) => s.shoot!.environment === prior[i])).toEqual([false, false, false]);
+  d.variant = prior[0];
+  expect(buildPlan(d).slots[0]!.shoot!.environment).toBe(prior[0]);
+});
+
+it('has a physical alternative in both halves of the direction chooser, including a sloping flatlay and a fixed location', () => {
+  const slant = sample();
+  slant.photos[0]!.report!.profile.geometry = { axis: 'diagonal', busy: false };
+  for (const d of [slant, fixed('background'), fixed('custom')]) {
+    const sets = Array.from({ length: 16 }, (_, v) => buildPlan({ ...d, variant: v }));
+    for (let i = 0; i < sets[0]!.slots.length; i++) {
+      const frames = sets.map((p) => camera(p, i).art.frame);
+      expect(new Set(frames)).toHaveLength(16);
+      for (let j = 0; j < 8; j++) {
+        const stripPosition = (s: string) => s.replace(/[左右上下]/gu, '');
+        expect(stripPosition(frames[j]!)).not.toBe(stripPosition(frames[j + 8]!));
+      }
+    }
+  }
+});
+
+it('prioritizes the same product if older unrelated orders used nearly every environment', () => {
+  const d = sample();
+  d.set.mode = 'compact';
+  const r = d.photos[0]!.report!;
+  r.positionScenes = [[], [], [], [], []];
+  r.usedScenes = Array.from({ length: 16 }, (_, i) => i);
+  const old = buildPlan(d).slots.map((s) => s.shoot!.environment);
+  Object.assign(r, {
+    earlierPositions: old.map((n) => [n]),
+    otherPositions: old.map((n) => r.usedScenes!.filter((v) => v !== n)),
+  });
+  const next = buildPlan(d);
+  expect(next.slots.every((s, i) => s.shoot!.environment !== old[i])).toBe(true);
+  Object.assign(r, { earlierPositions: [[], [], []], otherPositions: old.map((n) => [n]) });
+  expect(buildPlan(d).slots.every((s, i) => s.shoot!.environment !== old[i])).toBe(true);
+});
+
+it('can free a scarce scene for the only slot that needs it and preserve that assignment across billing and refresh', () => {
+  const d = sample();
+  const all = Array.from({ length: 16 }, (_, i) => i);
+  const permitted = [[2, 4], [4], [5], [1], [3]];
+  const report = d.photos[0]!.report!;
+  report.positionScenes = [[], [], [], [], []];
+  Object.assign(report, {
+    earlierPositions: permitted.map((allow) => all.filter((n) => !allow.includes(n))),
+  });
+  const first = completed(d);
+  const chosen = [2, 4, 5, 1, 3];
+  expect(first.slots.map((s) => s.shoot!.environment)).toEqual(chosen);
+  const reload = fromTask(JSON.parse(JSON.stringify(first)), 'adjust');
+  expect(chargeableSlots(reload, buildPlan(reload))).toEqual([]);
+  const third = first.slots[2]!.id;
+  reload.alternatives = { [third]: 12 };
+  const changed = buildPlan(reload);
+  expect(chargeableSlots(reload, changed)).toEqual([third]);
+  expect(changed.slots.filter((s) => s.id !== third).map((s) => s.shoot!.environment)).toEqual([2, 4, 1, 3]);
+  const fresh = buildPlan({ ...d, variant: 7 });
+  expect(fresh.slots[0]!.shoot!.environment).toBe(7);
+  const invalid = structuredClone(first);
+  Object.assign(invalid.editor!.direction!, { arrangement: [2, 2, 5, 1, 3] });
+  expect(commercePlanSchema.safeParse(invalid).success).toBe(false);
+});
+
+describe('camera constraints on independently priced scenes', () => {
+  it('keeps the set and the light when replacing one detail module', () => {
+    const form = draft('detail');
+    form.description = '暖红色杯体，深色杯盖。';
+    form.detail.modules = detailPreset(5);
+    const task = completed(form);
+    const adjusted = fromTask(task, 'adjust');
+    const id = task.slots[1]!.id;
+    adjusted.alternatives = { [id]: (task.editor!.direction!.variant + 1) % 16 };
+    const changed = buildPlan(adjusted);
+    expect(chargeableSlots(adjusted, changed)).toEqual([id]);
+    for (const s of changed.slots) {
+      const first = task.slots[0]!.shoot!;
+      expect(s.shoot).toMatchObject({
+        environment: first.environment,
+        light: first.light,
+        surface: first.surface,
+      });
+    }
+    expect(camera(changed, 1).art.frame).not.toEqual(camera(task, 1).art.frame);
+  });
+  it.each([
+    '禁用白底，禁用俯拍。',
+    '非白底，勿俯拍。',
+    '无白底，不要顶拍。',
+    'Avoid a white background and avoid overhead shots.',
+  ])('does not lock a forbidden backdrop or use a prohibited angle for %s', (description) => {
+    const d = sample();
+    d.description = description;
+    const rows = rendered(buildPlan(d));
+    expect(rows.every((row) => row.includes('风格方向'))).toBe(true);
+    expect(rows.join('')).not.toMatch(/大角度俯视|斜上方向下|视轴垂直向下/);
+  });
+  it.each(['no crop, no people or props', '不得裁剪，也不要道具和人物'])(
+    'respects whole-product and linked exclusions for %s',
+    (description) => {
+      const d = sample();
+      d.description = description;
+      const rows = rendered(buildPlan(d));
+      expect(rows.join('')).not.toMatch(/主动让其余部分出框|自然接触/);
+      expect(rows.every((row) => row.includes('严格无人'))).toBe(true);
+    },
+  );
+  it('never places a distant skyline into the high-angle flat surface, even under night lighting', () => {
+    const d = sample();
+    d.description = '夜色，深蓝色光影';
+    const settings = new Set<string>();
+    for (let variant = 0; variant < 16; variant++) {
+      d.variant = variant;
+      const p = buildPlan(d);
+      const graphic = camera(p, 1);
+      settings.add(graphic.art.scene);
+      expect(graphic.art.scene).not.toMatch(/地平线|立面|长廊|远|天际线|透视|拱门/);
+      expect(graphic.art.scene).toMatch(/表面|平面|承托面/);
+      expect(graphic.art.lighting).not.toMatch(/远景|散景|光斑/);
+    }
+    expect(settings.size).toBeGreaterThanOrEqual(8);
+  });
+});
+
+it('prefers the least recently seen scene if every position has been used, without unbounded allocation', () => {
+  const all = Array.from({ length: 16 }, (_, i) => i);
+  const recent = all.filter((n) => n < 8);
+  const earlier = all.filter((n) => n >= 8);
+  const last = [12, 14, 15];
+  const seen = last.map((n) => [...earlier.filter((i) => i !== n), n]);
+  expect(allocateScenes(all, 3, all, [recent, recent, recent], [], [], seen).sequence).toEqual(last);
+  expect(() => allocateScenes(all, 30, [], [], [], [], seen)).toThrow(/张数/);
+  expect(() => allocateScenes([], 1, [], [], [], [], seen)).toThrow(/拍摄方向/);
+});
+
+it('changes the actual photographic treatment for two similar warm studio silhouettes without recoloring or printing their swatches', () => {
+  const red = sample(),
+    honey = sample();
+  for (const d of [red, honey]) {
+    d.variant = 3;
+    Object.assign(d.photos[0]!.report!.profile, {
+      tone: 'warm',
+      ground: 'light',
+      angle: 'left',
+      contrast: 'high',
+    });
+  }
+  red.photos[0]!.report!.profile.palette = ['903030', 'b03030'];
+  honey.photos[0]!.report!.profile.palette = ['d09030', 'f0b050'];
+  const a = buildPlan(red),
+    b = buildPlan(honey);
+  for (const [i, s] of a.slots.entries()) {
+    expect(s.shoot!.environment).toBe(b.slots[i]!.shoot!.environment);
+    expect(camera(a, i).art.lighting).not.toBe(camera(b, i).art.lighting);
+    expect(camera(a, i).art.frame).not.toBe(camera(b, i).art.frame);
+    expect(rendered(a)[i]).not.toMatch(/903030|b03030/);
+    expect(rendered(b)[i]).not.toMatch(/d09030|f0b050/);
+  }
+  const free = buildPlan({ ...red, keepMood: false });
+  expect(rendered(free)).toEqual(rendered(buildPlan({ ...honey, keepMood: false })));
+});
+it('respects a specified location without injecting a competing studio, and keeps negative location requests open', () => {
+  const d = sample();
+  for (const place of [
+    '整组在森林小径拍摄，保持原有光线',
+    '放在厨房台面上，使用柔和光',
+    '在海边取景，日落时分',
+    'photographed in a garden, soft light',
+    '背景为绿色',
+  ]) {
+    d.description = place;
+    const rows = rendered(buildPlan(d));
+    expect(rows.every((t) => t.includes(place) && !t.includes('风格方向'))).toBe(true);
+  }
+  for (const facts of [
+    '不要在海边拍摄',
+    '适合在户外使用的水杯',
+    '用于厨房收纳',
+    '杯柄在左侧',
+    '杯子放在背包里的轻便收纳功能',
+  ]) {
+    d.description = facts;
+    expect(rendered(buildPlan(d)).every((t) => t.includes('风格方向'))).toBe(true);
+  }
+});
+
+it('keeps named excluded settings out of actual prompts and their previews, including low light', () => {
+  const d = sample();
+  d.description = '不在海边拍摄，禁止运动场，不要海面和海岸，不要城市街道，也不要展台。';
+  for (const light of ['mid', 'low'] as const)
+    for (let i = 0; i < 16; i++) {
+      d.variant = i;
+      Object.assign(d.photos[0]!.report!.profile, { light, ground: light === 'low' ? 'dark' : 'mixed' });
+      const p = buildPlan(d);
+      for (const [index, t] of rendered(p).entries()) {
+        expect(t.replaceAll(d.description, '')).not.toMatch(/天际海岸|海面|海岸|运动场|城市|街道|街角/);
+        expect(shootText(p, index)).not.toMatch(/海面|海岸|运动场|城市|街道|街角/);
+      }
+    }
+});
+
+describe('reuse a setting without projecting its old subject onto the new product', () => {
+  function withReference(tone: 'warm' | 'cool', variant: number) {
+    const d = draft('clone', 2);
+    d.clone.mode = 'style';
+    d.description = '';
+    d.variant = variant;
+    for (const ref of d.photos) {
+      ref.report = {
+        profile: { ...observed, tone: 'green', contrast: 'soft' },
+        recent: [],
+        historyAvailable: true,
+      };
+    }
+    d.photos.unshift({
+      ...refPhoto(id(), 'product'),
+      report: { profile: { ...observed, tone }, recent: [], historyAvailable: true },
+    });
+    return d;
+  }
+  it('uses the actual subject even when both lighting references and assigned cameras coincide', () => {
+    for (const variant of [0, 4, 7, 12, 15]) {
+      const warm = buildPlan(withReference('warm', variant));
+      const cool = buildPlan(withReference('cool', variant));
+      for (const i of [0, 1]) {
+        expect(camera(warm, i).art.frame).not.toEqual(camera(cool, i).art.frame);
+        expect(warm.slots[i]!.shoot!.photo).toEqual(cool.slots[i]!.shoot!.photo);
+        expect(rendered(warm)[i]).not.toMatch(/改为暖色|染成暖色|重新着色/);
+      }
+    }
+  });
+  it('does not use a fixed two-shot pattern for separate style shoots or repeated subjects', () => {
+    for (const tone of ['cool', 'warm'] as const) {
+      const p = [0, 1, 2, 3].map((v) => buildPlan(withReference(tone, v)));
+      for (const i of [0, 1]) expect(new Set(p.map((x) => x.slots[i]!.shoot!.staging!.kind))).toHaveLength(4);
+      for (const x of p) expect(x.slots[0]!.shoot!.staging!.kind).not.toBe(x.slots[1]!.shoot!.staging!.kind);
+    }
+    const left = buildPlan(withReference('warm', 13)),
+      right = buildPlan(withReference('cool', 0));
+    for (const i of [0, 1]) {
+      expect(left.slots[i]!.shoot!.staging!.kind).not.toBe(right.slots[i]!.shoot!.staging!.kind);
+      expect(camera(left, i).art.frame).not.toBe(camera(right, i).art.frame);
+    }
+  });
+  it('moves the subject to a different depth or part of the frame on successive wide shots', () => {
+    for (const source of ['background', 'custom'] as const) {
+      for (let n = 0; n < 16; n++) {
+        const f = fixed(source);
+        if (f.photos[1])
+          f.photos[1].report = {
+            profile: { ...observed, tone: 'green', contrast: 'soft' },
+            recent: [],
+            historyAvailable: true,
+          };
+        f.photos[0]!.report!.usedScenes = [1, 5, 13, 9, 6];
+        f.variant = n;
+        const previous = buildPlan(f);
+        f.variant = undefined;
+        f.photos[0]!.report!.framing = { [source]: [n, 13] };
+        const next = buildPlan(f);
+        const position = (p: CommercePlan) => camera(p, 1).art.frame.match(/[左右][上下]方/)?.[0];
+        expect(position(previous)).toBeDefined();
+        expect(position(next)).not.toBe(position(previous));
+      }
+    }
+  });
+  it('can take a vertical flat lay without asking for furniture or a horizon behind the object', () => {
+    const f = sample();
+    f.photos[0]!.report!.profile.geometry = { axis: 'diagonal', busy: false };
+    for (let n = 0; n < 16; n++) {
+      f.variant = n;
+      const plan = buildPlan(f);
+      const top = camera(plan, 0);
+      expect(top.expectedAxis).toBe('vertical');
+      expect(top.view?.graphic).toBe(true);
+      expect(top.art.scene + top.art.frame).not.toMatch(/远处|远景|天际线|远端|水平线|背后|墙面/);
+      expect(rendered(plan)[0]).toMatch(/正上方|俯视/);
+    }
+  });
+  it('stays clear of a known camera on another product without overwriting handpicked poses', () => {
+    const f = fixed('background');
+    const initial = buildPlan(f).editor!.direction!.variant;
+    Object.assign(f.photos[0]!.report!, { adjacentFraming: { background: [initial] } });
+    expect(buildPlan(f).editor!.direction!.variant).not.toBe(initial);
+    f.variant = initial;
+    expect(buildPlan(f).editor!.direction!.variant).toBe(initial);
+  });
+});
+
+it('respects a forced overhead view and clean backgrounds across all five roles', () => {
+  for (const instruction of [
+    '全组正上方垂直俯拍，完整入镜。',
+    'Flat lay, photographed from directly overhead.',
+    '纯白底，不能有道具，整组居中。',
+    'Solid white background. No props.',
+  ]) {
+    for (const v of [0, 1, 5, 8, 11, 15]) {
+      const f = sample();
+      f.variant = v;
+      f.description = instruction;
+      const plan = buildPlan(f);
+      for (const [i, text] of rendered(plan).entries()) {
+        expect(text).not.toMatch(
+          /远处|远景|远端(?!出框)|地平线|框景|背后留出|背景收成|城市长廊|家具|纵深|空间层次|远眺|雾光带/,
+        );
+        expect(shootText(plan, i)).not.toMatch(/远处|远景|远眺|虚焦框景|纵深/);
+      }
+    }
+  }
+});
+
+it('never treats a product percentage as the requested photographic scale', () => {
+  const d = sample();
+  d.description = '95% 棉质收纳盒，有 50% 再生成分。';
+  const p = buildPlan(d);
+  expect(camera(p, 0).art.frame).toMatch(/(八成|四分之三|七成)/);
+  expect(camera(p, 3).macro).toBe(true);
+  for (const instruction of [
+    '主体占画面 60%，居中。',
+    '物品占比六成，不能裁切。',
+    'The product fills 60% of the frame.',
+    '画面中占八成',
+  ]) {
+    d.description = instruction;
+    const plan = buildPlan(d);
+    for (let i = 0; i < 5; i++)
+      expect(camera(plan, i).art.frame).not.toMatch(/占画幅|画幅约|[三七八]成|四分之一/);
+  }
+});
+
+it('keeps the A+ lighting coherent on overhead and eye-level modules for every available direction', () => {
+  for (const v of Array.from({ length: 16 }, (_, i) => i)) {
+    const d = draft('detail');
+    d.detail.advanced = true;
+    d.detail.modules = detailPreset(16);
+    d.variant = v;
+    const plan = buildPlan(d);
+    const lights = plan.slots.map((_, i) => camera(plan, i).art.lighting);
+    expect(new Set(lights).size).toBe(1);
+    expect(lights[0]).not.toMatch(/远景/);
+  }
+});

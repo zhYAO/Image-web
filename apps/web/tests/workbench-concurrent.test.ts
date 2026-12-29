@@ -204,3 +204,61 @@ describe('concurrent first-time product plans', () => {
     );
   });
 });
+
+it('varies only the camera for simultaneous locked locations, isolating scopes, manual choices and the paid plan', async () => {
+  const { held } = tabs();
+  const owner = id();
+  const report = product().photos[0]!.report;
+  const gateway: CommerceGateway = createTestGateway().commerce;
+  gateway.observeSample = vi.fn().mockResolvedValue(report);
+  const purchase = vi.spyOn(gateway, 'submit');
+  const initial = product();
+  Object.assign(initial.set, {
+    mode: 'custom',
+    count: 4,
+    source: 'custom',
+    prompt: '安静的海边，保留原始光线',
+  });
+  delete initial.photos[0]!.report;
+  const mount = (account = owner) => {
+    const thisDraft = { ...initial, id: id() };
+    return renderHook(() => {
+      const state = useDraft(account, thisDraft);
+      const observation = useSampleReports(state.form, state.change, gateway, false, account, state.current);
+      return { ...state, observation };
+    });
+  };
+  const first = mount();
+  await waitFor(() => expect(first.result.current.observation.pending).toBe(false));
+  const second = mount();
+  const third = mount(id());
+  try {
+    await waitFor(() =>
+      expect(second.result.current.observation.pending || third.result.current.observation.pending).toBe(
+        false,
+      ),
+    );
+    const a = buildPlan(first.result.current.form),
+      b = buildPlan(second.result.current.form);
+    expect(b.brief.visualStrategy).toBe(a.brief.visualStrategy);
+    expect(
+      b.slots.every(
+        (s, i) => s.shoot?.source === 'custom' && s.shoot.composition !== a.slots[i]!.shoot!.composition,
+      ),
+    ).toBe(true);
+    expect(buildPlan(third.result.current.form).editor!.direction!.variant).toEqual(
+      a.editor!.direction!.variant,
+    );
+    expect(second.result.current.form.photos[0]!.otherDraftScenes).toBeUndefined();
+    expect(held.size).toBe(3);
+    expect(JSON.stringify([...held])).not.toContain('海边');
+    const manual = { ...second.result.current.form, variant: a.editor!.direction!.variant };
+    expect(buildPlan(manual).editor!.direction!.variant).toEqual(a.editor!.direction!.variant);
+    expect(buildPlan(fromTask(completed(second.result.current.form), 'adjust')).slots).toEqual(b.slots);
+    expect(purchase).not.toHaveBeenCalled();
+  } finally {
+    first.unmount();
+    second.unmount();
+    third.unmount();
+  }
+});

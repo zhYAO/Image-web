@@ -4,12 +4,13 @@ import {
   differentDimensions,
   planShot,
   settingLabel,
+  shotCamera,
   compileCommerceSlot,
   type CommercePlan,
   type SampleProfile,
 } from '@zimage/domain';
 import { type Form, type Change, usesPhoto } from './draft';
-import { usesDraftScenes, shootText } from './plans';
+import { cameraScope, usesDraftScenes, shootText } from './plans';
 import { numberOf } from './tools';
 import { primaries } from './groups';
 import type { useSampleReports } from './useSampleReports';
@@ -42,6 +43,18 @@ function alternative(plan: CommercePlan, index: number) {
     };
     const candidate = planShot(test, slot, index);
     const proposed = { ...slot, shoot: candidate };
+    if (
+      !slot.module &&
+      d.cameraVersion === 4 &&
+      (candidate.source === 'sample' || candidate.source === 'suggested') &&
+      plan.slots.some(
+        (s) =>
+          s.id !== slot.id &&
+          (s.shoot?.source === 'sample' || s.shoot?.source === 'suggested') &&
+          s.shoot.environment === candidate.environment,
+      )
+    )
+      continue;
     try {
       if (compiled === compileCommerceSlot(plan.brief, proposed, plan.templateId, plan.slots)) continue;
     } catch {
@@ -102,9 +115,18 @@ export function DirectionReview({
       ['sample', 'suggested'].includes(s.shoot.source) &&
       (d?.avoidScenes ?? report?.usedScenes)?.includes(s.shoot.environment),
   );
-  const fixed = plan?.slots.every(
-    (s) => s.instruction.trim() || s.shoot?.source === 'white' || s.shoot?.source === 'faithful',
-  );
+  const cameras =
+    d?.cameraVersion === 4 && plan
+      ? plan.slots
+          .filter((s) => s.shoot?.staging?.revision === 4 && s.outputSpec !== 'mobile')
+          .map((s) => shotCamera(plan.brief, s, plan.slots).view!)
+      : [];
+  const constrained = cameras.length > 0 && cameras.every((v) => v.lockedGroup);
+  const fixed =
+    (!automatic && cameras.length > 0 && cameras.every((v) => v.fixed)) ||
+    plan?.slots.every(
+      (s) => s.instruction.trim() || s.shoot?.source === 'white' || s.shoot?.source === 'faithful',
+    );
   return (
     <div className={s.group}>
       <div className={s.inline}>
@@ -136,10 +158,21 @@ export function DirectionReview({
             </div>
             {!!report.recent.length && <small>已参考近期 {report.recent.length} 份同图方案</small>}
             {!!report.adjacentScenes?.length && <small>已参考近期其他样品，尽量错开场景</small>}
-            {!report.historyAvailable && <small>历史记录未完整读取，仅比较已取得的方案。</small>}
           </>
         ) : (
           <small>手工策划 · 按原图与填写内容拍摄，不推测商品功能。</small>
+        )}
+        {!reports.pending && reports.incomplete > 0 && (
+          <>
+            <small role="status">
+              {grouped ? reports.incomplete + ' 件商品的' : ''}历史记录未完整读取，部分取景可能重复。
+            </small>
+            {reports.refreshHistory && (
+              <button type="button" className={s.link} onClick={reports.refreshHistory}>
+                重新读取历史
+              </button>
+            )}
+          </>
         )}
       </div>
       {!grouped && profile?.clarity === 'limited' && (
@@ -151,6 +184,14 @@ export function DirectionReview({
       {duplicate && <p className={s.reason}>{duplicate}</p>}
       {d && plan && !reports.pending && (
         <>
+          {cameras.length > 1 && cameras.length <= 5 && !constrained && (
+            <small>本组取景 · {cameras.map((v) => v.label).join(' → ')}</small>
+          )}
+          {constrained && cameras.length > 1 && (
+            <p className={s.reason}>
+              机位或构图已限定，成片可能相似。可调整单张要求、放宽构图限制或减少张数。
+            </p>
+          )}
           <div className={s.inline}>
             {!fixed && (
               <button
@@ -228,14 +269,20 @@ export function DirectionReview({
           {!!root.otherDraftScenes?.length && usesDraftScenes(form, root) && (
             <p className={s.reason}>这次策划也参考了当前浏览器中其他草稿的布景，优先错开同一位置的取景。</p>
           )}
+          {root.otherDraftCameras && cameraScope(form) === root.otherDraftCameras.scope && !fixed && (
+            <p className={s.reason}>已参考当前浏览器的其他草稿，优先错开拍摄角度和取景距离。</p>
+          )}
           {repeated && (
             <p className={s.reason}>部分场景与近期或同批方案接近，可换取景、调整单张要求，或保留当前方案。</p>
           )}
-          {fixed && !matched && <p>各张画面已指定。要改变差异程度，请编辑单张要求或解除固定场景。</p>}
+          {fixed && !matched && !constrained && (
+            <p>各张画面已指定。要改变差异程度，请编辑单张要求或解除固定场景。</p>
+          )}
           <details className={s.bindings}>
             <summary>查看 {plan.slots.length} 张分镜与原图归属</summary>
             {plan.slots.map((slot, index) => {
-              const changeable = !matched && slot.shoot?.source !== 'white' && slot.outputSpec !== 'mobile';
+              const changeable =
+                !fixed && !matched && slot.shoot?.source !== 'white' && slot.outputSpec !== 'mobile';
               const variant = changeable ? alternative(plan, index) : undefined;
               return (
                 <div key={slot.id} className={s.bindingRow}>
@@ -249,6 +296,9 @@ export function DirectionReview({
                           : ''}
                     </b>
                     <p>{slot.instruction ? '指定画面 · ' + slot.instruction : shootText(plan, index)}</p>
+                    {slot.instruction && slot.shoot?.staging?.revision === 4 && (
+                      <small>{shootText(plan, index)}</small>
+                    )}
                     <small>
                       {slot.referenceIds
                         .map((id) => {

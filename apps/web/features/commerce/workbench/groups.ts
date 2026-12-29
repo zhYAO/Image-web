@@ -1,5 +1,6 @@
 import { candidateDirections, sequenceOf, productRegionSchema, type DirectionPlan } from '@zimage/domain';
 import { initialDraft, usesPhoto, type Form, type Photo } from './draft';
+import { matchScenes } from './scene-assignment';
 
 const isRoot = (p: Photo) =>
   p.role === 'product' && (!p.purpose || p.purpose === 'primary' || p.purpose === 'apparel');
@@ -104,8 +105,46 @@ export function promotePhoto(form: Form, key: string): Form {
     photos: [primary, ...rest],
     intentScope: promote && form.intentScope === old.key ? key : form.intentScope,
     variant: undefined,
+    arrangement: undefined,
+    reservedScenes: undefined,
     alternatives: undefined,
   };
+}
+
+// Each camera family changes the distance, viewpoint or detail target,
+// even if the user fixed the background. Keep a hand-picked direction
+// outside of this ranking. The chosen number is frozen in the order.
+export function preferFraming(form: Form, root: Photo, choices: number[], peers: number[] = []) {
+  const mode =
+    form.tool === 'detail'
+      ? 'detail'
+      : form.tool === 'clone'
+        ? 'style'
+        : form.set.mode === 'custom' && form.set.source !== 'recommended'
+          ? form.set.source
+          : 'set';
+  const recent = root.report?.framing?.[mode] ?? [];
+  const other = root.report?.adjacentFraming?.[mode] ?? [];
+  if (!recent.length && !peers.length && !other.length) return choices;
+  const used = [...new Set([...peers, ...recent, ...other])];
+  const near = used.slice(0, 3);
+  const fixedLocation = mode === 'custom' || mode === 'background';
+  const score = (n: number) => {
+    // A move of five (or minus five) in 16 viewpoints always changes
+    // the quadrant of a wide shot, including across the cycle boundary.
+    const phase = (Math.abs(n - used[0]!) * 5) % 16;
+    const shift = mode === 'set' ? 0 : Math.abs(5 - Math.min(phase, 16 - phase));
+    return (
+      (used.includes(n) ? (32 - used.indexOf(n)) * 16 : 0) +
+      // Prefer another physical viewpoint over a lateral shift when
+      // both variants are unused. Do not resurrect an older chosen set.
+      (fixedLocation && n % 4 === used[0]! % 4 ? 32 : 0) +
+      (used.slice(0, 7).some((v) => v % 8 === n % 8) ? 10 : 0) +
+      (near.some((v) => v % 4 === n % 4) ? 5 : 0) +
+      shift
+    );
+  };
+  return choices.slice().sort((a, b) => score(a) - score(b));
 }
 
 // Freeze only the chosen variant and ordering. A replay does not consult
@@ -116,7 +155,14 @@ export function allocateScenes(
   avoid: number[],
   positions: number[][] = [],
   planned: number[][] = [],
+  earlier: number[][] = [],
+  others: number[][] = [],
 ) {
+  if (!Number.isInteger(count) || count < 1 || count > 5 || !choices.length) {
+    throw Error('每组可策划 1 至 5 张，请检查张数和拍摄方向。');
+  }
+  if (earlier.some((r) => r.length) || others.some((r) => r.length))
+    return matchScenes(choices, count, avoid, positions, planned, earlier, others);
   const used = new Set(planned.flat());
   const orders = [avoid];
   if (avoid.length + count > 16) {
@@ -137,7 +183,7 @@ export function allocateScenes(
         (avoid.includes(n) ? 1 : 0),
       0,
     );
-    return { variant, sequence, conflicts, order };
+    return { variant, sequence, conflicts, order, arrangement: undefined };
   }
   let best = evaluate(choices[0]!, avoid);
   for (const variant of choices)
@@ -234,17 +280,23 @@ export function splitProducts(form: Form): Form[] {
   // Allocate in stable identity order so a drag does not change creative intent.
   const assigned = new Map<string, number>();
   const reserved = new Map<string, number[]>();
+  const arrangements = new Map<string, number[]>();
   const planned: number[][] = [];
   for (const p of roots.slice().sort((a, b) => a.key.localeCompare(b.key))) {
     if (p.purpose === 'apparel') continue;
     const used = new Set(planned.flat());
     const avoid = [...new Set([...used, ...(p.report?.usedScenes ?? [])])];
-    const choices = candidateDirections(
-      p.report?.profile,
-      p.facts ?? '',
-      p.key,
-      [...assigned.values(), ...(p.report?.recent ?? [])],
-      avoid,
+    const choices = preferFraming(
+      form,
+      p,
+      candidateDirections(
+        p.report?.profile,
+        p.facts ?? '',
+        p.key,
+        [...assigned.values(), ...(p.report?.recent ?? [])],
+        avoid,
+      ),
+      [...assigned.values()],
     );
     if (!choices.length) throw Error('可用风格已分配完，请减少商品数量或分批策划。');
     const custom = form.set.mode === 'custom';
@@ -256,8 +308,17 @@ export function splitProducts(form: Form): Form[] {
       continue;
     }
     const count = custom ? form.set.count : form.set.mode === 'listing' ? 5 : 3;
-    const best = allocateScenes(choices, count, avoid, p.report?.positionScenes, planned);
+    const best = allocateScenes(
+      choices,
+      count,
+      avoid,
+      p.report?.positionScenes,
+      planned,
+      p.report?.earlierPositions,
+      p.report?.otherPositions,
+    );
     reserved.set(p.key, best.order);
+    if (best.arrangement) arrangements.set(p.key, best.arrangement);
     assigned.set(p.key, best.variant);
     planned.push(best.sequence);
   }
@@ -274,6 +335,7 @@ export function splitProducts(form: Form): Form[] {
       alternatives: undefined,
       variant: assigned.get(p.key),
       reservedScenes: reserved.get(p.key),
+      arrangement: arrangements.get(p.key),
       detail: { ...child.detail, package: false },
       notice:
         '商品 ' + (index + 1) + ' / ' + roots.length + ' · 已拆为独立草稿。请分别核对图片、文案和费用。',

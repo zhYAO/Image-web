@@ -94,8 +94,14 @@ export async function authorizeCommercePlan(
     const row = rows.find((r) => r.ref.id === input.id)?.row;
     if (!row) throw expired();
     const measured = await profileOfAuthorizedRow(admin, userId, row, input.region);
-    // Old observations predate geometry. Do not mutate the cached profile.
-    const comparable = input.profile.geometry ? measured : { ...measured, geometry: undefined };
+    // Compare only the measurements available when this reference was
+    // observed. Never upgrade or mutate a paid snapshot in place.
+    const comparable = {
+      ...measured,
+      geometry: input.profile.geometry && measured.geometry,
+      emphasis: input.profile.emphasis && measured.emphasis,
+      edgeColors: input.profile.edgeColors && measured.edgeColors,
+    };
     if (JSON.stringify(comparable) !== JSON.stringify(input.profile))
       throw invalid('原图或选区已变化，请刷新样品观察并重新确认。');
   }

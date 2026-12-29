@@ -179,6 +179,41 @@ describe('V2.1 editor', () => {
     expect(screen.getByTestId('shoot-1').textContent).toBe(first);
     expect(submit).not.toHaveBeenCalled();
   });
+  it('summarizes effective locked shots before charging and explains when a scene cannot be freely varied', async () => {
+    const { data, initial, ready, submit, create } = props();
+    ready();
+    Object.assign(initial.set, {
+      mode: 'custom',
+      source: 'custom',
+      count: 4,
+      prompt: '夜晚街道，深蓝与洋红边光，不要展台。',
+    });
+    render(<Editor {...data} />);
+    expect(await screen.findByText(/本组取景.*完整近景.*环境远景.*局部特写.*俯视光影/)).toBeVisible();
+    fireEvent.click(screen.getByText(/查看 4 张分镜/));
+    const first = screen.getByTestId('shoot-1').textContent;
+    const detail = screen.getByTestId('shoot-3').textContent;
+    click('换这张，第 3 张');
+    expect(screen.getByTestId('shoot-1').textContent).toBe(first);
+    expect(screen.getByTestId('shoot-3').textContent).not.toBe(detail);
+    expect(submit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('warns about fixed composition instead of claiming a new style for the same background and size', async () => {
+    const { data, initial, ready, submit } = props();
+    ready();
+    Object.assign(initial.set, {
+      mode: 'custom',
+      source: 'custom',
+      count: 4,
+      prompt: '固定构图，保持原机位，主体完整居中，黑色背景。',
+    });
+    render(<Editor {...data} />);
+    expect(await screen.findByText(/机位或构图已限定.*减少张数/)).toBeVisible();
+    expect(screen.queryByText(/本组取景.*局部特写/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '更换整组取景' })).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('T15 lets users fix missing inputs first and restores confirmation when the quote fits', async () => {
     const { data, initial, submit, create } = props('product-set', 320);
     render(<Editor {...data} />);
@@ -694,5 +729,72 @@ describe('V2.1 editor', () => {
     await waitFor(() => expect(saveFile).toHaveBeenCalledOnce());
     expect(renderSize).toHaveBeenCalledTimes(2);
     for (const operation of [create, submit, quote]) expect(operation).not.toHaveBeenCalled();
+  });
+});
+
+describe('partially available scene history', () => {
+  const photoReport = (value: string, complete: boolean) => ({
+    profile: {
+      version: 1 as const,
+      fingerprint: value.repeat(32),
+      structure: 'f'.repeat(16),
+      palette: ['db7141'],
+      light: 'mid' as const,
+      tone: 'warm' as const,
+      ground: 'light' as const,
+      contrast: 'high' as const,
+      clarity: 'usable' as const,
+      angle: 'even' as const,
+    },
+    recent: [3],
+    historyAvailable: complete,
+  });
+  it.each([1, 2])(
+    'shows degraded history before purchase or split and rereads only the incomplete subject in %s products',
+    async (count) => {
+      const { data, ready, initial, submit, create, upload } = props();
+      ready();
+      const target = initial.photos[0]!;
+      target.report = photoReport('1', false);
+      if (count === 2)
+        initial.photos.push({ ...refPhoto(id(), 'product', 1), report: photoReport('2', true) });
+      let finish!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      data.gateway.observeSample = vi.fn(async () => {
+        await waiting;
+        return photoReport('1', true);
+      });
+      render(<Editor {...data} />);
+      const next = button(count === 2 ? '拆分为 2 份草稿' : '确认生成 5 张');
+      expect(next).toBeEnabled();
+      expect(screen.getByText(/历史记录未完整读取/)).toBeVisible();
+      click('重新读取历史');
+      expect(next).toBeDisabled();
+      expect(data.gateway.observeSample).toHaveBeenCalledTimes(1);
+      expect(data.gateway.observeSample).toHaveBeenCalledWith(
+        expect.objectContaining({ id: target.id, sessionId: initial.sessionId }),
+      );
+      await act(async () => finish());
+      await waitFor(() => expect(next).toBeEnabled());
+      expect(screen.queryByText(/历史记录未完整读取/)).toBeNull();
+      expect(upload).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+  it('keeps the manually selected direction and leaves an already split draft alone', () => {
+    const { data, ready, initial, submit } = props();
+    ready();
+    initial.photos[0]!.report = photoReport('1', false);
+    initial.variant = 5;
+    initial.family = id();
+    data.gateway.observeSample = vi.fn();
+    render(<Editor {...data} />);
+    expect(screen.getByText(/历史记录未完整读取/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '重新读取历史' })).toBeNull();
+    expect(data.gateway.observeSample).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   });
 });

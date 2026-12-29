@@ -32,7 +32,20 @@ export const photoSchema = z.object({
   region: productRegionSchema.optional(),
   view: photoViewSchema.optional(),
   report: sampleReportSchema.optional(),
+  // Public camera choices only, never the source receipt or its prices.
+  priorShoot: z
+    .object({
+      variants: z.array(directionSchema.shape.variant).min(1).max(16),
+      scenes: z.array(directionSchema.shape.variant.nullable()).max(5),
+    })
+    .optional(),
   otherDraftScenes: z.array(z.array(directionSchema.shape.variant).min(1).max(5)).max(6).optional(),
+  otherDraftCameras: z
+    .object({
+      scope: z.enum(['detail', 'background', 'custom', 'style']),
+      variants: z.array(directionSchema.shape.variant).max(6),
+    })
+    .optional(),
   observationFailed: z.boolean().optional(),
   role: z.enum(['product', 'style', 'background', 'logo']),
   name: z.string(),
@@ -74,6 +87,7 @@ export const formSchema = z.object({
   variant: directionSchema.shape.variant.optional(),
   alternatives: directionSchema.shape.override,
   reservedScenes: directionSchema.shape.avoidScenes,
+  arrangement: directionSchema.shape.arrangement,
   manual: z.boolean().optional(),
   previousPlan: commercePlanSchema.optional(),
   retained: z.array(z.uuid()).optional(),
@@ -157,7 +171,13 @@ export function withSubjectUpdate(before: Form, next: Form): Form {
     return next;
   // A changed primary or selection needs a fresh default. Keep the purchased
   // snapshot and any explicitly typed text for comparison and confirmation.
-  return { ...next, variant: undefined, reservedScenes: undefined, alternatives: undefined };
+  return {
+    ...next,
+    variant: undefined,
+    reservedScenes: undefined,
+    arrangement: undefined,
+    alternatives: undefined,
+  };
 }
 export const moved = <T>(items: T[], index: number, next: number) => {
   if (next < 0 || next >= items.length || index < 0 || index >= items.length) return items;
