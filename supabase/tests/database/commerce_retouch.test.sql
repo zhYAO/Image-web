@@ -63,15 +63,6 @@ begin
  q:=public.credit_dispatch(u,'quote',jsonb_build_object('action','commerce','input',b));
  return public.credit_dispatch(u,'commerce',b||jsonb_build_object('requestHash',md5(b::text),'correlationId',gen_random_uuid(),'billing',q-'items'));
 end $$;
-select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
-select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');
-select pg_temp.store('ordered',pg_temp.buy('hero',1));
-select pg_temp.store('result',pg_temp.rv('ordered')#>'{runs,0,items,0,generationId}');
-update public.generations set status='succeeded',provider_submission_state='submitted',storage_bucket='generated',
- storage_path='phototest/'||id,asset_status='active',asset_expires_at=now()+interval '1 day'
- where id=(pg_temp.rv('result')#>>'{}')::uuid;
-select pg_temp.store('shown',public.commerce_dispatch(pg_temp.rid('owner'),'get',(pg_temp.rv('preview')->>'id')::uuid,'{}','get',null,gen_random_uuid()));
-select is(pg_temp.rv('shown')#>'{selections,0,generationId}',pg_temp.rv('result'),'the server selected the finished proof');
 create function pg_temp.approved() returns jsonb language plpgsql as $$
 declare p jsonb:=pg_temp.start_plan(); t jsonb:=p#>'{retouch,goal}'; g uuid:=pg_temp.rid('guide');
 begin
@@ -81,6 +72,16 @@ begin
  return t||jsonb_build_object('retouch',(p->'retouch')||jsonb_build_object('stage','accepted','referenceId',g,'generationId',pg_temp.rv('result'),
   'revision',1,'taskId',pg_temp.rv('shown')->'id','selectionVersion',pg_temp.rv('shown')#>'{selections,0,version}'));
 end $$;
+savepoint proof_included;
+select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
+select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');
+select pg_temp.store('ordered',pg_temp.buy('hero',1));
+select pg_temp.store('result',pg_temp.rv('ordered')#>'{runs,0,items,0,generationId}');
+update public.generations set status='succeeded',provider_submission_state='submitted',storage_bucket='generated',
+ storage_path='phototest/'||id,asset_status='active',asset_expires_at=now()+interval '1 day'
+ where id=(pg_temp.rv('result')#>>'{}')::uuid;
+select pg_temp.store('shown',public.commerce_dispatch(pg_temp.rid('owner'),'get',(pg_temp.rv('preview')->>'id')::uuid,'{}','get',null,gen_random_uuid()));
+select is(pg_temp.rv('shown')#>'{selections,0,generationId}',pg_temp.rv('result'),'the server selected the finished proof');
 select throws_ok($$ select pg_temp.write_photos(pg_temp.approved(),0) $$,'40001','retouch_conflict','cannot create an adopted result');
 select throws_ok($$ select pg_temp.write_photos(pg_temp.approved(),1) $$,'40001','retouch_conflict','plain upload cannot pose as a guided result');
 update public.reference_uploads set source_generation_id=(pg_temp.rv('result')#>>'{}')::uuid where id=pg_temp.rid('guide');
@@ -122,5 +123,36 @@ select pg_temp.store('again',pg_temp.buy('look',2,jsonb_build_object('recreate',
  'stage','accepted','previousGenerationId',pg_temp.rv('rest')#>'{runs,1,items,0,generationId}'))));
 select is(jsonb_array_length(pg_temp.rv('again')->'runs'),3,'a single confirmed retake buys exactly one new shot');
 select is((select count(*)::int from private.credit_operations where original_generation_id is not null),3,'no other reservation was created');
+rollback to proof_included;
+-- A separate proof is paid once, and never becomes one of the purchased outputs.
+create function pg_temp.extra() returns jsonb language plpgsql as $$
+declare
+ p jsonb:=pg_temp.start_plan();
+ t jsonb:=p#>'{retouch,goal}';
+ s jsonb:=jsonb_set(p#>'{slots,0}','{retouch,neutral}','true');
+begin
+ t:=jsonb_set(t,'{slots}',jsonb_build_array(t#>'{slots,1}'));
+ t:=jsonb_set(t,'{apparel,modules}',jsonb_build_array(t#>'{apparel,modules,1}'));
+ p:=jsonb_set(p,'{slots,0}',s);
+ p:=jsonb_set(p,'{retouch,mode}','"reference"');
+ return jsonb_set(p,'{retouch,goal}',t);
+end $$;
+select pg_temp.store('preview',pg_temp.write_photos(pg_temp.extra(),0));
+select pg_temp.store('ordered',pg_temp.buy('hero',1));
+select pg_temp.store('result',pg_temp.rv('ordered')#>'{runs,0,items,0,generationId}');
+update public.generations set status='succeeded',provider_submission_state='submitted',storage_bucket='generated',
+ storage_path='phototest/'||id,asset_status='active',asset_expires_at=now()+interval '1 day'
+ where id=(pg_temp.rv('result')#>>'{}')::uuid;
+select pg_temp.store('shown',public.commerce_dispatch(pg_temp.rid('owner'),'get',(pg_temp.rv('preview')->>'id')::uuid,'{}','get',null,gen_random_uuid()));
+update public.reference_uploads set source_generation_id=(pg_temp.rv('result')#>>'{}')::uuid where id=pg_temp.rid('guide');
+select pg_temp.store('extra_accepted',pg_temp.write_photos(
+  (pg_temp.extra()#>'{retouch,goal}')||jsonb_build_object(
+    'slots',jsonb_build_array(pg_temp.approved()#>'{slots,1}'),
+    'retouch',(pg_temp.approved()->'retouch')||(pg_temp.extra()->'retouch')||'{"stage":"accepted"}'::jsonb
+  ),1));
+select is(jsonb_array_length(pg_temp.rv('extra_accepted')->'selections'),0,'no approved deliverables before the actual second purchase');
+select is(pg_temp.rv('extra_accepted')#>>'{slots,0,id}',pg_temp.rid('look')::text,'no reference-only proof in final delivery');
+select is(jsonb_array_length(pg_temp.buy('look',2)->'runs'),2,'proof evidence survives even when the current slot list excludes it');
+select is((select count(*)::int from private.credit_operations where original_generation_id is not null),2,'one preview plus one deliverable');
 select finish();
 rollback;
