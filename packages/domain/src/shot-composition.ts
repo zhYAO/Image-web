@@ -492,7 +492,7 @@ export function composeFrame(
                 : '环境占画面三分之二以上',
           );
         size(
-          shot.styling?.version === 3 && !chosen && !exactAngle
+          (shot.styling?.version ?? 0) >= 3 && !chosen && !exactAngle
             ? '实物最长边占画幅约五成'
             : shot.styling
               ? n & 4

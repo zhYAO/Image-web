@@ -57,6 +57,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('concurrent first-time product plans', () => {
+  it('applies the cover studio only to new automatic proofs and restores the paid choice', () => {
+    const form = product();
+    expect(buildPlan(form).editor?.direction?.styling).toBeUndefined();
+    form.retouchMode = 'first';
+    const task = completed(form);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(4);
+    expect(task.slots[0]?.shoot?.styling?.version).toBe(4);
+    const restored = fromTask(task, 'adjust');
+    expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
+    // Reconstruct the same proposal as a pre-upgrade draft and then reopen it.
+    restored.previousPlan!.retouch!.goal.editor!.direction!.styling = 3;
+    const old = completed(restored);
+    const reopened = buildPlan(formSchema.parse(fromTask(old, 'adjust')));
+    expect(reopened.retouch?.goal.editor?.direction?.styling).toBe(3);
+    expect(reopened.slots[0]?.shoot?.styling?.version).toBe(3);
+    expect(reopened.slots).toEqual(old.slots);
+  });
   it('keeps different first drafts apart before any purchase without inventing history', async () => {
     const { held } = tabs();
     const scope = new AbortController(),

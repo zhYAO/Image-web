@@ -28,6 +28,10 @@ describe('OpenAPI document', () => {
     expect(components.schemas.CommerceSubmit).toMatchObject({
       properties:{retouch:{properties:{stage:{enum:['preview','accepted']}}}},
     });
+    const submit = paths['/api/creative-tasks/{id}/submit']?.post?.description;
+    expect(submit).toContain('retouch edition 8');
+    expect(submit).toContain('styling version 4');
+    expect(submit).toContain('Earlier proof editions retain their original instructions');
     expect(components.schemas.RetouchAccess).toMatchObject({required:['enabled','submit']});
   });
 

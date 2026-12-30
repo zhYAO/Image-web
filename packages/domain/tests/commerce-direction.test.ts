@@ -485,6 +485,88 @@ describe('product staging after the seller opts into a new shoot', () => {
     ])
       expect(prompt(p, 2)).not.toMatch(/光轴水平|盖体上表面/);
   });
+  it('keeps an automatic separate proof neutral while protecting the edge and the actual support', () => {
+    const goal = stage('', warm, { styling: 4 });
+    const clean = retouchPreview(goal, 'reference');
+    expect(prompt(clean, 0)).toContain('侧缘连续的明暗分界');
+    expect(prompt(clean, 0)).toContain('同一视点');
+    expect(prompt(clean, 0)).not.toMatch(/外景布置|只改变布景|盖面|拱门|椭圆杯口/);
+    expect(clean.slots[0]?.referenceIds).toEqual(goal.brief.productReferenceIds);
+    expect(prompt(retouchPreview(goal, 'first'), 0)).not.toContain('侧缘连续的明暗分界');
+    expect(prompt(retouchPreview(goal, 'reference', undefined, undefined, 2), 0)).not.toContain(
+      '侧缘连续的明暗分界',
+    );
+    const old = retouchPreview(stage('', warm, { styling: 3 }), 'reference');
+    expect(prompt(old, 0)).not.toContain('侧缘连续的明暗分界');
+    const chosen = retouchPreview(stage('按原图拍摄', warm, { styling: 4 }), 'reference');
+    expect(prompt(chosen, 0)).not.toContain('侧缘连续的明暗分界');
+  });
+  it('gives automatic whole product covers a visible setting using the actual sample and reserved space', () => {
+    const scenes = new Set<string>();
+    for (let e = 0; e < 16; e++) {
+      const assignment = [e, (e + 1) % 16, (e + 2) % 16, (e + 3) % 16, (e + 4) % 16];
+      const cover = (sample: SampleProfile) => {
+        const p = stage('', sample, {
+          styling: 4,
+          variant: e,
+          arrangement: assignment,
+        });
+        const shot = p.slots[0]!;
+        const art = shotCamera(p.brief, shot, p.slots).art;
+        expect(shot.shoot!.environment).toBe(e);
+        expect(prompt(p, 0)).toContain(art.scene);
+        expect(prompt(p, 0)).toContain('只改变布景');
+        expect(prompt(p, 0)).not.toMatch(/运动场|厨房|登山|喝水|道具瓶/);
+        return art;
+      };
+      const a = cover(warm),
+        b = cover(bright);
+      expect(a.scene).not.toBe(b.scene);
+      scenes.add(a.scene);
+    }
+    expect(scenes.size).toBe(16);
+  });
+  it('preserves paid v3 scene wording and the existing locked, graphic, night and limited views', () => {
+    for (const [words, sample, opts] of [
+      ['', dark, {}],
+      ['', { ...bright, clarity: 'limited' }, {}],
+      ['', profile, {}],
+      ['', bright, { creativeMain: false }],
+      ['', warm, { pieces: 2 }],
+      ['', bright, { manual: true }],
+      ['', warm, { keepMood: false }],
+      ['背景固定为白色', bright, {}],
+      ['放在窗边拍摄，商品横放，镜头垂直俯拍', warm, {}],
+      ['不要换背景，保持原构图', bright, {}],
+      ['手表平铺，俯拍', warm, {}],
+      ['照原图拍摄，光影不变', warm, {}],
+    ] as const) {
+      const make = (styling: 3 | 4) => stage(words, sample, { ...opts, styling });
+      expect(prompt(make(4), 0), words).toBe(prompt(make(3), 0));
+    }
+    const diagonal = {
+      ...bright,
+      geometry: { axis: 'diagonal' as const, busy: false },
+    };
+    expect(stage('', diagonal, { styling: 4 }).slots[0]?.shoot).toEqual(
+      stage('', diagonal, { styling: 3 }).slots[0]?.shoot,
+    );
+    const earlier = stage('', warm, { styling: 3 });
+    const current = stage('', warm, { styling: 4 });
+    expect(prompt(earlier, 0)).not.toContain('只改变布景');
+    expect(prompt(current, 0)).not.toBe(prompt(earlier, 0));
+    expect(prompt(current, 0)).toContain('上缘只呈一条窄边');
+    for (let i = 1; i < 5; i++) expect(prompt(current, i)).toBe(prompt(earlier, i));
+  });
+  it('separates the supporting edge from a second sole on a side-lying shoe', () => {
+    const request = '只取鞋头朝右横躺的一只旧徒步鞋，保留磨损和鞋带';
+    const laid = stage(request, warm, { styling: 4 });
+    expect(prompt(laid, 0)).toContain('同一个侧滚角');
+    expect(prompt(laid, 0)).not.toContain('盖体上表面');
+    expect(prompt(stage('一只鞋子', warm, { styling: 4 }), 0)).not.toContain('同一个侧滚角');
+    expect(prompt(stage('运动鞋不要横躺', warm, { styling: 4 }), 0)).not.toContain('同一个侧滚角');
+    expect(prompt(stage(request, warm, { styling: 3 }), 0)).not.toContain('同一个侧滚角');
+  });
   it('does not attach an invented location to fixed settings or force the camera on a flat lay', () => {
     const p = stage('放在窗边拍摄，商品横放，镜头垂直俯拍', warm);
     expect(p.slots[0]!.shoot?.styling).toBeUndefined();

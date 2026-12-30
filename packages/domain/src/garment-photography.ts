@@ -500,7 +500,12 @@ function still(style: Style, kind: Kind, angle: boolean, view?: GarmentView): Fr
   };
 }
 
-type Frame = { title: string; photo: string; oblique?: boolean; support?: SpecificStyle | 'model' };
+type Frame = {
+  title: string;
+  photo: string;
+  oblique?: boolean;
+  support?: SpecificStyle | 'model';
+};
 const closeUp: Frame = {
   title: '微距 · 面料与相邻工艺',
   photo:
@@ -723,7 +728,7 @@ export function garmentFrame(
     const evidence =
       kind === 'bottom'
         ? '未拍清的腰扣、门襟、铆钉、腰标及口袋边缘用原有侧向遮挡或布料叠合处理，不露出假想结构。'
-        : edition === 7 && subject?.hem === 'natural' && id !== 'outfit' && !locked
+        : (edition ?? 0) >= 7 && subject?.hem === 'natural' && id !== 'outfit' && !locked
           ? '按衣片上的连接点核对肩带、腰线和接缝。整理后的裙角按实际垂长定位，原照中受力的轮廓不约束新摆放。'
           : (edition ?? 0) >= 6 && frame.oblique && frame.support === 'volume' && id === 'angles' && !locked
             ? '以衣片上的相对位置核对袖口、领口、开合和不对称处。它们在新机位下随立体表面重新投影，不能补出遮挡处的结构。'
@@ -755,8 +760,11 @@ export function garmentFrame(
     (!face || from.view === face) &&
     !(sideFacing && from.sideFacing && sideFacing !== from.sideFacing);
   const motion = !!subject?.motion && id !== 'fabric' && !locked;
+  const sideCover =
+    id === 'hero' && view === 'side' && frame.support === 'flat' && tableAllowed && !preserveLegs && !motion;
   return {
     ...frame,
+    sideCover,
     title:
       sideFacing && !cutout
         ? garmentViewLabel(source) + ' · ' + frame.title.replace(/^侧面/u, '')
@@ -792,6 +800,7 @@ export function garmentFrame(
     tableDetail: tableAllowed && id === 'fabric' && !!focus,
     arrangedLegs:
       preserveLegs ||
+      (sideCover && (edition ?? 0) >= 8) ||
       (p.version >= 14 &&
         subject?.trousers &&
         view === 'side' &&
@@ -881,11 +890,38 @@ function arrangeEdges(frame: ReturnType<typeof garmentFrame>, rest: boolean, sep
   return '先沿收边追踪每片衣身的起止。若可从外缘看到皮肤或别的衣物，分开后只保留有实拍依据的本款衣片。透空处露出背景，原有内层照实保留。原有口袋按实拍保留，无缝制证据处不增加横线、贴片或袋布。单侧可见的装饰不复制到另一面。';
 }
 
+// A flat lay describes the support, not which side of the garment is
+// visible. Avoid flattening a profile into a generic front view or adding
+// jewellery to the print. Named accessories can be part of the item.
+function separateWornPhoto(frame: ReturnType<typeof garmentFrame>, orbit: boolean, item: string) {
+  if (frame.motion || frame.support === 'model' || (frame.view !== 'worn' && frame.view !== 'auto')) return;
+  const upper = frame.kind !== 'bottom';
+  const declared =
+    /[项項颈頸挂掛][链鏈鍊圈]|胸[针針]|吊[坠墜饰飾]|[坠墜][饰飾]|[挂掛]件|配[饰飾]套|首[饰飾]|necklace|pendant|jewell?ery|jewelry|brooch|choker|charm/iu.test(
+      item,
+    );
+  const landmarks = upper ? '肩点、领边和袖根' : '腰头、胯线和侧缝';
+  return [
+    !orbit &&
+      '先看' +
+        landmarks +
+        '。若近侧遮住远侧，重叠的那一侧仍藏在后面，按这张照片的侧向摆放，不旋成正面。侧面只有一道轮廓时不可摊开成两边。正背朝向明确时按原面。',
+    upper &&
+      !declared &&
+      '穿搭照里从颈部垂下的链子和独立吊坠在衣服外面，连同投影取下，字母也不转印到衣片上。随布面折转的原印花、实缝装饰和衣物自带的系带五金逐处保留。',
+    (upper ? '领缘、开合和接缝' : '腰带、袋口和门襟') +
+      '若被挡住，以原有侧向遮挡或近侧布料自然叠合，露出部分的边缘连续。没有实拍依据处不增扣、不补字。',
+  ]
+    .filter(Boolean)
+    .join('');
+}
+
 function restyle(
   frame: ReturnType<typeof garmentFrame>,
   id: GarmentShot,
   edition: RetouchEdition,
   request: string,
+  item: string,
 ) {
   const rest = frame.hem === 'natural' && id !== 'outfit' && !frame.motion;
   const display = frame.support === 'volume' && id === 'angles' && frame.oblique;
@@ -901,7 +937,8 @@ function restyle(
   const directions = [
     orbit &&
       '立体四分之三视图。把相机移到有证据的一侧，近侧肩点到中心线的投影宽度明显大于远侧。领口、腋下与下摆同时服从新透视。若有袖，近侧袖口的内缘自然可见，远袖一部分退到衣身后面。保持实物版型，按可见证据决定转动幅度。现有照片只供核对实物，放弃原来的平面对齐。',
-    edition === 7 && id !== 'outfit' && arrangeEdges(frame, rest, !!separated),
+    edition >= 8 && id !== 'outfit' && separateWornPhoto(frame, !!orbit, item),
+    edition >= 7 && id !== 'outfit' && arrangeEdges(frame, rest, !!separated),
     rest &&
       edition >= 4 &&
       frame.support === 'hanger' &&
@@ -928,7 +965,7 @@ function restyle(
     display &&
       edition === 2 &&
       '这里拍的是侧向的版型信息。让视线沿近侧肩线进入衣身，若实物有袖，近侧袖口的内缘与远侧袖口形成可见的透视差，侧缝和厚薄由近到远自然遮挡。领口与下摆共同服从这一角度。只看有证据的边缘，避免新增部件。',
-    edition === 7 &&
+    edition >= 7 &&
       frame.belt &&
       id !== 'outfit' &&
       frame.view === 'worn' &&
@@ -957,7 +994,13 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   const flat = p.version >= 4 && frame.support === 'flat';
   const styling =
     slot.retouch?.version && !frame.locked && !frame.macro
-      ? restyle(frame, mod.id, slot.retouch.version, [description, edit, brief.visualStrategy].join('。'))
+      ? restyle(
+          frame,
+          mod.id,
+          slot.retouch.version,
+          [description, edit, brief.visualStrategy].join('。'),
+          [apparel.productName, brief.facts, description, edit, brief.visualStrategy].join('。'),
+        )
       : undefined;
   const separateScarf =
     (mod.id === 'outfit' || slot.retouch?.kind === 'sample') &&

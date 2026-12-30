@@ -87,6 +87,8 @@ export function compileCommerceSlot(
         ? compileDesignedShot(material,slot,[slot])
         : [
             '单幅商品静物，完整呈现主商品，按可见面校正滚转与近大远小。简洁无缝背景，保留自然接触阴影。',
+            slot.retouch.neutral && slot.retouch.version === 8 &&
+              '先核对外轮廓内侧，沿侧缘连续的明暗分界、接缝和色带保持原来的位置、走向与宽度。分不清是反光还是部件时照实保留，不抹去也不画成凸起。上缘、底边与承托面服从同一视点，直立商品找正竖轴，平放物保留原有着地边。',
             '以下是实物资料和后续场景要求，本张只取商品事实、范围、数量和朝向，忽略外景、用途演示与排版。',
             ...sourceMaterial(material,slot,'none'),
             '不添加文字、道具或第二件商品。画幅 '+slot.aspectRatio+'，'+slot.resolution+'。',

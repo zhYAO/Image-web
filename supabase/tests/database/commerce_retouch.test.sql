@@ -86,6 +86,13 @@ rollback to check_version;
 select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','7'),'{slots,0,retouch,version}','7'),0)$$,
  'new garment proofs preserve their resting-edge edition');
 rollback to check_version;
+select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','8'),'{slots,0,retouch,version}','7'),0)$$,
+ '40001','retouch_conflict','cannot inherit a different fitting edition for an existing photo');
+select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9'),0)$$,
+ '40001','retouch_conflict','an unrecognised fitting edition is not sufficient even when both versions agree');
+select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','8'),'{slots,0,retouch,version}','8'),0)$$,
+ 'a worn photo may retain its source face and remove loose accessories');
+rollback to check_version;
 savepoint proof_included;
 select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
 select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');

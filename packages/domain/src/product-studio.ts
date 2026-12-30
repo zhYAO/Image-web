@@ -182,6 +182,45 @@ function paletteStage(shot: ShotDesign, graphic: boolean) {
   return layers + '。环境色块取' + pair + '，商品保持实拍本色。';
 }
 
+// The product can be unknown and still have a readable silhouette and a
+// measured palette. Give an automatic cover a physical setting without
+// inferring a venue, a material for the product or a particular use.
+const coverDepth = [
+  '画面一角保留完整的大圆形投光边界，背板的大部分在圆外',
+  '深色纵向窗洞占后景一侧，斜射的长方形光束落在前景',
+  '一幅有清晰竖向褶线的半透明幕布与后方另一层幕布错开',
+  '两面深浅不同的墙在画面侧方垂直相交，接缝清晰可见',
+  '远处深色亮漆曲面映出流动的弧光，近处有短倒影',
+  '厚板的前沿斜穿画面下方，板下是大块深色空间，后方通透',
+  '留出一整面受光平面，侧光投下轮廓分明的长影',
+  '一个巨大的圆拱形凹口占背景一侧，清晰看见拱肩和内壁落差',
+  '让一列疏密递变的光栅投影铺过后方整面墙',
+  '远处宽矮的横墙露出厚实顶边，墙后是一片明亮的远景',
+  '一面波浪浮雕墙斜向延伸，凸起和凹下的纹理清晰分层',
+  '前景一侧虚化的深色门洞围住后方的明亮陈列区',
+  '两侧高墙向上收窄，中间露出一块明亮的三角天光',
+  '两层锐利的斜向投影交叠，后景露出一个完整的菱形亮区',
+  '粗糙石材的自然断面占据近景下沿，后方保留一块干净暗面',
+  '宽弧形分界从实体墙的一侧延伸至地面，前后两色分明',
+] as const;
+const coverColors: Record<NonNullable<ShotDesign['photo']>['tone'], readonly string[]> = {
+  warm: ['赤陶与深褐', '浅杏与石墨黑', '岩灰与砂金', '琥珀与暖白'],
+  cool: ['淡青与深靛蓝', '浅雾蓝与青灰', '海蓝与冷白', '蓝灰与炭黑'],
+  neutral: ['烟灰与黑', '浅银与炭灰', '灰白与铅灰', '暖灰与冷灰'],
+  green: ['松绿与米白', '苔绿与黑', '灰绿与月白', '浅绿与矿灰'],
+  violet: ['淡紫与墨紫', '灰紫与炭黑', '蓝紫与冷白', '紫灰与银白'],
+};
+function coverScene(shot: ShotDesign, graphic: boolean) {
+  if (shot.styling?.version !== 4 || !shot.photo || graphic || shot.staging?.kind !== 'signature') return;
+  const colors = coverColors[shot.photo.tone];
+  return (
+    coverDepth[shot.environment] +
+    '。后景和承托面分别取' +
+    colors[shot.environment % colors.length] +
+    '，只改变布景，商品保留实拍本色。让上述空间分界清晰可见，避开商品轮廓'
+  );
+}
+
 export function studioArt(shot: ShotDesign, graphic: boolean) {
   const style = shot.styling!;
   const [, space, projection, surface] = spaces[shot.environment]!;
@@ -193,7 +232,11 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
     style.version >= 2 && (graphic || shot.staging?.kind !== 'graphic') ? paletteStage(shot, graphic) : '';
   return {
     name: studioName(shot.environment, style),
-    scene: foreground + (graphic ? '承托面铺满画面，表面呈现' + projection : space) + '。' + subject,
+    scene:
+      foreground +
+      (graphic ? '承托面铺满画面，表面呈现' + projection : (coverScene(shot, graphic) ?? space)) +
+      '。' +
+      subject,
     surface:
       style.version >= 3 && graphic && style.look === 'precise'
         ? '低反光的细磨砂平面，暗部与物件之间有一圈清晰轮廓光'

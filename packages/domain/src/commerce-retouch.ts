@@ -20,7 +20,7 @@ export function lastRetouchAttempt(task: CommerceTask, slotId: string) {
     .at(-1);
 }
 
-export const retouchEdition = z.literal([2, 3, 4, 5, 6, 7]);
+export const retouchEdition = z.literal([2, 3, 4, 5, 6, 7, 8]);
 export type RetouchEdition = z.infer<typeof retouchEdition>;
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: retouchEdition.optional() }),
@@ -35,7 +35,12 @@ export const retouchSourceSchema = z.strictObject({
 });
 export type RetouchSource = z.infer<typeof retouchSourceSchema>;
 export type RetouchMode = 'first' | 'reference';
-export type RetouchRoute = { first?: string; guided: string[]; warning?: string };
+export type RetouchRoute = {
+  first?: string;
+  guided: string[];
+  warning?: string;
+  edition: RetouchEdition;
+};
 
 function frameFor(plan: CommerceTarget, slot: CommerceSlot) {
   const part = plan.apparel?.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
@@ -119,7 +124,10 @@ function apparelRoute(plan: CommerceTarget, mode: RetouchMode): RetouchRoute {
       other.sideFacing === frame.sideFacing
     );
   });
-  return { first: firstId, guided: guided.map((s) => s.id) };
+  // Base a new proof on its actual primary view. Auxiliary photographs and
+  // macro crops must not change an already identified camera treatment.
+  const edition = frame.view === 'worn' || frame.view === 'auto' || frame.sideCover ? 8 : 7;
+  return { first: firstId, guided: guided.map((s) => s.id), edition };
 }
 
 function cleanSlot(goal: CommerceTarget, id: string): CommerceSlot {
@@ -199,7 +207,8 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       );
     })
     .map((s) => s.id);
-  return { first, guided };
+  const cleanCover = mode === 'reference' && goal.scene === 'product-set' && main.shoot?.styling?.version === 4;
+  return { first, guided, edition: cleanCover ? 8 : 2 };
 }
 
 // One paid slot in the proof revision. The rest is an inert, validated
@@ -265,12 +274,12 @@ export function retouchPreview(
   mode: RetouchMode,
   newId: string = crypto.randomUUID(),
   approvedOriginalIds?: string[],
-  version: Retouch['version'] = goal.apparel ? 7 : 2,
+  version?: Retouch['version'],
 ): CommercePlan {
   if (goal.retouch) throw Error('请从实拍原图开始美化。');
-  const { first, guided } = retouchRoute(goal, mode);
+  const { first, guided, edition } = retouchRoute(goal, mode);
   return projection({
-    version,
+    version: version ?? edition,
     goal,
     mode,
     guideSlotIds: guided,

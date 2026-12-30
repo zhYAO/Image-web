@@ -520,6 +520,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       assignment.length === plan.slots.length
         ? assignment
         : undefined;
+    const manual = !!draft.manual || inputs.some((i) => !i.profile);
+    const newStudio = plan.scene === 'product-set' && !manual && draft.keepMood !== false ? 4 : 3;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,
@@ -538,10 +540,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       cameraVersion,
       styling:
         cameraVersion === 4 && (plan.scene === 'product-set' || sampleScene)
-          ? draft.retouchMode
-            ? draft.previousPlan?.retouch
-              ? previous?.styling
-              : 3
+          ? draft.retouchMode && !draft.previousPlan?.retouch
+            ? newStudio
             : previous?.styling
           : undefined,
       perspective:
@@ -557,7 +557,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         tool === 'product-set'
           ? plan.slots.filter((_, i) => set.edits[set.mode][i]?.trim()).map((s) => s.id)
           : [],
-      manual: !!draft.manual || inputs.some((i) => !i.profile),
+      manual,
       override: Object.keys(override).length ? override : undefined,
     };
     plan.slots.forEach((slot, i) => {

@@ -540,6 +540,26 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
         sample?.clarity !== 'limited'
       ? { revision: d.cameraVersion === 3 ? d.cameraVersion : undefined, kind, axis: sample?.geometry?.axis }
       : undefined;
+  // Existing plans and any shot that does not opt into the new cover
+  // treatment keep the previous representation, including the camera rules.
+  const styledCover =
+    kind === 'signature' &&
+    source === 'sample' &&
+    plan.scene === 'product-set' &&
+    !d.manual &&
+    !lockedNight &&
+    photo?.clarity === 'usable' &&
+    photo.geometry?.axis !== 'diagonal' &&
+    product.length === 1 &&
+    !product[0]?.region &&
+    product[0]?.role === 'primary' &&
+    !['packaging', 'detail'].includes(product[0]?.view ?? '') &&
+    (d.pieces ?? 1) === 1 &&
+    !camera?.angle &&
+    !cameraLock.test(text) &&
+    !/(背景|布景|场景|底色|白底|纯色|原图|保持原|光线|光影|阴影|投影|灯光|俯拍|仰拍|平铺|照明|\b(?:original|studio|light(?:ing)?|background|scene|shadow|backdrop|flat[- ]?lay)\b)/iu.test(
+      text,
+    );
   const styling =
     d.styling && current && staging && (source === 'sample' || source === 'suggested')
       ? studioStyle(
@@ -547,7 +567,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
           photo,
           lockedNight,
           (d.pieces ?? 1) > 1 || product.some((p) => p.role === 'member'),
-          d.styling,
+          d.styling === 4 && !styledCover ? 3 : d.styling,
           product.length === 1 && !product[0]!.region && sample?.clarity === 'usable'
             ? sample.marks
             : undefined,
@@ -714,7 +734,7 @@ export function describeShot(
   // In v3 the resolved camera decides the surface. A diagonal sample
   // can use an overhead view even on the first (signature) shot.
   const graphic =
-    shot.styling?.version === 3 && resolvedGraphic !== undefined
+    (shot.styling?.version ?? 0) >= 3 && resolvedGraphic !== undefined
       ? resolvedGraphic
       : !legacyCompact && !preserve && shot.staging?.kind === 'graphic';
   const scene =
@@ -1013,17 +1033,17 @@ function compileComposition(
       ((shot.styling?.version ?? 0) >= 2
         ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
         : reprojection),
-    shot.styling?.version === 3 &&
+    (shot.styling?.version ?? 0) >= 3 &&
       '核对实拍可见的侧缘和明暗分界。沿原走向保留深浅色带、接缝和边饰。无法分辨是反光还是实体的地方，保留原有外观，不抹掉、不加厚、不改成凸起部件。',
     shot.styling?.marks &&
       !macro &&
       '实拍上疑似可见一列 ' +
         shot.styling.marks +
         ' 个等距暗点。如果对应商品上的开孔或标记，按原片逐个对齐，数量、间距和位置不变。若属背景或不清楚则不要添加，不写数字。',
-    shot.styling?.version === 3 &&
+    (shot.styling?.version ?? 0) >= 3 &&
       shot.staging?.kind === 'context' &&
       (shot.staging.axis === 'vertical' || shot.staging.axis === 'balanced') &&
-      (shot.styling.subject === 'vessel' || shot.styling.subject === 'unknown') &&
+      (shot.styling?.subject === 'vessel' || shot.styling?.subject === 'unknown') &&
       !shot.limited &&
       !view?.userFrame &&
       !macro &&
@@ -1053,7 +1073,9 @@ function compileComposition(
       shot.styling.version >= 2 &&
       shot.styling.subject === 'footwear' &&
       /横躺|侧躺|侧放|lying on (?:its|the) side/iu.test(positiveClauses(constraints)) &&
-      '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。',
+      (shot.styling.version === 4
+        ? '侧躺静物。鞋头、鞋面、后跟和鞋底始终处在同一个侧滚角。沿鞋侧原有着地点布置短接触阴影。完整保留鞋带结、鞋眼、提环的位置和磨痕。鞋底与鞋面作为一个整体侧放，不在它下方再画一层平放的鞋底。'
+        : '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。'),
     orientation && '从观看者方向核对，' + orientation + '保持部件的相对位置，禁止翻转。',
     specific && '本张指定画面优先，' + JSON.stringify(specific),
     visual && !background && '本组拍摄要求，' + JSON.stringify(visual),

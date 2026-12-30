@@ -406,7 +406,7 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(7);
+    expect(proof.retouch?.version).toBe(8);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
     expect(first).toContain('褶谷形成细长的同色暗线');
@@ -576,5 +576,86 @@ describe('resting edges and evidence in apparel proofs', () => {
     expect(render(retouchPreview(side, 'first'))[0]).not.toContain('等距');
     const coat = catalog('系带短外套', [worn], ['hero']);
     expect(render(retouchPreview(coat, 'first'))[0]).toContain('结点下方');
+  });
+});
+describe('source face and removable objects in fashion photographs', () => {
+  const preview = (title: string, face: Photo, description = '', mode: 'first' | 'reference' = 'first') => {
+    const goal = catalog(title, [face], ['hero', 'angles', 'fabric']);
+    goal.brief.description = description;
+    return retouchPreview(goal, mode);
+  };
+  it('checks visible shoulders and panel overlap before choosing how to place the garment', () => {
+    for (const face of [worn, { ...worn, view: 'auto' as const }]) {
+      for (const name of ['提花大摆连衣裙', '风衣外套', '休闲长裤']) {
+        const proof = preview(name, face);
+        const text = render(proof)[0]!;
+        expect(text).toContain('重叠的那一侧');
+        expect(text).toContain('不旋成正面');
+        expect(text.indexOf('不旋成正面')).toBeLessThan(text.indexOf('单幅服装商品摄影'));
+        const previous = retouchPreview(proof.retouch!.goal, 'first', undefined, undefined, 7);
+        expect(render(commercePlanSchema.parse(previous))[0]).not.toContain('重叠的那一侧');
+      }
+    }
+  });
+  it('shows both hems on a standalone side proof without turning other flat previews into split legs', () => {
+    for (const mode of ['reference', 'first'] as const) {
+      const p = preview('侧缝直筒长裤', profile, '', mode);
+      const shot = render(p)[0];
+      expect(shot).toContain('两只脚口互不相切');
+      expect(shot).not.toContain('沿中线叠放');
+      expect(shot).toContain('侧后方');
+      expect(render(retouchPreview(p.retouch!.goal, mode, undefined, undefined, 7))[0]).toContain(
+        '沿中线叠放',
+      );
+      for (const name of ['半身裙', '连脚裤', '单腿长裤', '西装上衣']) {
+        expect(render(preview(name, profile, '', mode))[0]).not.toContain('两只脚口互不相切');
+      }
+      for (const text of ['只显示一条裤腿', '不要分开裤腿', '自然挂拍', 'keep the legs together']) {
+        expect(render(preview('长裤', profile, text, mode))[0]).not.toContain('两只脚口互不相切');
+      }
+    }
+    const target = catalog('直筒长裤', [profile], ['angles']);
+    const neutral = retouchPreview(target, 'reference');
+    expect(render(neutral)[0]).toContain('两只脚口互不相切');
+    expect(retouchPreview(target, 'first').retouch?.version).toBe(7);
+  });
+  it('separates objects on a neck chain from real fixed lettering or sewn trim on the same panel', () => {
+    const p = preview('图案帽衫', worn);
+    const approved = applyRetouch(p, {
+      taskId: crypto.randomUUID(),
+      generationId: crypto.randomUUID(),
+      revision: 1,
+      selectionVersion: 1,
+      referenceId: crypto.randomUUID(),
+    });
+    const [hero, other, detail] = render(approved);
+    expect(hero).toContain('独立吊坠');
+    expect(hero).toContain('不转印');
+    expect(hero).toContain('随布面');
+    expect(hero).toContain('原有侧向遮挡');
+    expect(other).toMatch(/^立体四分之三视图/);
+    expect(other).toContain('独立吊坠');
+    expect(other).not.toContain('不旋成正面');
+    expect(detail).not.toContain('独立吊坠');
+    expect(render(preview('上衣', worn, '', 'reference'))[0]).toContain('独立吊坠');
+    expect(render(preview('高腰长裤', worn))[0]).not.toMatch(/独立吊坠|领缘、开合/);
+  });
+  it('retains explicit inclusions and does not add new face wording to an identified view, a moving look or prior orders', () => {
+    for (const name of ['可拆项链套装', '带金属吊饰的衣服', 'charm necklace with top']) {
+      expect(render(preview(name, worn))[0]).not.toContain('独立吊坠');
+    }
+    for (const text of ['连项链一起展示', '不要去掉吊坠', '保留胸针和腕表', 'include the pendant']) {
+      expect(render(preview('羊绒上衣', worn, text))[0]).not.toContain('独立吊坠');
+    }
+    expect(render(preview('吊带连衣裙', worn))[0]).toContain('独立吊坠');
+    expect(render(preview('连衣裙', worn, '保留跑动时的自然动态'))[0]).not.toContain('不旋成正面');
+    for (const face of [front, back, profile]) {
+      const p = preview('衬衫', face);
+      const current = render(p)[0];
+      const previous = retouchPreview(p.retouch!.goal, 'first', undefined, undefined, 7);
+      expect(p.slots).toEqual(previous.slots);
+      expect(current).toBe(render(previous)[0]);
+      expect(current).not.toMatch(/独立吊坠|不旋成正面/);
+    }
   });
 });
