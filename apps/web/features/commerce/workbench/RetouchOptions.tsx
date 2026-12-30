@@ -235,7 +235,7 @@ export function RetouchOptions({
                 <p>
                   上身参考和自动判断不能保证拍摄方向。只看见侧面或背面，请先在相应照片上选好视图。
                   {garmentProofCheck(plan)}
-                  关键部位被挡住或超出画面时，请先补同款清晰照片。
+                  分清独立配饰与衣物自带的装饰。关键部位被挡住或超出画面时，请先补同款清晰照片。
                 </p>
               )}
               {sourceCheck && (
