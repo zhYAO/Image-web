@@ -20,7 +20,7 @@ export function lastRetouchAttempt(task: CommerceTask, slotId: string) {
     .at(-1);
 }
 
-export const retouchEdition = z.literal([2, 3, 4, 5, 6, 7, 8]);
+export const retouchEdition = z.literal([2, 3, 4, 5, 6, 7, 8, 9]);
 export type RetouchEdition = z.infer<typeof retouchEdition>;
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: retouchEdition.optional() }),
@@ -48,6 +48,18 @@ function frameFor(plan: CommerceTarget, slot: CommerceSlot) {
     return garmentFrame(plan.apparel, part.id, plan.brief.description ?? '', slot.instruction);
 }
 
+// A missing edge is different from a short cut ("cropped jacket") or a
+// request to keep the frame intact. Require both a part and a reported gap.
+function missingEdge(text: string) {
+  const observation = text.replace(
+    /(?:不能|不允许|不要|禁止|避免|不应|不得|别|不会|请勿|未被|没有被?|并未|没被)[^，。]{0,10}?(?:截断|裁掉|超出画面|出了画面|出框|没入镜|未入镜|拍不全|未拍全)|\b(?:do not|don't|never|not)\s+(?:be\s+)?(?:cut off|cropped out|out of frame)\b/giu,
+    '',
+  );
+  return /(?:下摆|衣摆|衣角|裙摆|裙边|袖口|裤脚|裤口|领口|后领|肩线|袋口|后袋|前袋|门襟|扣子|纽扣|印花|图案|花纹|腰头|腰带)(?:的|已经?|被|在|原图|实拍|照片|中|上|部分|下半部|边缘|末端|标识|有|一起|完全|局部|还|也|都){0,5}(?:截断|裁掉|超出画面|出了画面|出框|没入镜|未入镜|拍不全|未拍全)|\b(?:hem|cuffs?|pockets?|print|placket|collar|waistband|buttons?)\s+(?:(?:is|was|are|were|partly|completely)\s+){0,2}(?:cut off|cropped out|out of frame)\b/iu.test(
+    observation,
+  );
+}
+
 // Treat stated occlusion as a request for evidence, not a visual diagnosis.
 // A crop of the blocked area or a view of the opposite face cannot supply it.
 export function retouchEvidenceProblem(plan: CommerceTarget) {
@@ -70,6 +82,7 @@ export function retouchEvidenceProblem(plan: CommerceTarget) {
       '',
     );
     if (
+      !missingEdge(evidence) &&
       !/(?:去掉|移除|拿掉|消除|摘掉|脱掉|抹除|取下|remove).{0,16}(?:围巾|披肩|挎包|背包|手臂|scarf|shawl)|(?:围巾|披肩|挎包|背包|手臂).{0,8}(?:去掉|移除|拿掉|摘掉|取下)|被.{0,12}覆盖|遮挡|遮住|挡住|挡着|盖住|看不见|看不清|occluded|hidden by|obscured by/iu.test(
         evidence,
       )
@@ -85,16 +98,20 @@ export function retouchEvidenceProblem(plan: CommerceTarget) {
   }
   if (missing.size)
     return (
-      '关键部位可能被遮挡，请先补同款无遮挡的' +
+      '关键部位可能被遮挡或未拍全，请先补同款无遮挡的' +
       [...missing].join('和') +
       '全貌实拍，避免猜测领口、肩线和纹样。'
     );
 }
-function apparelRoute(plan: CommerceTarget, mode: RetouchMode): RetouchRoute {
+function firstGarmentPart(a: NonNullable<CommerceTarget['apparel']>) {
+  const whole = a.modules.filter((m) => m.kind === 'ai' && (m.id === 'hero' || m.id === 'angles'));
+  return whole.find((m) => m.id === 'hero') ?? whole[0];
+}
+
+function apparelRoute(plan: CommerceTarget, mode: RetouchMode, previous?: Retouch['version']): RetouchRoute {
   const a = plan.apparel!;
   if (!a.presentation || a.presentation.version < 17) throw Error('请先升级服装取景方案并核对原片。');
-  const whole = a.modules.filter((m) => m.kind === 'ai' && (m.id === 'hero' || m.id === 'angles'));
-  const first = whole.find((m) => m.id === 'hero') ?? whole[0];
+  const first = firstGarmentPart(a);
   const onlyMacro = a.modules.every((m) => m.id === 'fabric' || m.id === 'size');
   if (onlyMacro) throw Error('仅做工艺微距时请直接使用原片或添加实拍局部。');
   if (mode === 'first' && !first) throw Error('请选整套首屏或版型，或单独美化一张作参考。');
@@ -110,24 +127,56 @@ function apparelRoute(plan: CommerceTarget, mode: RetouchMode): RetouchRoute {
       );
   if (frame.problem || frame.cutout || frame.locked)
     throw Error(frame.problem || '已锁定视图或只换背景，请直接按原图生成。');
+  let changedSupport = false;
   const guided = plan.slots.filter((s) => {
     if (s.id === firstId) return false;
     const other = frameFor(plan, s);
-    return (
-      other &&
-      !other.macro &&
-      !other.cutout &&
-      !other.locked &&
-      !other.problem &&
-      other.index === frame.index &&
-      other.view === frame.view &&
-      other.sideFacing === frame.sideFacing
-    );
+    if (
+      !other ||
+      other.macro ||
+      other.cutout ||
+      other.locked ||
+      other.problem ||
+      other.index !== frame.index ||
+      other.view !== frame.view ||
+      other.sideFacing !== frame.sideFacing
+    )
+      return false;
+    // A flat outline can give a hanger the footprint of a dress resting on
+    // the floor. Keep the real inputs and do not promote a guide just for it.
+    if (
+      (previous === undefined || previous >= 9) &&
+      ((frame.support === 'flat' && other.support === 'hanger') ||
+        (frame.support === 'hanger' && other.support === 'flat'))
+    ) {
+      changedSupport = true;
+      return false;
+    }
+    return true;
   });
   // Base a new proof on its actual primary view. Auxiliary photographs and
   // macro crops must not change an already identified camera treatment.
-  const edition = frame.view === 'worn' || frame.view === 'auto' || frame.sideCover ? 8 : 7;
-  return { first: firstId, guided: guided.map((s) => s.id), edition };
+  const casual = frame.view === 'worn' || frame.view === 'auto';
+  const trim =
+    casual &&
+    frame.kind === 'top' &&
+    !frame.coat &&
+    /卫衣|帽衫|印花|图案|绣花|刺绣|不对称|镂空|挖空|露腰|hoodie|sweatshirt|print|graphic|embroider|asymmetr|cut.?out/iu.test(
+      [a.productName, plan.brief.facts, plan.brief.description, anchor.instruction].join('。'),
+    );
+  const preservePanels = casual && (frame.trousers || (frame.coat && !frame.belt));
+  const edition =
+    changedSupport ||
+    preservePanels ||
+    trim ||
+    frame.sideCover ||
+    (frame.hem === 'natural' && frame.support === 'flat')
+      ? 9
+      : casual
+        ? 8
+        : 7;
+  const warning = changedSupport ? '平铺与挂拍的受力不同，切换时只用实拍原图。' : undefined;
+  return { first: firstId, guided: guided.map((s) => s.id), edition, warning };
 }
 
 function cleanSlot(goal: CommerceTarget, id: string): CommerceSlot {
@@ -150,10 +199,11 @@ function routeFor(
   goal: CommerceTarget,
   mode: RetouchMode,
   limit: (slot: CommerceSlot) => number,
+  previous?: Retouch['version'],
 ): RetouchRoute {
   if (!goal.slots.length || !goal.brief.productReferenceIds.length || goal.slots.some((s) => s.retouch))
     throw Error('请使用未经美化的原始商品方案。');
-  const route = goal.apparel ? apparelRoute(goal, mode) : productRoute(goal, mode);
+  const route = goal.apparel ? apparelRoute(goal, mode, previous) : productRoute(goal, mode);
   const products = goal.brief.productReferenceIds.length,
     total = products + goal.brief.styleReferenceIds.length;
   const full = goal.apparel
@@ -164,19 +214,31 @@ function routeFor(
     return !full && s.referenceIds.length < Math.min(10, limit(s));
   });
   const warning =
-    guided.length < route.guided.length
-      ? '参考图名额已满的机位只使用实拍原图，不替换照片或 Logo。'
-      : undefined;
+    [
+      route.warning,
+      guided.length < route.guided.length && '参考图名额已满的机位只使用实拍原图，不替换照片或 Logo。',
+    ]
+      .filter(Boolean)
+      .join('') || undefined;
   if (!guided.length && !route.first) throw Error(warning || '没有可使用美化参考的机位，请直接用原图。');
   return { ...route, guided, warning };
 }
 
-export function retouchRoute(goal: CommerceTarget, mode: RetouchMode) {
+// The saved edition determines the appearance of a purchased proof. An
+// edited set, even when reusing that proof, receives today's routing rules.
+type PriorProof = Retouch['version'] | Retouch;
+export function retouchRoute(goal: CommerceTarget, mode: RetouchMode, previous?: PriorProof) {
   // New writes re-check today's evidence policy. Reading an already issued
   // receipt only reconstructs the archived projection and needs no new photo.
   const issue = retouchEvidenceProblem(goal);
   if (issue) throw Error(issue);
-  return routeFor(goal, mode, (s) => resolveImageModel(s).capability.maxReferences ?? 10);
+  const routing =
+    typeof previous === 'object'
+      ? previous.mode === mode && identity(previous.goal) === identity(goal)
+        ? previous.version
+        : undefined
+      : previous;
+  return routeFor(goal, mode, (s) => resolveImageModel(s).capability.maxReferences ?? 10, routing);
 }
 
 function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
@@ -216,6 +278,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
 // proposal, never a set of jobs queued before the merchant accepts it.
 function projection(retouch: Retouch): CommercePlan {
   const { goal, mode, sampleId } = retouch;
+  if (retouch.version === 9 && !goal.apparel) throw Error('请使用适用于此类商品的美化方案。');
   const photos = goal.apparel?.presentation?.inputs.filter((p) => !p.extract).map((p) => p.id);
   if (photos && photos.length > 1) {
     if (photos.join() !== retouch.approvedOriginalIds?.join())
@@ -223,7 +286,7 @@ function projection(retouch: Retouch): CommercePlan {
   } else if (retouch.approvedOriginalIds) throw Error('商品照片已变化，请重新核对。');
   // Issued snapshots retain their actual compatible slots even when a model
   // retires or its advertised input limit changes.
-  const { first, guided: eligible } = routeFor(goal, mode, () => 10);
+  const { first, guided: eligible } = routeFor(goal, mode, () => 10, retouch.version);
   const guided = retouch.guideSlotIds;
   if (eligible.filter((id) => guided.includes(id)).join() !== guided.join() || (!first && !guided.length))
     throw Error('美化参考的机位不匹配。');
@@ -275,10 +338,16 @@ export function retouchPreview(
   mode: RetouchMode,
   newId: string = crypto.randomUUID(),
   approvedOriginalIds?: string[],
-  version?: Retouch['version'],
+  previous?: PriorProof,
 ): CommercePlan {
   if (goal.retouch) throw Error('请从实拍原图开始美化。');
-  const { first, guided, edition } = retouchRoute(goal, mode);
+  const prior =
+    typeof previous === 'object' &&
+    (previous.mode !== mode || previous.stage !== 'preview' || !!previous.goal.apparel !== !!goal.apparel)
+      ? undefined
+      : previous;
+  const { first, guided, edition } = retouchRoute(goal, mode, prior);
+  const version = typeof prior === 'object' ? prior.version : prior;
   return projection({
     version: version ?? edition,
     goal,
@@ -297,7 +366,7 @@ export function applyRetouch(preview: CommercePlan, source: RetouchSource): Comm
 
 // Compare only plan fields, never task receipts, deadlines or generated links.
 // Postgres JSONB can reorder object keys. Array order is part of the contract.
-function identity(p: CommercePlan) {
+function identity(p: CommerceTarget) {
   return JSON.stringify([p.scene, p.brief, p.templateId, p.apparel, p.editor, p.slots], (_, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v)
       ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))

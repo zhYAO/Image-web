@@ -88,11 +88,22 @@ select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_
 rollback to check_version;
 select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','8'),'{slots,0,retouch,version}','7'),0)$$,
  '40001','retouch_conflict','cannot inherit a different fitting edition for an existing photo');
-select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9'),0)$$,
+select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','10'),'{slots,0,retouch,version}','10'),0)$$,
  '40001','retouch_conflict','an unrecognised fitting edition is not sufficient even when both versions agree');
 select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','8'),'{slots,0,retouch,version}','8'),0)$$,
  'a worn photo may retain its source face and remove loose accessories');
 rollback to check_version;
+select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9'),0)$$,
+ 'the garment support policy is persisted with the actual proof');
+rollback to check_version;
+select throws_ok($$select pg_temp.write_photos(
+ jsonb_set(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9'),
+ '{retouch,goal,scene}','"product-set"'),0)$$,
+ '40001','retouch_conflict','the garment edition cannot be used for another scene');
+select throws_ok($$select pg_temp.write_photos(
+ jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9')
+ #- '{retouch,goal,apparel}',0)$$,
+ '40001','retouch_conflict','a garment proof requires the actual source presentation');
 savepoint proof_included;
 select pg_temp.store('preview',pg_temp.write_photos(pg_temp.start_plan(),0));
 select throws_ok($$select pg_temp.buy('hero',1,'{"retouch":null}')$$,'40001','retouch_conflict','cannot omit the stage to bypass admission');

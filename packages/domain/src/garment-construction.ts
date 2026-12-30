@@ -20,6 +20,7 @@ type Construction = {
   unrolled?: boolean;
   strapless?: boolean;
   openNeck?: boolean;
+  coat?: boolean;
   belt?: boolean;
 };
 
@@ -94,6 +95,7 @@ export function garmentConstruction(
   }
   if ((kind === 'top' || kind === 'dress') && coat) {
     return {
+      coat: true,
       belt,
       check: '核对领口、拉链、暗门襟、袋口与袖袢。' + (belt ? '检查腰带的两端和穿绕顺序。' : ''),
       photo:
@@ -138,6 +140,7 @@ export function garmentConstruction(
 
 type Capture = {
   subject?: Construction;
+  sideCover?: boolean;
   preserveLegs?: boolean;
   support?: Support;
   locked: boolean;
@@ -211,6 +214,7 @@ function sideCuffs(text: string, support: Support, version: GarmentPresentation[
 }
 export function constructionNotes({
   subject,
+  sideCover,
   preserveLegs,
   support,
   locked,
@@ -227,7 +231,7 @@ export function constructionNotes({
     !preserveLegs && staticShot && subject?.trousers && view === 'side' && support === 'hanger';
   const anchorCuffs =
     version >= 13 &&
-    id === 'angles' &&
+    (id === 'angles' || (id === 'hero' && sideCover)) &&
     staticShot &&
     subject?.trousers &&
     view === 'side' &&

@@ -772,6 +772,7 @@ export function garmentFrame(
     sideFacing,
     motion,
     hem: subject?.hem,
+    coat: subject?.coat,
     belt: subject?.belt,
     preserveLegs,
     caution: !locked && (id === 'hero' || id === 'angles') ? subject?.caution : undefined,
@@ -781,6 +782,7 @@ export function garmentFrame(
       p.version >= 8 && !cutout
         ? constructionNotes({
             subject,
+            sideCover: sideCover && (edition ?? 0) >= 9,
             preserveLegs,
             support: frame.support,
             locked,
@@ -893,20 +895,41 @@ function arrangeEdges(frame: ReturnType<typeof garmentFrame>, rest: boolean, sep
 // A flat lay describes the support, not which side of the garment is
 // visible. Avoid flattening a profile into a generic front view or adding
 // jewellery to the print. Named accessories can be part of the item.
-function separateWornPhoto(frame: ReturnType<typeof garmentFrame>, orbit: boolean, item: string) {
+function separateWornPhoto(
+  frame: ReturnType<typeof garmentFrame>,
+  orbit: boolean,
+  item: string,
+  edition: RetouchEdition,
+) {
   if (frame.motion || frame.support === 'model' || (frame.view !== 'worn' && frame.view !== 'auto')) return;
   const upper = frame.kind !== 'bottom';
+  const trim = edition >= 9 && frame.kind === 'top' && !frame.coat;
   const declared =
     /[项項颈頸挂掛][链鏈鍊圈]|胸[针針]|吊[坠墜饰飾]|[坠墜][饰飾]|[挂掛]件|配[饰飾]套|首[饰飾]|necklace|pendant|jewell?ery|jewelry|brooch|choker|charm/iu.test(
       item,
     );
   const landmarks = upper ? '肩点、领边和袖根' : '腰头、胯线和侧缝';
   return [
+    edition >= 9 &&
+      frame.trousers &&
+      '先辨认镜头看到的腰胯。后腰育克与后袋朝向相机时保持背面朝向，后袋留在可见一侧。看见前门襟和前袋开口时仍展示正面。仅见侧缝时保持侧面。不要翻面、对调或补另一面的细节。裤口翻层、磨白与破洞逐侧对照，不左右复制。',
+    edition >= 9 &&
+      frame.coat &&
+      !frame.belt &&
+      '只沿实拍的开合边，从领口至下摆逐排点数主襟可见扣件，以缝线、袋口和腰线为坐标逐粒还原。原本敞开的保持敞开。暗扣和拉链按所见保留，袖口扣、袋扣、扣眼和镜架反光不算主襟扣。遮住或截断的部分不续排。',
+    trim &&
+      upper &&
+      !declared &&
+      '先核对印花的边界。若有颈链，沿链条的末端找全悬挂物，连同末端有厚度的金属字、外框和阴影一并取下。空出的地方只露出相邻底布。贴布字和随布纹变形的印花严格保留，不能增删或重写。',
+    trim &&
+      frame.kind === 'top' &&
+      '沿可见的下摆走一圈。凹入外轮廓的空白若通向外侧，取下穿搭后仍与背景连通。保留原来连通的形状，后片或内衬仅画确实露出的部分。若实拍是完整衣片则保持完整。',
     !orbit &&
       '先看' +
         landmarks +
         '。若近侧遮住远侧，重叠的那一侧仍藏在后面，按这张照片的侧向摆放，不旋成正面。侧面只有一道轮廓时不可摊开成两边。正背朝向明确时按原面。',
     upper &&
+      !trim &&
       !declared &&
       '穿搭照里从颈部垂下的链子和独立吊坠在衣服外面，连同投影取下，字母也不转印到衣片上。随布面折转的原印花、实缝装饰和衣物自带的系带五金逐处保留。',
     (upper ? '领缘、开合和接缝' : '腰带、袋口和门襟') +
@@ -937,7 +960,11 @@ function restyle(
   const directions = [
     orbit &&
       '立体四分之三视图。把相机移到有证据的一侧，近侧肩点到中心线的投影宽度明显大于远侧。领口、腋下与下摆同时服从新透视。若有袖，近侧袖口的内缘自然可见，远袖一部分退到衣身后面。保持实物版型，按可见证据决定转动幅度。现有照片只供核对实物，放弃原来的平面对齐。',
-    edition >= 8 && id !== 'outfit' && separateWornPhoto(frame, !!orbit, item),
+    edition >= 8 && id !== 'outfit' && separateWornPhoto(frame, !!orbit, item, edition),
+    edition >= 9 &&
+      rest &&
+      frame.support === 'flat' &&
+      '整件与裙边放在同一平面，镜头正对桌面。腰线以下纵向展开，褶线在各自的下缘终止。裙底边平整可读，桌面一直延伸到最下缘之外，不卷起、不堆成一团。',
     edition >= 7 && id !== 'outfit' && arrangeEdges(frame, rest, !!separated),
     rest &&
       edition >= 4 &&

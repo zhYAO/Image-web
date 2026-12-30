@@ -358,6 +358,49 @@ it('never sells a reconstruction of hidden apparel details as confirmed evidence
   expect(retouchPreview(clean, 'first').slots).toHaveLength(1);
 });
 
+it('requires a full photo of a stated missing garment edge before paying for reconstruction', () => {
+  for (const text of [
+    '实拍下摆被截断',
+    '衣身印花拍不全',
+    '后袋超出画面',
+    '裤脚未拍全',
+    '门襟被裁掉',
+    '袖口没入镜',
+    'hem is cut off',
+    'back pocket out of frame',
+  ]) {
+    const g = catalog('工装外套', [worn, detail(worn)], ['hero']);
+    g.brief.description = text;
+    expect(() => retouchRoute(g, 'first'), text).toThrow(/全貌实拍/);
+    expect(() => retouchRoute(g, 'reference'), text).toThrow(/全貌实拍/);
+    expect(render(g).length).toBe(1);
+  }
+  for (const text of [
+    '印花没有被截断',
+    '不要让衣摆超出画面',
+    '下摆未被裁掉',
+    '不能把裤脚裁掉',
+    '不允许袖口没入镜',
+    '下摆整齐，吊牌超出画面',
+    'a cropped jacket',
+    'do not cut off the hem',
+    'hem is not cut off',
+    '衣服没有遮挡',
+    '保留毛边和裁断设计',
+    '袖口和衣摆完整入镜',
+  ]) {
+    const g = catalog('毛边外套', [worn], ['hero']);
+    g.brief.description = text;
+    expect(retouchRoute(g, 'first').first, text).toBe(g.slots[0]!.id);
+  }
+  const backOnly = catalog('牛仔裤', [worn, front], ['hero']);
+  backOnly.brief.description = '后袋标识出了画面';
+  expect(() => retouchRoute(backOnly, 'first')).toThrow(/背面/);
+  const complete = catalog('牛仔裤', [worn, back], ['hero']);
+  complete.brief.description = backOnly.brief.description;
+  expect(retouchRoute(complete, 'first').first).toBe(complete.slots[0]!.id);
+});
+
 it('makes the supplied evidence match the garment face that is obscured, without treating precautions as defects', () => {
   const front2 = { ...front, id: crypto.randomUUID() };
   for (const message of ['胸前被手挡住', '围巾盖住了领口', '围巾请拿掉', 'remove the scarf', '领子看不见']) {
@@ -406,11 +449,11 @@ describe('curated second edition and legacy proofs', () => {
       return retouchPreview(g, 'first');
     };
     const proof = shot('细肩带长连衣裙');
-    expect(proof.retouch?.version).toBe(8);
+    expect(proof.retouch?.version).toBe(9);
     const first = render(proof)[0]!;
     expect(first).toContain('连续的布面');
     expect(first).toContain('褶谷形成细长的同色暗线');
-    const third = structuredClone(proof);
+    const third = retouchPreview(proof.retouch!.goal, 'first', undefined, undefined, 8);
     third.retouch!.version = 3;
     third.slots[0]!.retouch!.version = 3;
     expect(render(commercePlanSchema.parse(third))[0]).toContain('轻纱最外沿');
@@ -423,9 +466,12 @@ describe('curated second edition and legacy proofs', () => {
         selectionVersion: 1,
         referenceId: crypto.randomUUID(),
       });
-    expect(render(accept(proof))[1]).toContain('下缘到画面底边');
+    const eighth = retouchPreview(proof.retouch!.goal, 'first', undefined, undefined, 8);
+    expect(render(accept(eighth))[1]).toContain('下缘到画面底边');
     expect(render(accept(third))[1]).not.toContain('下缘到画面底边');
-    expect(render(accept(shot('缎面拖尾长裙')))[1]).not.toContain('下缘到画面底边');
+    expect(
+      render(accept(retouchPreview(shot('缎面拖尾长裙').retouch!.goal, 'first', undefined, undefined, 8)))[1],
+    ).not.toContain('下缘到画面底边');
     const second = structuredClone(proof);
     second.retouch!.version = 2;
     second.slots[0]!.retouch!.version = 2;
@@ -520,7 +566,7 @@ describe('resting edges and evidence in apparel proofs', () => {
   it('releases the unsupported corners of a resting dress without flattening designed or requested motion', () => {
     for (const view of [worn, { ...front, view: 'auto' as const }]) {
       const g = catalog('褶饰长连衣裙', [view], ['hero', 'angles']);
-      const p = retouchPreview(g, 'first');
+      const p = retouchPreview(g, 'first', undefined, undefined, 8);
       const angles = applyRetouch(p, {
         taskId: crypto.randomUUID(),
         generationId: crypto.randomUUID(),
@@ -617,10 +663,35 @@ describe('source face and removable objects in fashion photographs', () => {
     const target = catalog('直筒长裤', [profile], ['angles']);
     const neutral = retouchPreview(target, 'reference');
     expect(render(neutral)[0]).toContain('两只脚口互不相切');
+    expect(render(neutral)[0]).toContain('三角形台面');
+    expect(render(retouchPreview(target, 'reference', undefined, undefined, 8))[0]).not.toContain(
+      '三角形台面',
+    );
+    const kept = catalog('长裤', [profile], ['hero']);
+    kept.brief.description = '只显示一条裤腿';
+    expect(render(retouchPreview(kept, 'first'))[0]).not.toContain('三角形台面');
+    const unlevel = catalog('不等长牛仔裤', [profile], ['hero']);
+    const note = render(retouchPreview(unlevel, 'first'))[0];
+    expect(note).toContain('三角形台面');
+    expect(note).toContain('不拉齐');
     expect(retouchPreview(target, 'first').retouch?.version).toBe(7);
   });
   it('separates objects on a neck chain from real fixed lettering or sewn trim on the same panel', () => {
     const p = preview('图案帽衫', worn);
+    const eighth = retouchPreview(p.retouch!.goal, 'first', undefined, undefined, 8);
+    const [archived, otherArchived] = render(
+      applyRetouch(eighth, {
+        taskId: crypto.randomUUID(),
+        generationId: crypto.randomUUID(),
+        revision: 1,
+        selectionVersion: 1,
+        referenceId: crypto.randomUUID(),
+      }),
+    );
+    expect(archived).toContain('独立吊坠');
+    expect(archived).toContain('不转印');
+    expect(archived).toContain('随布面');
+    expect(otherArchived).toContain('独立吊坠');
     const approved = applyRetouch(p, {
       taskId: crypto.randomUUID(),
       generationId: crypto.randomUUID(),
@@ -629,12 +700,11 @@ describe('source face and removable objects in fashion photographs', () => {
       referenceId: crypto.randomUUID(),
     });
     const [hero, other, detail] = render(approved);
-    expect(hero).toContain('独立吊坠');
-    expect(hero).toContain('不转印');
-    expect(hero).toContain('随布面');
+    expect(hero).toContain('链条的末端');
+    expect(hero).toContain('贴布字');
     expect(hero).toContain('原有侧向遮挡');
     expect(other).toMatch(/^立体四分之三视图/);
-    expect(other).toContain('独立吊坠');
+    expect(other).toContain('链条的末端');
     expect(other).not.toContain('不旋成正面');
     expect(detail).not.toContain('独立吊坠');
     expect(render(preview('上衣', worn, '', 'reference'))[0]).toContain('独立吊坠');
@@ -656,6 +726,133 @@ describe('source face and removable objects in fashion photographs', () => {
       expect(p.slots).toEqual(previous.slots);
       expect(current).toBe(render(previous)[0]);
       expect(current).not.toMatch(/独立吊坠|不旋成正面/);
+    }
+  });
+});
+
+describe('apparel transfer by physical support', () => {
+  const source = () => ({
+    taskId: crypto.randomUUID(),
+    generationId: crypto.randomUUID(),
+    revision: 1,
+    selectionVersion: 1,
+  });
+
+  it('reserves a flat first shot but gives the hanging skirt its own real source and no guide charge', () => {
+    const goal = catalog('吊带长连衣裙', [worn], ['hero', 'angles', 'fabric'], {}, crypto.randomUUID());
+    const route = retouchRoute(goal, 'first');
+    expect(route.guided).toEqual([]);
+    expect(route.warning).toMatch(/平铺.*挂拍/);
+    const proof = retouchPreview(goal, 'first');
+    expect(proof.retouch?.version).toBe(9);
+    expect(render(proof)[0]).toContain('放在同一平面');
+    const accepted = applyRetouch(proof, source());
+    expect(accepted.slots.slice(1)).toEqual(goal.slots.slice(1));
+    expect(render(accepted).slice(1)).toEqual(render(goal).slice(1));
+    expect(() => applyRetouch(proof, { ...source(), referenceId: crypto.randomUUID() })).toThrow();
+    const forged = structuredClone(proof);
+    forged.retouch!.guideSlotIds = [goal.slots[1]!.id];
+    expect(commercePlanSchema.safeParse(forged).success).toBe(false);
+  });
+
+  it('routes a separate dress proof to matching slots only and does not reinterpret its saved predecessor', () => {
+    const goal = catalog('褶饰连衣裙', [worn], ['hero', 'angles']);
+    const proof = retouchPreview(goal, 'reference');
+    expect(proof.retouch?.guideSlotIds).toEqual([goal.slots[0]!.id]);
+    const accepted = applyRetouch(proof, { ...source(), referenceId: crypto.randomUUID() });
+    expect(accepted.slots[0]!.retouch?.kind).toBe('guide');
+    expect(accepted.slots[1]).toEqual(goal.slots[1]);
+    const old = retouchPreview(goal, 'first', undefined, undefined, 8);
+    expect(old.retouch?.guideSlotIds).toEqual([goal.slots[1]!.id]);
+    const then = applyRetouch(old, { ...source(), referenceId: crypto.randomUUID() });
+    expect(render(commercePlanSchema.parse(then))[1]).toContain('铅垂');
+    expect(render(old)[0]).not.toContain('放在同一平面');
+  });
+
+  it('keeps compatible tailoring, explicit cut and body movement independent from flat-lay rules', () => {
+    for (const name of ['裙摆开衩长裙', '斜裁拖尾连衣裙', '前短后长裙', '鱼尾长裙']) {
+      const goal = catalog(name, [worn], ['hero', 'angles']);
+      expect(render(retouchPreview(goal, 'first'))[0]).not.toContain('放在同一平面');
+    }
+    const g = catalog('外套', [worn], ['hero', 'angles', 'fabric']);
+    expect(retouchRoute(g, 'first').guided).toEqual([g.slots[1]!.id]);
+    const t = catalog('百褶裙', [worn], ['hero']);
+    t.brief.description = '保留跑动的动态';
+    expect(render(retouchPreview(t, 'first'))[0]).not.toContain('放在同一平面');
+  });
+
+  it('reads visible fasteners by panel before styling a coat, without changing an explicit face or tie', () => {
+    for (const image of [worn, { ...worn, view: 'auto' as const }]) {
+      for (const name of ['敞襟牛仔外套', '西装', 'puffer jacket']) {
+        const goal = catalog(name, [image], ['hero', 'angles', 'fabric']);
+        const proof = retouchPreview(goal, 'first');
+        const accepted = applyRetouch(proof, { ...source(), referenceId: crypto.randomUUID() });
+        const [sample, alternate, detail] = render(accepted);
+        expect(sample).toContain('逐排');
+        expect(sample).toContain('敞开');
+        expect(sample).not.toContain('链条的末端');
+        expect(alternate).toContain('逐排');
+        expect(detail).toEqual(render(goal)[2]);
+        expect(render(retouchPreview(goal, 'reference'))[0]).toContain('逐排');
+        expect(render(retouchPreview(goal, 'first', undefined, undefined, 8))[0]).not.toContain('逐排');
+      }
+    }
+    for (const [name, face] of [
+      ['系带外套', worn],
+      ['拉链皮衣', front],
+      ['夹克', profile],
+      ['带扣外套', back],
+      ['衬衫', worn],
+    ] as const) {
+      const initial = retouchPreview(catalog(name, [face], ['hero']), 'first');
+      expect(render(initial)[0]).not.toContain('逐排');
+    }
+  });
+  it('uses the pockets and rise of an unlabelled pair without opening an unseen face', () => {
+    for (const image of [worn, { ...worn, view: 'auto' as const }]) {
+      for (const name of ['九分牛仔裤', '水洗长裤', 'denim jeans']) {
+        const goal = catalog(name, [image], ['hero', 'angles']);
+        const proof = retouchPreview(goal, 'first');
+        const prompt = render(proof)[0]!;
+        expect(prompt).toContain('后袋');
+        expect(prompt).toContain('背面朝向');
+        expect(prompt).toContain('前门襟');
+        expect(prompt).toContain('不旋成正面');
+        expect(render(retouchPreview(goal, 'first', undefined, undefined, 8))[0]).not.toContain('背面朝向');
+      }
+    }
+    for (const [name, face] of [
+      ['半裙', worn],
+      ['皮裤', front],
+      ['直筒裤', back],
+      ['长裤', profile],
+      ['腰带上衣', worn],
+    ] as const) {
+      expect(render(retouchPreview(catalog(name, [face], ['hero']), 'first'))[0]).not.toContain('背面朝向');
+    }
+  });
+  it('checks a separate charm against the print and leaves true cutouts legible', () => {
+    for (const face of [worn, { ...worn, view: 'auto' as const }]) {
+      const goal = catalog('印花连帽卫衣', [face], ['hero', 'angles', 'fabric']);
+      const current = retouchPreview(goal, 'first');
+      expect(current.retouch?.version).toBe(9);
+      const preview = render(current)[0]!;
+      expect(preview).toContain('链条的末端');
+      expect(preview).toContain('背景连通');
+      expect(preview).toContain('单侧');
+      const accepted = applyRetouch(current, { ...source(), referenceId: crypto.randomUUID() });
+      expect(render(accepted)[1]).toContain('背景连通');
+      expect(render(accepted)[2]).toEqual(render(goal)[2]);
+      expect(render(retouchPreview(goal, 'first', undefined, undefined, 8))[0]).not.toContain('链条的末端');
+      for (const text of ['保留本款项链', 'include original brooch', '不要去掉挂件']) {
+        goal.brief.description = text;
+        expect(render(retouchPreview(goal, 'first'))[0]).not.toContain('链条的末端');
+      }
+    }
+    for (const face of [back, front, profile]) {
+      expect(render(retouchPreview(catalog('印花卫衣', [face], ['hero']), 'first'))[0]).not.toContain(
+        '链条的末端',
+      );
     }
   });
 });
