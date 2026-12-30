@@ -524,7 +524,9 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         : undefined;
     const manual = !!draft.manual || inputs.some((i) => !i.profile);
     const automaticSet = plan.scene === 'product-set' && !manual && draft.keepMood !== false;
-    const newStudio = automaticSet ? (draft.retouchMode === 'first' ? 6 : 5) : 3;
+    // Edition 6 changed close-up framing but lost detail in the sample review.
+    // Keep it readable on saved orders without offering it for new work.
+    const newStudio = automaticSet ? 5 : 3;
     // A separate proof has no set backdrop. Restore issued editions on
     // reopen, but never move a first-shot close-up recipe into that mode.
     const savedStudio = previous?.styling === 6 && draft.retouchMode === 'reference' ? 5 : previous?.styling;
