@@ -232,13 +232,23 @@ export function retouchRoute(goal: CommerceTarget, mode: RetouchMode, previous?:
   // receipt only reconstructs the archived projection and needs no new photo.
   const issue = retouchEvidenceProblem(goal);
   if (issue) throw Error(issue);
-  const routing =
-    typeof previous === 'object'
-      ? previous.mode === mode && identity(previous.goal) === identity(goal)
-        ? previous.version
-        : undefined
-      : previous;
-  return routeFor(goal, mode, (s) => resolveImageModel(s).capability.maxReferences ?? 10, routing);
+  const saved =
+    typeof previous === 'object' && previous.mode === mode && identity(previous.goal) === identity(goal)
+      ? previous
+      : undefined;
+  const routing = typeof previous === 'number' ? previous : saved?.version;
+  const route = routeFor(goal, mode, (s) => resolveImageModel(s).capability.maxReferences ?? 10, routing);
+  // Reopening an edited old proof must not restore a guide lost on the first
+  // edit, even if that edition would have allowed a transfer across supports.
+  if (saved && goal.apparel) {
+    const guided = route.guided.filter((id) => saved.guideSlotIds.includes(id));
+    if (!route.first && !guided.length) throw Error('当前机位无法沿用美化参考，请重新核对。');
+    if (guided.length !== route.guided.length) {
+      route.guided = guided;
+      route.warning ||= '沿用已保存的可参考机位，其他机位只用实拍原图。';
+    }
+  }
+  return route;
 }
 
 function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {

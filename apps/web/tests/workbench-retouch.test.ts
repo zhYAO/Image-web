@@ -139,6 +139,10 @@ describe('retouch quote and recovery', () => {
     expect(edited.retouch?.guideSlotIds).toEqual([]);
     expect(chargeableSlots(next, edited)).toEqual([]);
     expect(edited.retouch?.version).toBe(8);
+    const reopened = fromTask({ ...t, ...edited, revision: t.revision + 1 }, 'adjust');
+    const again = buildPlan(formSchema.parse(reopened));
+    expect(again.retouch?.guideSlotIds).toEqual([]);
+    expect(chargeableSlots(reopened, again)).toEqual([]);
   });
   it('updates a separate proof after a model setting changes while preserving an existing receipt', () => {
     const d = garment();

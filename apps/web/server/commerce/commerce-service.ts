@@ -1,4 +1,4 @@
-import { guardAdoption, guardPurchase, retouchPaused } from './retouch';
+import { guardAdoption, guardGarmentPreview, guardPurchase, retouchPaused } from './retouch';
 import { directionEnabled, retouchAccess } from './commerce-rollout';
 import { authorizeCommercePlan, readLegacyAvailability, readTask, retiredTask, storagePlan } from "./commerce-inputs";
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -317,6 +317,7 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
         if (capability.error || !(capability.data as { contentPosters?: boolean } | null)?.contentPosters)
           throw failure("commerce_not_ready");
       }
+      let compiled: Awaited<ReturnType<typeof compile>> | undefined;
       if ("plan" in input) {
         // Authorized replay lookup must precede the current compiler registry.
         // The write transaction checks again after compilation to close races.
@@ -337,6 +338,10 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
               const [sample]=await compile({...plan,slots:plan.slots.filter(s=>s.id===plan.retouch!.sampleId)});
               if(!sample || sample.hash!==current.slotHashes[sample.slotId])throw failure("revision_conflict");
             }
+          } else if (plan.apparel) {
+            const previous = operation === "save" && taskId ? await loadCurrent() : undefined;
+            if (previous?.retouch?.stage === "preview") compiled = await compile(plan);
+            guardGarmentPreview(plan, previous, compiled?.[0]?.hash);
           }
         }
         const originalPlan=plan.retouch?.goal ?? plan;
@@ -353,7 +358,7 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
           );
         }
       }
-      const compiled = "plan" in input ? await compile(commercePlanSchema.parse(input.plan)) : [];
+      compiled ??= "plan" in input ? await compile(commercePlanSchema.parse(input.plan)) : [];
       const { data, error } = await client.rpc("commerce_dispatch", {
         ...args,
         p_input:

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   lastRetouchAttempt,
   retouchEvidenceProblem,
+  retouchRoute,
   type CommercePlan,
   type CommerceSubmit,
   type CommerceTask,
@@ -28,6 +29,31 @@ export function retouchPaused(): never {
 function requireEvidence(r: NonNullable<CommercePlan['retouch']>) {
   const message = retouchEvidenceProblem(r.goal);
   if (message) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message });
+}
+
+// Old plans must still parse and replay. For a fresh write the client cannot
+// choose an older edition by supplying an internally consistent projection.
+export function guardGarmentPreview(plan: CommercePlan, current?: CommerceTask, hash?: string) {
+  const r = plan.retouch;
+  if (r?.stage !== 'preview' || !r.goal.apparel) conflict();
+  requireEvidence(r);
+  const prior = current?.retouch;
+  const reuse =
+    prior?.stage === 'preview' &&
+    prior.goal.apparel &&
+    prior.mode === r.mode &&
+    prior.sampleId === r.sampleId &&
+    prior.version === r.version &&
+    hash &&
+    current?.slotHashes[r.sampleId] === hash;
+  if (reuse && isDeepStrictEqual(prior, r)) return;
+  let route;
+  try {
+    route = retouchRoute(r.goal, r.mode, reuse ? prior : undefined);
+  } catch {
+    conflict();
+  }
+  if ((!reuse && r.version !== route.edition) || !isDeepStrictEqual(r.guideSlotIds, route.guided)) conflict();
 }
 
 // The source link belongs to the server's promotion service. An arbitrary

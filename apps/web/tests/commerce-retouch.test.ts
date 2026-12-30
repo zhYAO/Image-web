@@ -7,7 +7,7 @@ import {
   type CommerceTask,
 } from '@zimage/domain';
 import { retouchAccess } from '@/server/commerce/commerce-rollout';
-import { guardAdoption, guardPurchase, retouchAssets } from '@/server/commerce/retouch';
+import { guardAdoption, guardGarmentPreview, guardPurchase, retouchAssets } from '@/server/commerce/retouch';
 import { readTask } from '@/server/commerce/commerce-inputs';
 import { createCommerceService } from '@/server/commerce/commerce-service';
 import { completed, draft, id } from './workbench-fixtures';
@@ -58,6 +58,38 @@ function fixture(mode: 'first' | 'reference' = 'first') {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe('retouch admission', () => {
+  it('rejects a fresh lower-edition preview even with a valid old projection and matching slot', async () => {
+    vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', owner);
+    const { goal } = fixture();
+    const plan = retouchPreview(goal, 'first', undefined, undefined, 2);
+    expect(commercePlanSchema.safeParse(plan).success).toBe(true);
+    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    const service = createCommerceService({ rpc });
+    await expect(
+      service.dispatch(owner, 'create', undefined, { sessionId: id(), requestId: id(), plan }, id()),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc.mock.calls[0]?.[1].p_compiled).toBeNull();
+  });
+  it('only carries over a historical edition for the same server-compiled sample and allowed views', () => {
+    const { goal, task } = fixture();
+    const preview = retouchPreview(goal, 'first', undefined, undefined, 2);
+    const past = { ...task, ...preview };
+    const sample = preview.slots[0]!.id;
+    const hash = task.slotHashes[sample]!;
+    expect(() => guardGarmentPreview(preview, past, hash)).not.toThrow();
+    expect(() => guardGarmentPreview(preview, past, 'different')).toThrow(/已变化/);
+    expect(() => guardGarmentPreview(preview, { ...past, retouch: undefined }, hash)).toThrow(/已变化/);
+    const edit = structuredClone(goal);
+    edit.slots[1]!.instruction = '袖口与袋口分开';
+    const saved = retouchPreview(edit, 'first', undefined, undefined, past.retouch);
+    expect(() => guardGarmentPreview(saved, past, hash)).not.toThrow();
+    const injected = structuredClone(saved);
+    injected.retouch!.guideSlotIds = [];
+    expect(commercePlanSchema.safeParse(injected).success).toBe(true);
+    expect(() => guardGarmentPreview(injected, past, hash)).toThrow(/已变化/);
+    expect(() => guardGarmentPreview(retouchPreview(goal, 'first'))).not.toThrow();
+  });
   it('keeps the old receipt readable but prevents a new purchase using a hidden collar', () => {
     const { proof, task, plan, next, buy } = fixture();
     for (const p of [proof, task, plan, next]) {
