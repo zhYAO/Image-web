@@ -158,7 +158,7 @@ describe('retouch quote and recovery', () => {
     next.settings.aspectRatio = t.slots[0]!.aspectRatio === '1:1' ? '3:4' : '1:1';
     const changed = buildPlan(formSchema.parse(next));
     expect(chargeableSlots(next, changed)).toEqual([t.slots[0]!.id]);
-    expect(changed.retouch?.version).toBe(9);
+    expect(changed.retouch?.version).toBe(10);
   });
   it('uses a stable distinct reference-only id and keeps the separate proof out of downloads', () => {
     const d = draft();

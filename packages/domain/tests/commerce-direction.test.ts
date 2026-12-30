@@ -293,10 +293,12 @@ describe('retouched products keep the original style and geometry', () => {
   it('rejects an apparel-only proof edition on ordinary goods, including matching slot metadata', () => {
     const plan = commercePlanSchema.parse(listing({ cameraVersion: 4, perspective: 1 }));
     const proof = retouchPreview(plan, 'first');
-    proof.retouch!.version = 9;
-    proof.slots[0]!.retouch!.version = 9;
-    expect(commercePlanSchema.safeParse(proof).success).toBe(false);
-    expect(() => retouchPreview(plan, 'first', undefined, undefined, 9)).toThrow(/美化方案/);
+    for (const edition of [9, 10] as const) {
+      proof.retouch!.version = edition;
+      proof.slots[0]!.retouch!.version = edition;
+      expect(commercePlanSchema.safeParse(proof).success).toBe(false);
+      expect(() => retouchPreview(plan, 'first', undefined, undefined, edition)).toThrow(/美化方案/);
+    }
   });
   it('preserves the first scene, authorizes one auxiliary guide and keeps macros and explicit angles independent', () => {
     const p = listing({ cameraVersion: 4, perspective: 1 });

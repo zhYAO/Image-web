@@ -70,6 +70,7 @@ export function RetouchDecision({
   const [comparison, choose] = useState('');
   const data = task.retouch!;
   const approved = data.stage === 'accepted';
+  const checkShot = garmentProofCheck(task);
   const source = data.goal;
   const choice = proofSelection(task);
   // A selected paid proof can be expired or lack a verified deadline. Show
@@ -320,11 +321,9 @@ export function RetouchDecision({
           美化图已标为待核实或需要调整，暂缓采纳或生成余图。请核实后在该图的审核栏保留或撤销标记。
         </p>
       )}
+      {checkShot && <p>{checkShot}</p>}
       {hasUnconfirmedView(task) && (
-        <p>
-          {!approved && garmentProofCheck(task)}
-          检查配饰是否变成印花或五金。若朝向不符或补画了遮挡处，请改回实拍视图或补图后再核对。
-        </p>
+        <p>检查配饰是否变成印花或五金。若朝向不符或补画了遮挡处，请改回实拍视图或补图后再核对。</p>
       )}
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (

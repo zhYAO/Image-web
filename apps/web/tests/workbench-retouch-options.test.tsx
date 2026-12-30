@@ -50,6 +50,22 @@ describe('proof options before any purchase', () => {
     expect(screen.getByRole('button', { name: '免费校正原片' })).toBeEnabled();
     expect(submit).not.toHaveBeenCalled();
   });
+  it.each(['first', 'reference'] as const)(
+    'warns about an angled coat even with a labelled front in %s mode',
+    (mode) => {
+      const form = draft('apparel-catalog');
+      form.apparel.selected = ['hero', 'angles', 'fabric'];
+      form.apparel.productName = '立领皮夹克';
+      form.description = '';
+      form.photos[0]!.garmentView = 'front';
+      form.retouchMode = mode;
+      const { submit } = show(form);
+      expect(screen.getByText(/里布.*袖口/)).toBeVisible();
+      expect(screen.queryByText(/上身参考和自动判断/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/吊坠/)).not.toBeInTheDocument();
+      expect(submit).not.toHaveBeenCalled();
+    },
+  );
   it.each([
     ['水洗牛仔长裤', /后袋.*前门襟/],
     ['菱纹短外套', /主襟.*袖口/],

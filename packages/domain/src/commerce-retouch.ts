@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CommercePlan, CommerceSlot, CommerceTarget, CommerceTask, Retouch } from './commerce';
-import { garmentFrame } from './garment-photography';
+import { garmentFrame, garmentSlotFrame } from './garment-photography';
+import { garmentFinish } from './garment-retouch';
 import { shotCamera } from './shot-planner';
 import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
@@ -20,7 +21,7 @@ export function lastRetouchAttempt(task: CommerceTask, slotId: string) {
     .at(-1);
 }
 
-export const retouchEdition = z.literal([2, 3, 4, 5, 6, 7, 8, 9]);
+export const retouchEdition = z.literal([2, 3, 4, 5, 6, 7, 8, 9, 10]);
 export type RetouchEdition = z.infer<typeof retouchEdition>;
 export const retouchPictureSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('sample'), neutral: z.boolean(), version: retouchEdition.optional() }),
@@ -42,10 +43,10 @@ export type RetouchRoute = {
   edition: RetouchEdition;
 };
 
-function frameFor(plan: CommerceTarget, slot: CommerceSlot) {
+function frameFor(plan: CommerceTarget, slot: CommerceSlot, edition?: RetouchEdition) {
   const part = plan.apparel?.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (part?.kind === 'ai' && plan.apparel?.presentation)
-    return garmentFrame(plan.apparel, part.id, plan.brief.description ?? '', slot.instruction);
+    return garmentFrame(plan.apparel, part.id, plan.brief.description ?? '', slot.instruction, edition);
 }
 
 // A missing edge is different from a short cut ("cropped jacket") or a
@@ -117,20 +118,22 @@ function apparelRoute(plan: CommerceTarget, mode: RetouchMode, previous?: Retouc
   if (mode === 'first' && !first) throw Error('请选整套首屏或版型，或单独美化一张作参考。');
   const firstId = mode === 'first' && first?.kind === 'ai' ? first.slotId : undefined;
   const anchor = firstId ? plan.slots.find((s) => s.id === firstId)! : cleanSlot(plan, plan.slots[0]!.id);
+  const camera = previous === undefined || previous === 10 ? 10 : undefined;
   const frame = firstId
-    ? frameFor(plan, anchor)!
+    ? frameFor(plan, anchor, camera)!
     : garmentFrame(
         { ...a, modules: [{ id: 'hero', kind: 'ai', slotId: anchor.id }] },
         'hero',
         plan.brief.description ?? '',
         '',
+        camera,
       );
   if (frame.problem || frame.cutout || frame.locked)
     throw Error(frame.problem || '已锁定视图或只换背景，请直接按原图生成。');
   let changedSupport = false;
   const guided = plan.slots.filter((s) => {
     if (s.id === firstId) return false;
-    const other = frameFor(plan, s);
+    const other = frameFor(plan, s, camera);
     if (
       !other ||
       other.macro ||
@@ -156,25 +159,29 @@ function apparelRoute(plan: CommerceTarget, mode: RetouchMode, previous?: Retouc
   });
   // Base a new proof on its actual primary view. Auxiliary photographs and
   // macro crops must not change an already identified camera treatment.
+  const subject = [a.productName, plan.brief.facts, plan.brief.description, anchor.instruction].join('。');
   const casual = frame.view === 'worn' || frame.view === 'auto';
   const trim =
     casual &&
     frame.kind === 'top' &&
     !frame.coat &&
     /卫衣|帽衫|印花|图案|绣花|刺绣|不对称|镂空|挖空|露腰|hoodie|sweatshirt|print|graphic|embroider|asymmetr|cut.?out/iu.test(
-      [a.productName, plan.brief.facts, plan.brief.description, anchor.instruction].join('。'),
+      subject,
     );
   const preservePanels = casual && (frame.trousers || (frame.coat && !frame.belt));
+  const finish = garmentFinish(frame, firstId && first?.id === 'angles' ? 'angles' : 'hero', subject);
   const edition =
-    changedSupport ||
-    preservePanels ||
-    trim ||
-    frame.sideCover ||
-    (frame.hem === 'natural' && frame.support === 'flat')
-      ? 9
-      : casual
-        ? 8
-        : 7;
+    finish || frame.namedCoat
+      ? 10
+      : changedSupport ||
+          preservePanels ||
+          trim ||
+          frame.sideCover ||
+          (frame.hem === 'natural' && frame.support === 'flat')
+        ? 9
+        : casual
+          ? 8
+          : 7;
   const warning = changedSupport ? '平铺与挂拍的受力不同，切换时只用实拍原图。' : undefined;
   return { first: firstId, guided: guided.map((s) => s.id), edition, warning };
 }
@@ -221,7 +228,19 @@ function routeFor(
       .filter(Boolean)
       .join('') || undefined;
   if (!guided.length && !route.first) throw Error(warning || '没有可使用美化参考的机位，请直接用原图。');
-  return { ...route, guided, warning };
+  // A neutral cover has no turn of its own. Only connected follow-up
+  // views can affect the choice, after reserving the original uploads.
+  const a = goal.apparel;
+  const turned =
+    a &&
+    route.edition !== 10 &&
+    goal.slots.some((s) => {
+      if (!guided.includes(s.id)) return false;
+      const frame = garmentSlotFrame(a, s, goal.brief.description, 10);
+      const facts = [a.productName, goal.brief.facts, goal.brief.description, s.instruction].join('。');
+      return frame && !!garmentFinish(frame, frame.id, facts);
+    });
+  return { ...route, guided, warning, edition: turned ? 10 : route.edition };
 }
 
 // The saved edition determines the appearance of a purchased proof. An
@@ -288,7 +307,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
 // proposal, never a set of jobs queued before the merchant accepts it.
 function projection(retouch: Retouch): CommercePlan {
   const { goal, mode, sampleId } = retouch;
-  if (retouch.version === 9 && !goal.apparel) throw Error('请使用适用于此类商品的美化方案。');
+  if (retouch.version >= 9 && !goal.apparel) throw Error('请使用适用于此类商品的美化方案。');
   const photos = goal.apparel?.presentation?.inputs.filter((p) => !p.extract).map((p) => p.id);
   if (photos && photos.length > 1) {
     if (photos.join() !== retouch.approvedOriginalIds?.join())

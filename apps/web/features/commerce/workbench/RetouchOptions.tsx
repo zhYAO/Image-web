@@ -104,6 +104,7 @@ export function RetouchOptions({
 }) {
   const proof = plan?.retouch;
   const goal = proof?.goal;
+  const checkShot = plan && garmentProofCheck(plan);
   const apparel = form.tool === 'apparel-catalog';
   const current = form.retouchMode ?? (form.backgroundOnly ? 'background' : 'direct');
   const count = outputCount(form);
@@ -234,10 +235,11 @@ export function RetouchOptions({
               {plan && hasUnconfirmedView(plan) && (
                 <p>
                   上身参考和自动判断不能保证拍摄方向。只看见侧面或背面，请先在相应照片上选好视图。
-                  {garmentProofCheck(plan)}
+                  {checkShot}
                   分清独立配饰与衣物自带的装饰。关键部位被挡住或超出画面时，请先补同款清晰照片。
                 </p>
               )}
+              {!hasUnconfirmedView(plan) && checkShot && <p>{checkShot}</p>}
               {sourceCheck && (
                 <label className={v.confirmation}>
                   <input

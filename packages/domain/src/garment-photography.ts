@@ -1,4 +1,5 @@
 import type { RetouchEdition } from './commerce-retouch';
+import { finishFromEvidence } from './garment-retouch';
 import {
   garmentConstruction,
   constructionNotes,
@@ -174,11 +175,15 @@ export function garmentSlotFrame(
   apparel: CommerceApparel | undefined,
   slot: CommerceSlot | undefined,
   description?: string,
+  edition: RetouchEdition | undefined = slot?.retouch?.version,
 ) {
   if (!apparel?.presentation || !slot) return;
   const mod = apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (!mod || mod.kind !== 'ai') return;
-  return { ...garmentFrame(apparel, mod.id, description?.trim() ?? '', slot.instruction.trim()), id: mod.id };
+  return {
+    ...garmentFrame(apparel, mod.id, description?.trim() ?? '', slot.instruction.trim(), edition),
+    id: mod.id,
+  };
 }
 
 /** An explicit request to fill the frame may trim a small band. A logo
@@ -545,7 +550,15 @@ export function garmentFrame(
   const p = apparel.presentation!;
   const current = p.version >= 2;
   const name = apparel.productName?.trim() ?? '';
-  const kind = garmentKind(apparel, description);
+  const recordedKind = garmentKind(apparel, description);
+  // Older automatic plans can offer a trouser hanger even for a named coat.
+  // Resolve that ambiguity only for a new clothing proof, never for a replay.
+  const namedCoat =
+    edition === 10 &&
+    p.garment === 'auto' &&
+    recordedKind === 'auto' &&
+    /大衣|茄克|\bcoat\b(?![- ](?:hanger|rack|stand))/iu.test(name);
+  const kind = namedCoat ? 'top' : recordedKind;
   const requests = edit + '。' + description;
   const local = affirmative(edit),
     common = affirmative(description);
@@ -765,6 +778,7 @@ export function garmentFrame(
   return {
     ...frame,
     sideCover,
+    namedCoat,
     title:
       sideFacing && !cutout
         ? garmentViewLabel(source) + ' · ' + frame.title.replace(/^侧面/u, '')
@@ -903,7 +917,7 @@ function separateWornPhoto(
 ) {
   if (frame.motion || frame.support === 'model' || (frame.view !== 'worn' && frame.view !== 'auto')) return;
   const upper = frame.kind !== 'bottom';
-  const trim = edition >= 9 && frame.kind === 'top' && !frame.coat;
+  const trim = edition === 9 && frame.kind === 'top' && !frame.coat;
   const declared =
     /[项項颈頸挂掛][链鏈鍊圈]|胸[针針]|吊[坠墜饰飾]|[坠墜][饰飾]|[挂掛]件|配[饰飾]套|首[饰飾]|necklace|pendant|jewell?ery|jewelry|brooch|choker|charm/iu.test(
       item,
@@ -1019,8 +1033,13 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   if (frame.problem) throw Error(frame.problem);
   const current = p.version >= 2;
   const flat = p.version >= 4 && frame.support === 'flat';
-  const styling =
-    slot.retouch?.version && !frame.locked && !frame.macro
+  const evidence =
+    slot.retouch?.version === 10
+      ? finishFromEvidence(frame, mod.id, [apparel.productName, brief.facts, description, edit].join('。'))
+      : undefined;
+  const styling = evidence
+    ? { directions: evidence, rest: false }
+    : slot.retouch?.version && !frame.locked && !frame.macro
       ? restyle(
           frame,
           mod.id,
@@ -1152,7 +1171,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
           ? '下列资料只用于识别单品、颜色与结构。人物、场景与穿搭要求留待后续，当前只拍衣物。'
           : '共同拍摄要求，') + JSON.stringify(description),
     frame.extracts,
-    !styling?.rest && frame.construction,
+    !styling?.rest && !(evidence && frame.coat) && frame.construction,
     surface ?? frame.layers?.instruction,
     p.version >= 11 &&
       !surface &&
@@ -1192,7 +1211,9 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       (frame.motion || styling?.rest
         ? '仅按能看清的一面拍摄，不推定为正面。分清单品与独立配饰，不复制人物身份和街景。'
         : '若为穿搭实拍，先区分目标单品和配饰，勿复制人物身份、姿势、街景及风吹造成的瞬时变形。只按能看清的那一面取景，不能推定为正面。'),
-    '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
+    evidence
+      ? '保持实物的色泽、面料、版型比例和原有磨损。逐处核对可见口袋、接缝与衣物自带标识，禁止镜像、改款、补字或续画被挡住的结构。'
+      : '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
     safety,
   ]
     .filter(Boolean)

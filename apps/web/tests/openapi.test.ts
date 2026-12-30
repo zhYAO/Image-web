@@ -31,6 +31,7 @@ describe('OpenAPI document', () => {
     const submit = paths['/api/creative-tasks/{id}/submit']?.post?.description;
     expect(submit).toContain('retouch edition 8');
     expect(submit).toContain('retouch edition 9');
+    expect(submit).toContain('retouch edition 10');
     expect(submit).toContain('flat and hanging');
     expect(submit).toContain('styling version 4');
     expect(submit).toContain('styling version 5');

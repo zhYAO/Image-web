@@ -14,16 +14,40 @@ export function hasUnconfirmedView(plan?: CommercePlan) {
   );
 }
 
-// For a separate proof, the goal may have no hero. Use the actual preview
-// module when present so its checklist follows the source shown in the proof.
+// The reference-only proof drops out of the delivered slots. Its target
+// angle still needs a check even when the original was labelled "front".
 export function garmentProofCheck(plan: CommercePlan) {
-  const slot = plan.slots.find((s) => s.id === plan.retouch?.sampleId);
-  const frame = garmentSlotFrame(plan.apparel, slot, plan.brief.description);
-  if (frame?.trousers) return '先核对后袋或前门襟，防止裤子翻面。裤脚逐只检查卷边和长短。';
-  if (frame?.coat) return '从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。';
-  if (frame?.hem === 'natural' || frame?.hem === 'designed')
-    return '沿真实裙边核对开衩和拖尾，风吹或手提造成的空隙不能证明剪裁。';
-  return '先看吊坠末端与印花的边界，单侧装饰不要复制到另一面。';
+  const r = plan.retouch;
+  if (!r?.goal.apparel) return;
+  const { goal } = r;
+  const angle = goal.apparel?.modules.find((m) => m.id === 'angles' && m.kind === 'ai');
+  const notes: string[] = [];
+  if (r.stage === 'preview' && hasUnconfirmedView(plan)) {
+    const slot = plan.slots.find((s) => s.id === r.sampleId);
+    const frame = garmentSlotFrame(plan.apparel, slot, plan.brief.description);
+    if (frame?.trousers) notes.push('先核对后袋或前门襟，防止裤子翻面。裤脚逐只检查卷边和长短。');
+    else if (frame?.coat) notes.push('从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。');
+    else if (frame?.hem === 'natural' || frame?.hem === 'designed')
+      notes.push('沿真实裙边核对开衩和拖尾，风吹或手提造成的空隙不能证明剪裁。');
+    else if (frame?.kind === 'top') notes.push('先看吊坠末端与印花的边界，单侧装饰不要复制到另一面。');
+  }
+  if (angle?.kind === 'ai' && (angle.slotId === r.sampleId || r.guideSlotIds.includes(angle.slotId))) {
+    const slot = goal.slots.find((s) => s.id === angle.slotId);
+    const frame = garmentSlotFrame(
+      goal.apparel,
+      slot,
+      goal.brief.description,
+      r.version === 1 ? undefined : r.version,
+    );
+    if (frame?.oblique && frame.support === 'volume' && frame.kind !== 'bottom') {
+      notes.push(
+        frame.coat
+          ? '斜侧图请核对领口里布的颜色和范围、袖口收边与扣件。看不清时请补拍侧面。'
+          : '斜侧图请核对近侧收边和单侧装饰，未拍到的内侧不宜作为商品依据。',
+      );
+    }
+  }
+  return notes.join('');
 }
 
 export function retouchRemainder(task: CommerceTask) {

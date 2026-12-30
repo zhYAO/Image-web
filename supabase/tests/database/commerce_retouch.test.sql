@@ -88,13 +88,28 @@ select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_
 rollback to check_version;
 select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','8'),'{slots,0,retouch,version}','7'),0)$$,
  '40001','retouch_conflict','cannot inherit a different fitting edition for an existing photo');
-select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','10'),'{slots,0,retouch,version}','10'),0)$$,
+select throws_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','11'),'{slots,0,retouch,version}','11'),0)$$,
  '40001','retouch_conflict','an unrecognised fitting edition is not sufficient even when both versions agree');
 select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','8'),'{slots,0,retouch,version}','8'),0)$$,
  'a worn photo may retain its source face and remove loose accessories');
 rollback to check_version;
 select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9'),0)$$,
  'the garment support policy is persisted with the actual proof');
+rollback to check_version;
+select lives_ok($$select pg_temp.write_photos(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','10'),'{slots,0,retouch,version}','10'),0)$$,
+ 'edition ten is available for garment proofs');
+rollback to check_version;
+select throws_ok($$select pg_temp.write_photos(
+ jsonb_set(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','10'),'{slots,0,retouch,version}','10'),
+ '{retouch,goal,scene}','"product-set"'),0)$$,
+ '40001','retouch_conflict','the latest edition is not available to other products');
+select throws_ok($$select pg_temp.write_photos(
+ jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','10'),'{slots,0,retouch,version}','9'),0)$$,
+ '40001','retouch_conflict','the sample cannot switch editions within a plan');
+select throws_ok($$select pg_temp.write_photos(
+ jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','10'),'{slots,0,retouch,version}','10')
+ #- '{retouch,goal,apparel}',0)$$,
+ '40001','retouch_conflict','edition ten needs an actual garment definition');
 rollback to check_version;
 select throws_ok($$select pg_temp.write_photos(
  jsonb_set(jsonb_set(jsonb_set(pg_temp.start_plan(),'{retouch,version}','9'),'{slots,0,retouch,version}','9'),
