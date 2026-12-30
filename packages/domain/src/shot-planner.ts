@@ -1,7 +1,7 @@
 import type { CommercePlan, CommerceSlot } from './commerce';
 import type { DirectionPlan, SampleProfile, ShotDesign } from './commerce-direction';
 import { DETAIL_MODULES } from './commerce-workflows';
-import { studioStyle, studioName, studioArt } from './product-studio';
+import { studioStyle, studioName, studioArt, studioDetail } from './product-studio';
 import { automaticCaption } from './commerce-caption';
 import { productOrientation } from './product-set';
 import {
@@ -540,10 +540,18 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
         sample?.clarity !== 'limited'
       ? { revision: d.cameraVersion === 3 ? d.cameraVersion : undefined, kind, axis: sample?.geometry?.axis }
       : undefined;
-  // Existing plans and any shot that does not opt into the new cover
-  // treatment keep the previous representation, including the camera rules.
-  const styledCover =
-    kind === 'signature' &&
+  // V4 styled only the cover. The new set also coordinates the wide
+  // and detail views, leaving locked, graphic and existing shots alone.
+  const stagedSet =
+    (kind === 'signature' ||
+      (d.styling === 5 &&
+        (kind === 'context' || kind === 'study') &&
+        !slot.instruction.trim() &&
+        !camera?.whole &&
+        d.orientation === 'auto' &&
+        !preservePose.test(text) &&
+        !restrictedView.test(text) &&
+        !cameraConstraints(text).frame)) &&
     source === 'sample' &&
     plan.scene === 'product-set' &&
     !d.manual &&
@@ -567,7 +575,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
           photo,
           lockedNight,
           (d.pieces ?? 1) > 1 || product.some((p) => p.role === 'member'),
-          d.styling === 4 && !styledCover ? 3 : d.styling,
+          d.styling >= 4 && !stagedSet ? 3 : d.styling,
           product.length === 1 && !product[0]!.region && sample?.clarity === 'usable'
             ? sample.marks
             : undefined,
@@ -902,7 +910,11 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
       landmark: !!orientation,
     });
     const style = describeShot(shot, !view.graphic, false, view.graphic);
-    const scene = view.graphic && !shot.styling ? projectedScene(shot) : style.scene;
+    const close =
+      view.macro && shot.styling?.version === 5 && shot.staging.kind === 'study'
+        ? studioDetail(shot)
+        : undefined;
+    const scene = view.graphic && !shot.styling ? projectedScene(shot) : (close?.scene ?? style.scene);
     const excluded =
       (shot.source === 'sample' || shot.source === 'suggested') &&
       excludesLocation(constraints, style.name + ' ' + scene);
@@ -913,7 +925,7 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
       frame: view.frame,
       detail: view.focus,
       // Every A+ module must use light that also works on the tabletop.
-      lighting: adaptLighting(shot, style.lighting, view.graphic || !!slot.module),
+      lighting: close?.lighting ?? adaptLighting(shot, style.lighting, view.graphic || !!slot.module),
     };
     return {
       description,
@@ -1073,7 +1085,7 @@ function compileComposition(
       shot.styling.version >= 2 &&
       shot.styling.subject === 'footwear' &&
       /横躺|侧躺|侧放|lying on (?:its|the) side/iu.test(positiveClauses(constraints)) &&
-      (shot.styling.version === 4
+      (shot.styling.version >= 4
         ? '侧躺静物。鞋头、鞋面、后跟和鞋底始终处在同一个侧滚角。沿鞋侧原有着地点布置短接触阴影。完整保留鞋带结、鞋眼、提环的位置和磨痕。鞋底与鞋面作为一个整体侧放，不在它下方再画一层平放的鞋底。'
         : '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。'),
     orientation && '从观看者方向核对，' + orientation + '保持部件的相对位置，禁止翻转。',
@@ -1105,7 +1117,9 @@ function compileComposition(
       '风格方向：' +
         art.scene +
         '。' +
-        (!noProps.test(constraints) ? '自然接触' + art.surface + '。' : '') +
+        (!noProps.test(constraints) && !(macro && shot.styling?.version === 5)
+          ? '自然接触' + art.surface + '。'
+          : '') +
         (!view?.keepLight ? art.lighting + '。' : ''),
     slot.module &&
       '同系列沿用一致的主光方向、背景质感和冷暖关系。' +

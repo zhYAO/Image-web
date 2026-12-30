@@ -207,7 +207,8 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       );
     })
     .map((s) => s.id);
-  const cleanCover = mode === 'reference' && goal.scene === 'product-set' && main.shoot?.styling?.version === 4;
+  const cleanCover =
+    mode === 'reference' && goal.scene === 'product-set' && (main.shoot?.styling?.version ?? 0) >= 4;
   return { first, guided, edition: cleanCover ? 8 : 2 };
 }
 

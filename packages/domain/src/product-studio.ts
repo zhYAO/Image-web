@@ -210,10 +210,33 @@ const coverColors: Record<NonNullable<ShotDesign['photo']>['tone'], readonly str
   green: ['松绿与米白', '苔绿与黑', '灰绿与月白', '浅绿与矿灰'],
   violet: ['淡紫与墨紫', '灰紫与炭黑', '蓝紫与冷白', '紫灰与银白'],
 };
+// A detail can have a different light treatment without implying a new
+// component. Its background and focus falloff must fit a close crop.
+const closeLights = [
+  ['背景压成深色，沿可见边界留出细亮缝', '窄条侧逆光掠过边缘，朝镜头的一面少量补光，暗处仍能辨色'],
+  ['明亮背景留出净空，面与轮廓之间有细窄的暗边', '宽幅透柔光，亮面留层次，真实透明处才允许透射'],
+  ['一条宽的斜向投影仅穿过背景，焦点附近保留中间调', '低角度掠光带出已有的表面起伏，不添加纹理'],
+  ['背景从侧边亮带逐渐过渡到暗部，利用负空间分离轮廓', '斜上方大柔光带出连续的亮暗过渡，压住镜面过曝'],
+] as const;
+export function studioDetail(shot: ShotDesign) {
+  const [backdrop, lighting] = closeLights[shot.environment % closeLights.length]!;
+  const palette = shot.photo && coverColors[shot.photo.tone];
+  const accent = palette
+    ? '。背景明暗层次参考' + palette[shot.environment % palette.length] + '，实物保持原色'
+    : '';
+  return {
+    scene: backdrop + accent + '。只呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
+    lighting,
+  };
+}
+
 function coverScene(shot: ShotDesign, graphic: boolean) {
-  if (shot.styling?.version !== 4 || !shot.photo || graphic || shot.staging?.kind !== 'signature') return;
+  const version = shot.styling?.version ?? 0;
+  const wide = version === 5 && shot.staging?.kind === 'context';
+  if (version < 4 || !shot.photo || graphic || (!wide && shot.staging?.kind !== 'signature')) return;
   const colors = coverColors[shot.photo.tone];
   return (
+    (wide ? '前后层次分明，给完整实物留出独立的中景位置。' : '') +
     coverDepth[shot.environment] +
     '。后景和承托面分别取' +
     colors[shot.environment % colors.length] +
@@ -228,15 +251,14 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
     style.version >= 2 && style.subject === 'footwear'
       ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
       : purposes[style.subject];
+  const set = coverScene(shot, graphic);
   const foreground =
-    style.version >= 2 && (graphic || shot.staging?.kind !== 'graphic') ? paletteStage(shot, graphic) : '';
+    !set && style.version >= 2 && (graphic || shot.staging?.kind !== 'graphic')
+      ? paletteStage(shot, graphic)
+      : '';
   return {
     name: studioName(shot.environment, style),
-    scene:
-      foreground +
-      (graphic ? '承托面铺满画面，表面呈现' + projection : (coverScene(shot, graphic) ?? space)) +
-      '。' +
-      subject,
+    scene: foreground + (graphic ? '承托面铺满画面，表面呈现' + projection : (set ?? space)) + '。' + subject,
     surface:
       style.version >= 3 && graphic && style.look === 'precise'
         ? '低反光的细磨砂平面，暗部与物件之间有一圈清晰轮廓光'

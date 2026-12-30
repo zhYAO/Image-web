@@ -521,7 +521,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         ? assignment
         : undefined;
     const manual = !!draft.manual || inputs.some((i) => !i.profile);
-    const newStudio = plan.scene === 'product-set' && !manual && draft.keepMood !== false ? 4 : 3;
+    const newStudio = plan.scene === 'product-set' && !manual && draft.keepMood !== false ? 5 : 3;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,

@@ -240,6 +240,15 @@ function studyTarget(stage: Stage, n: number) {
   return closeTargets[((start + n) % 4) + (n & 8 ? 4 : 0)]!;
 }
 
+// The primary detail comes from the photograph. Vary focus and scale
+// without specifying a second, potentially incompatible part of the item.
+const detailFrames = [
+  '清晰区集中在画面三分处，交接位置清晰，未对焦处渐隐',
+  '沿可见交界贴近，焦点落在前端，后段逐渐虚化，前后位置不互换',
+  '紧靠表面，表现光线掠过时的细微变化，沿真实走向保持深焦',
+  '以相邻部位怎样相接为中心，清晰区向内延伸，保留一小块背景',
+] as const;
+
 const lightControl =
   /光向|光位|光比|光型|指定光|原(?:图|有|始)?光(?:线|影|照)|(?:保持|沿用|固定|保留)(?:原图|原有|原始|的)?(?:灯光|光线|自然光|照明)|光线不变|照明不变|fixed lighting|keep (?:the )?(?:original )?light/iu;
 
@@ -416,8 +425,12 @@ export function composeFrame(
     focus = focus || (closeUp.test(positive) ? '指定的真实局部及其连接处' : studyTarget(stage, n));
     add('本张是局部特写。只拍' + focus + '，主动让其余部分出框，保留相邻结构作定位');
     if (!fixed) {
-      add(layout('study', n));
-      add(n & 4 ? '纹理细节占画面约三分之二' : '纹理细节铺满主体一侧');
+      if (shot.styling?.version === 5 && kind === 'study') {
+        add(detailFrames[Math.floor(shot.environment / 4)]!);
+      } else {
+        add(layout('study', n));
+        add(n & 4 ? '纹理细节占画面约三分之二' : '纹理细节铺满主体一侧');
+      }
     }
   } else if (fixed) {
     add('按指定取景，保持指定的实物比例和位置');
@@ -475,7 +488,9 @@ export function composeFrame(
               ? layout('graphic', n)
               : lock.position && n % 4 === 0
                 ? '轮廓与虚化背景清晰分离'
-                : layout(kind, n),
+                : shot.styling?.version === 5
+                  ? '焦点落在实物，保留清晰的接触关系与可辨认的背景结构'
+                  : layout(kind, n),
         );
         focus ||= '完整外形与比例';
         break;
@@ -503,7 +518,13 @@ export function composeFrame(
                 : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
         );
         place('完整实物落在' + side + (n & 8 ? '上方' : '下方') + '的三分交点');
-        add(plane ? '用四周留空表现实物的大小和比例' : layout(kind, n));
+        add(
+          plane
+            ? '用四周留空表现实物的大小和比例'
+            : shot.styling?.version === 5
+              ? '拉开商品与远景的距离，保留承托面和后景的自然尺度差'
+              : layout(kind, n),
+        );
         add('商品独立、锐利且可辨认');
         focus ||= plane ? '完整轮廓与留白的尺度' : '远处实物与周围空间的关系';
         break;

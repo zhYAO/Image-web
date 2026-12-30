@@ -485,6 +485,53 @@ describe('product staging after the seller opts into a new shoot', () => {
     ])
       expect(prompt(p, 2)).not.toMatch(/光轴水平|盖体上表面/);
   });
+  it('gives a fresh cover one background, including the wide shot, without overwriting an older order', () => {
+    const spaces = new Set<string>();
+    const detail = new Set<string>();
+    const contradicted = /背景化为一整片|远处只剩|背景收成垂直线条|远处完全化成散景|背后留出大块没有纹理/;
+    let legacyConflicts = 0;
+    for (let e = 0; e < 16; e++) {
+      const arrangement = Array.from({ length: 5 }, (_, i) => (e + i) % 16);
+      const old = stage('', warm, { styling: 4, variant: e, arrangement });
+      const next = stage('', warm, { styling: 5, variant: e, arrangement });
+      if (contradicted.test(prompt(old, 0))) legacyConflicts++;
+      const sample = prompt(retouchPreview(next, 'first'), 0);
+      expect(sample).not.toMatch(contradicted);
+      expect(sample).toContain('空间分界清晰可见');
+      expect(sample).toContain('上缘只呈一条窄边');
+      expect(prompt(next, 2)).toContain('空间分界清晰可见');
+      expect(prompt(next, 2)).toContain('实物最长边占画幅约五成');
+      expect(prompt(next, 2)).not.toMatch(/横带|远处完全化成散景/);
+      expect(prompt(next, 3)).toContain('本张是局部特写');
+      expect(prompt(next, 3)).not.toMatch(/自然接触|空间分界清晰可见|水平拍摄立面/);
+      expect(prompt(next, 3)).toContain('不为取景补画');
+      spaces.add(shotCamera(next.brief, next.slots[2]!, next.slots).art.scene);
+      detail.add(shotCamera(next.brief, next.slots[3]!, next.slots).art.scene);
+      expect(prompt(next, 1)).toBe(prompt(old, 1));
+      expect(prompt(next, 4)).toBe(prompt(old, 4));
+      expect(prompt(retouchPreview(next, 'reference'), 0)).toBe(prompt(retouchPreview(old, 'reference'), 0));
+    }
+    expect(legacyConflicts).toBeGreaterThan(0);
+    expect(spaces.size).toBe(16);
+    expect(detail.size).toBeGreaterThanOrEqual(4);
+  });
+  it('leaves seller constraints, limited, angled and night scenes intact in the new set', () => {
+    for (const [words, photo, opts] of [
+      ['', dark, {}],
+      ['', { ...warm, clarity: 'limited' }, {}],
+      ['', { ...warm, geometry: { axis: 'diagonal', busy: false } }, {}],
+      ['', warm, { manual: true }],
+      ['', warm, { keepMood: false }],
+      ['', warm, { pieces: 2 }],
+      ['保持原构图，按原图俯拍，背景白色', warm, {}],
+      ['指定灯光与固定场景', warm, {}],
+      ['商品横放，镜头垂直俯拍', warm, {}],
+    ] as const) {
+      const previous = stage(words, photo, { styling: 4, ...opts });
+      const next = stage(words, photo, { styling: 5, ...opts });
+      for (let n = 0; n < 5; n++) expect(prompt(next, n)).toBe(prompt(previous, n));
+    }
+  });
   it('keeps an automatic separate proof neutral while protecting the edge and the actual support', () => {
     const goal = stage('', warm, { styling: 4 });
     const clean = retouchPreview(goal, 'reference');
