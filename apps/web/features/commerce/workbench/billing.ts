@@ -1,8 +1,5 @@
 import {
-  commerceImageInputs,
-  compileCommerceSlot,
   type CommercePlan,
-  type CommerceSlot,
   formatCredits,
   imageCreditItem,
   quoteCredits,
@@ -13,7 +10,7 @@ import {
 } from '@zimage/domain';
 import type { Form } from './draft';
 import { messageOf } from './uploads';
-import { outputCount } from './plans';
+import { imageKey, outputCount } from './plans';
 
 export function quote(catalog: CreditCatalog | undefined, items: CreditItem[]) {
   if (!catalog?.enabled || !items.length) return;
@@ -22,16 +19,6 @@ export function quote(catalog: CreditCatalog | undefined, items: CreditItem[]) {
   } catch {
     return;
   }
-}
-function imageKey(plan: CommercePlan, s: CommerceSlot) {
-  return JSON.stringify([
-    plan.templateId,
-    // The server includes the garment compiler version in the paid slot hash,
-    // including when a background-only prompt is otherwise byte-identical.
-    plan.apparel?.presentation?.version,
-    commerceImageInputs(s),
-    compileCommerceSlot({ ...plan.brief, name: '' }, s, plan.templateId, plan.slots, plan.apparel),
-  ]);
 }
 export function chargeableSlots(form: Form, plan: CommercePlan) {
   const old = form.previousPlan;

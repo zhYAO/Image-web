@@ -14,6 +14,8 @@ import {
   garmentShotReferences,
   hasSizing,
   productSetPlan,
+  commerceImageInputs,
+  compileCommerceSlot,
   retouchPreview,
   validateCommercePlan,
   type CommerceApparel,
@@ -573,17 +575,23 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     last?.mode === 'reference'
       ? last.sampleId
       : draft.id.slice(0, -2) + (Number.parseInt(draft.id.slice(-2), 16) ^ 255).toString(16).padStart(2, '0');
-  const preview = retouchPreview(
-    parsed.data,
-    draft.retouchMode,
-    separateId,
-    draft.approvedOriginalIds,
-    last?.stage === 'preview' &&
-      last.mode === draft.retouchMode &&
-      !!last.goal.apparel === !!parsed.data.apparel
-      ? last.version
-      : undefined,
+  const previous = draft.previousPlan;
+  let preview = commercePlanSchema.parse(
+    retouchPreview(parsed.data, draft.retouchMode, separateId, draft.approvedOriginalIds, last),
   );
+  // Compare the same inputs as the quote, including the prompt and model.
+  // Changing unrelated views must not turn a paid proof into a new purchase.
+  if (
+    parsed.data.apparel &&
+    previous &&
+    last?.stage === 'preview' &&
+    last.mode === draft.retouchMode &&
+    imageKey(previous, previous.slots[0]!) !== imageKey(preview, preview.slots[0]!)
+  ) {
+    preview = commercePlanSchema.parse(
+      retouchPreview(parsed.data, draft.retouchMode, separateId, draft.approvedOriginalIds),
+    );
+  }
   validateCommercePlan(
     preview.brief,
     preview.scene,
@@ -592,7 +600,18 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     preview.apparel,
     preview.retouch,
   );
-  return commercePlanSchema.parse(preview);
+  return preview;
+}
+
+export function imageKey(plan: CommercePlan, s: CommerceSlot) {
+  return JSON.stringify([
+    plan.templateId,
+    // The server includes the garment compiler version in the paid slot hash,
+    // including when a background-only prompt is otherwise byte-identical.
+    plan.apparel?.presentation?.version,
+    commerceImageInputs(s),
+    compileCommerceSlot({ ...plan.brief, name: '' }, s, plan.templateId, plan.slots, plan.apparel),
+  ]);
 }
 
 export function shootText(plan: CommercePlan, index: number) {
