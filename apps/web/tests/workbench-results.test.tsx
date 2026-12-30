@@ -694,6 +694,23 @@ describe('inspection before purchase', () => {
     expect(identity).toBeDisabled();
     expect(submit).not.toHaveBeenCalled();
   });
+  it('checks the main row independently from the sleeve and pocket before adopting a worn jacket', async () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected=['hero','angles'];
+    d.apparel.productName='菱纹夹克';
+    d.description='';
+    d.photos[0]!.garmentView='worn';
+    d.retouchMode='first';
+    const task=completed(d);
+    const expiry=new Date(Date.now()+600_000).toISOString();
+    task.runs[0]!.items[0]!.assetExpiresAt=expiry;
+    task.referenceExpiresAt={ [d.photos[0]!.id!]:expiry };
+    const { props, submit }=setup(task);
+    render(<TaskPage {...props} />);
+    const panel=await screen.findByRole('region',{name:'对照美化图'});
+    expect(within(panel).getByText(/主襟.*袖口/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('shows the other views but only confirms against the matching full photo', async () => {
     const d = draft('apparel-catalog', 2);
     d.apparel.selected = ['hero', 'angles'];

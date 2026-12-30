@@ -18,7 +18,13 @@ import { fromTask } from './draft';
 import { type Navigate } from './Editor';
 import { Reference } from './Fields';
 import { GarmentZoom } from './GarmentZoom';
-import { adoptionInput, hasUnconfirmedView, proofSelection, retouchRemainder } from './retouch-order';
+import {
+  adoptionInput,
+  garmentProofCheck,
+  hasUnconfirmedView,
+  proofSelection,
+  retouchRemainder,
+} from './retouch-order';
 import { draftLink, latestDraft, lockedDraft, persistForm } from './storage';
 import { toolFor } from './tools';
 import { deadlinePassed, taskActions } from './useTask';
@@ -315,7 +321,10 @@ export function RetouchDecision({
         </p>
       )}
       {hasUnconfirmedView(task) && (
-        <p>请确认配饰没有变成印花或五金，遮住的部位没有补画。若侧面变成正面，请改回实拍视图后再核对。</p>
+        <p>
+          {!approved && garmentProofCheck(task)}
+          检查配饰是否变成印花或五金。若朝向不符或补画了遮挡处，请改回实拍视图或补图后再核对。
+        </p>
       )}
       {markCheck && <p role="status">{markCheck}</p>}
       {validSample && !approved && access?.enabled && (
@@ -323,7 +332,9 @@ export function RetouchDecision({
           {!missing && !held && !ready && (
             <small role="status">
               {supporting
-                ? '这是辅助照片，请切回图 ' + (productIds.indexOf(originals[0]!) + 1) + ' 对照该机位后再确认。'
+                ? '这是辅助照片，请切回图 ' +
+                  (productIds.indexOf(originals[0]!) + 1) +
+                  ' 对照该机位后再确认。'
                 : '请等实拍和美化原画都显示后再核对。'}
             </small>
           )}

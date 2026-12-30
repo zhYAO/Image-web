@@ -9,7 +9,7 @@ import {
   type CreditCatalog,
 } from '@zimage/domain';
 import { PhotoCorrection } from './PhotoCorrection';
-import { hasUnconfirmedView } from './retouch-order';
+import { garmentProofCheck, hasUnconfirmedView } from './retouch-order';
 import { quote } from './billing';
 import { originalGarments, garmentGroupKey, primaries } from './groups';
 import { type Change, type Form } from './draft';
@@ -125,7 +125,9 @@ export function RetouchOptions({
     // plan as soon as it is available without making mode changes a dead end.
     if (!source || form.backgroundOnly || special || noWhole) return;
     try {
-      return { route: retouchRoute(source, mode) };
+      return {
+        route: retouchRoute(source, mode, proof?.mode === mode ? form.previousPlan?.retouch : undefined),
+      };
     } catch (e) {
       return { issue: e instanceof Error ? e.message : '请先核对实拍和画面要求。' };
     }
@@ -229,10 +231,11 @@ export function RetouchOptions({
               {!!proof?.guideSlotIds.length && (
                 <p>采纳时转存美化图会占用一次上传额度。原画超过 10 MB 或名额不足时，可保留预拍，改用原片。</p>
               )}
-              {hasUnconfirmedView(plan) && (
+              {plan && hasUnconfirmedView(plan) && (
                 <p>
                   上身参考和自动判断不能保证拍摄方向。只看见侧面或背面，请先在相应照片上选好视图。
-                  独立配饰可能被画成衣服的图案。领口、门襟、腰头或下摆被挡住时，请先补同款清晰照片。
+                  {garmentProofCheck(plan)}
+                  关键部位被挡住或超出画面时，请先补同款清晰照片。
                 </p>
               )}
               {sourceCheck && (

@@ -50,6 +50,22 @@ describe('proof options before any purchase', () => {
     expect(screen.getByRole('button', { name: '免费校正原片' })).toBeEnabled();
     expect(submit).not.toHaveBeenCalled();
   });
+  it.each([
+    ['水洗牛仔长裤', /后袋.*前门襟/],
+    ['菱纹短外套', /主襟.*袖口/],
+    ['长款连衣裙', /开衩.*拖尾/],
+    ['印花连帽卫衣', /吊坠.*印花/],
+  ] as const)('uses visible clues for %s before authorizing a proof', (name, hint) => {
+    const form = draft('apparel-catalog');
+    form.apparel.selected = ['hero'];
+    form.apparel.productName = name;
+    form.description = '';
+    form.photos[0]!.garmentView = 'worn';
+    form.retouchMode = 'first';
+    const { submit } = show(form);
+    expect(screen.getByText(hint)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('makes an unavailable mode reversible and purchasing independent from choosing a mode', () => {
     const form = draft('apparel-catalog');
     form.apparel.selected = ['outfit'];
@@ -68,6 +84,19 @@ describe('proof options before any purchase', () => {
     garment.retouchMode = 'first';
     show(garment);
     expect(screen.getByText(/占用一次上传额度/)).toHaveTextContent(/10 MB/);
+  });
+  it('discloses a change of support before purchase without requesting a redundant upload', () => {
+    const garment = draft('apparel-catalog');
+    garment.apparel.selected = ['hero', 'angles'];
+    garment.photos[0]!.garmentView = 'worn';
+    garment.apparel.productName = '长连衣裙';
+    garment.apparel.garment = 'dress';
+    garment.retouchMode = 'first';
+    const { submit } = show(garment);
+    expect(screen.getByText(/平铺与挂拍/)).toHaveTextContent('只用实拍原图');
+    expect(screen.queryByText(/占用一次上传额度/)).toBeNull();
+    expect(screen.getByText(/预拍成功即计费/)).toHaveTextContent('最多再拍 1 张');
+    expect(submit).not.toHaveBeenCalled();
   });
   it('keeps a restored choice reversible without quoting zero images for an empty reference set', () => {
     const form = draft('clone', 0);

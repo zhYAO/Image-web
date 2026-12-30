@@ -1,5 +1,6 @@
 import {
   lastRetouchAttempt,
+  garmentSlotFrame,
   applyRetouch,
   commerceSaveSchema,
   type CommerceGateway,
@@ -11,6 +12,18 @@ export function hasUnconfirmedView(plan?: CommercePlan) {
   return !!plan?.retouch?.goal.apparel?.presentation?.inputs.some(
     (p) => !p.extract && (p.view === 'auto' || p.view === 'worn'),
   );
+}
+
+// For a separate proof, the goal may have no hero. Use the actual preview
+// module when present so its checklist follows the source shown in the proof.
+export function garmentProofCheck(plan: CommercePlan) {
+  const slot = plan.slots.find((s) => s.id === plan.retouch?.sampleId);
+  const frame = garmentSlotFrame(plan.apparel, slot, plan.brief.description);
+  if (frame?.trousers) return '先核对后袋或前门襟，防止裤子翻面。裤脚逐只检查卷边和长短。';
+  if (frame?.coat) return '从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。';
+  if (frame?.hem === 'natural' || frame?.hem === 'designed')
+    return '沿真实裙边核对开衩和拖尾，风吹或手提造成的空隙不能证明剪裁。';
+  return '先看吊坠末端与印花的边界，单侧装饰不要复制到另一面。';
 }
 
 export function retouchRemainder(task: CommerceTask) {
