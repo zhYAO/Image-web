@@ -280,6 +280,8 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
     ['detail', 'packaging'].includes(d.inputs[0]?.view ?? '')
   )
     throw Error('请用当前版商品全貌方案。高度复刻或只有局部时沿用原流程。');
+  if (d.styling === 6 && mode !== 'first')
+    throw Error('此组近摄方案只适用于首张计入套图，请重新选择预拍方式。');
   const main = goal.slots[0]!;
   const viewFor = (s: CommerceSlot) => s.shoot && !s.shoot.limited && shotCamera(goal.brief, s, goal.slots);
   const cover = viewFor(main);

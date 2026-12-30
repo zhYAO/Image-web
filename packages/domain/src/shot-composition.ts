@@ -234,9 +234,15 @@ export function compositionProblem(positive: string, shot: ShotDesign) {
     return '同一画面指定了不同的主体位置，请确认居左、居中或居右。';
 }
 
-function studyTarget(stage: Stage, n: number) {
+function studyTarget(stage: Stage, n: number, detail?: number) {
   const start =
     stage.emphasis && stage.emphasis !== 'even' ? { upper: 0, middle: 1, lower: 2 }[stage.emphasis] : 0;
+  // For new automatic studies, use the measured emphasis and advance
+  // the visible area when the same palette comes around again.
+  if (detail !== undefined) {
+    const band = Math.floor(detail / 4);
+    return closeTargets[((start + detail + band) % 4) + (band % 2) * 4]!;
+  }
   return closeTargets[((start + n) % 4) + (n & 8 ? 4 : 0)]!;
 }
 
@@ -248,6 +254,28 @@ const detailFrames = [
   '紧靠表面，表现光线掠过时的细微变化，沿真实走向保持深焦',
   '以相邻部位怎样相接为中心，清晰区向内延伸，保留一小块背景',
 ] as const;
+
+const closeFrames = [
+  '极近取景，放大真实外沿，画面只在一角留出少量背景，焦点贴着边缘',
+  '实物占画面约三分之二，轮廓外留出一侧背景，清晰处沿真实表面延伸',
+  '沿可见表面斜向贴近，近处清晰，向远处逐渐虚化，保留实际朝向',
+  '正对相接处，交界在画面三分处，相邻的实物区域都清楚，背景落在外侧',
+] as const;
+
+// Lighting instructions can contain “unchanged” or “original” without
+// locking the pose. Remove the light phrase only when testing the frame.
+export function automaticDetailFrame(text: string) {
+  if (closeUp.test(text) || /(?:不要|不能|不许|禁止|别)动(?:原图|原有)?(?:构图|机位|取景)/u.test(text))
+    return;
+  return detailFrameText(text);
+}
+
+function detailFrameText(text: string) {
+  return text.replace(
+    /(?:(?:保持|沿用|固定|保留)?(?:原图|原有|原始|原)的?)?(?:自然光|光比|光位|光向|光型|光线|光照|侧逆光|逆光|顺光|侧光|顶光|采光|柔光|背光|灯位|灯光|照明)(?:不变)?|\b(?:(?:keep (?:the )?)?(?:original|fixed|natural|side) )?(?:light(?:ing)?|backlit)\b/giu,
+    '',
+  );
+}
 
 const lightControl =
   /光向|光位|光比|光型|指定光|原(?:图|有|始)?光(?:线|影|照)|(?:保持|沿用|固定|保留)(?:原图|原有|原始|的)?(?:灯光|光线|自然光|照明)|光线不变|照明不变|fixed lighting|keep (?:the )?(?:original )?light/iu;
@@ -421,11 +449,16 @@ export function composeFrame(
       ? locationViews[n % locationViews.length]
       : undefined;
   let focus = cue || moduleFocus;
+  const detail = shot.styling?.version === 6 && macro && kind === 'study';
   if (macro) {
-    focus = focus || (closeUp.test(positive) ? '指定的真实局部及其连接处' : studyTarget(stage, n));
+    focus ||= closeUp.test(positive)
+      ? '指定的真实局部及其连接处'
+      : studyTarget(stage, n, detail ? shot.environment : undefined);
     add('本张是局部特写。只拍' + focus + '，主动让其余部分出框，保留相邻结构作定位');
     if (!fixed) {
-      if (shot.styling?.version === 5 && kind === 'study') {
+      if (detail) {
+        add(closeFrames[Math.floor(shot.environment / 4)]!);
+      } else if (shot.styling?.version === 5 && kind === 'study') {
         add(detailFrames[Math.floor(shot.environment / 4)]!);
       } else {
         add(layout('study', n));
@@ -584,7 +617,7 @@ export function composeFrame(
     expectedAxis,
     macro,
     userFrame: chosen || exactAngle,
-    keepLight: lightControl.test(positive),
+    keepLight: lightControl.test(positive) || (detail && detailFrameText(text) !== text),
     fixed,
     lockedGroup: lock.frame,
     graphic:

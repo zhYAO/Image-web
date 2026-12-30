@@ -523,7 +523,11 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         ? assignment
         : undefined;
     const manual = !!draft.manual || inputs.some((i) => !i.profile);
-    const newStudio = plan.scene === 'product-set' && !manual && draft.keepMood !== false ? 5 : 3;
+    const automaticSet = plan.scene === 'product-set' && !manual && draft.keepMood !== false;
+    const newStudio = automaticSet ? (draft.retouchMode === 'first' ? 6 : 5) : 3;
+    // A separate proof has no set backdrop. Restore issued editions on
+    // reopen, but never move a first-shot close-up recipe into that mode.
+    const savedStudio = previous?.styling === 6 && draft.retouchMode === 'reference' ? 5 : previous?.styling;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,
@@ -544,7 +548,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         cameraVersion === 4 && (plan.scene === 'product-set' || sampleScene)
           ? draft.retouchMode && !draft.previousPlan?.retouch
             ? newStudio
-            : previous?.styling
+            : savedStudio
           : undefined,
       perspective:
         tool === 'product-set' && cameraVersion === 4 ? (previous ? previous.perspective : 1) : undefined,

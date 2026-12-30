@@ -218,12 +218,40 @@ const closeLights = [
   ['一条宽的斜向投影仅穿过背景，焦点附近保留中间调', '低角度掠光带出已有的表面起伏，不添加纹理'],
   ['背景从侧边亮带逐渐过渡到暗部，利用负空间分离轮廓', '斜上方大柔光带出连续的亮暗过渡，压住镜面过曝'],
 ] as const;
-export function studioDetail(shot: ShotDesign) {
-  const [backdrop, lighting] = closeLights[shot.environment % closeLights.length]!;
+// Close crops show only a small part of the set. Give each space its own
+// projection and light path, without adding props or detail to the item.
+const closeSets = [
+  ['深色背景一角露出圆形光斑的外弧', '圆束逆光勾出一小段轮廓，正面柔和补光'],
+  ['窄窗形成两道宽度不同的亮缝', '双条竖向侧光，主条明亮，副条只提亮暗边'],
+  ['背景有薄纱般错开的宽亮带', '双层漫射，从上往下柔和减光，边缘清楚'],
+  ['背景两块明暗面相接成直角', '单侧硬光配截光板，转折处保留半影'],
+  ['暗部只留一道平滑弯曲的反射', '大弧面反光板从一侧包住原有明暗转折'],
+  ['背景一条锐利的斜线隔开亮面和暗面', '低位硬光斜扫，漫反射补亮靠近镜头的一面'],
+  ['明亮背景仅在外沿旁有一块细长暗区', '高位偏侧主光拉长背景阴影，暗侧微弱补光'],
+  ['背景的亮部绕成半环，中心偏暗', '半环形后侧柔光衬出弧度，前方留有自然明暗'],
+  ['背景短条影由密到疏，实物上没有条纹', '小面积直射光只投向背板，主体用侧前方柔光'],
+  ['两道水平光带从实物外侧掠过', '横向条形柔光从低处映入，顶部保持柔和暗调'],
+  ['背景只在一角有浅浅的起伏纹理', '贴着实物表面掠射，微弱正面光照清已有细节'],
+  ['背景留一块边界模糊的方形光区', '方窗散射逆光，靠近镜头的一侧用白卡提亮'],
+  ['背景整体高明度，向一角缓慢渐暗', '宽幅天光从正上方落下，侧面吸光，在亮底上留下深色外沿'],
+  ['背景两束光交叉成菱形亮区', '交叉窄光只照背景，实物用高侧光保留层次'],
+  ['低亮度背景中粗粒哑面逐渐过渡到干净暗面', '局部聚光落在真实纹路上，向外自然衰减，暗部保留细节'],
+  ['背景两条宽弧错开，内亮外暗', '左右柔光一强一弱，沿真实曲面过渡，避免过曝'],
+] as const;
+
+export function studioDetail(shot: ShotDesign, keepLight = false) {
+  const current = shot.styling?.version === 6;
+  if (current && keepLight)
+    return {
+      scene: '遵守指定照明，仅呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
+      lighting: '',
+    };
+  const [backdrop, lighting] = current
+    ? closeSets[shot.environment]!
+    : closeLights[shot.environment % closeLights.length]!;
   const palette = shot.photo && coverColors[shot.photo.tone];
-  const accent = palette
-    ? '。背景明暗层次参考' + palette[shot.environment % palette.length] + '，实物保持原色'
-    : '';
+  const index = current ? shot.environment + Math.floor(shot.environment / 4) : shot.environment;
+  const accent = palette ? '。背景明暗层次参考' + palette[index % palette.length] + '，实物保持原色' : '';
   return {
     scene: backdrop + accent + '。只呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
     lighting,

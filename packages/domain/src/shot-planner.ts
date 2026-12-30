@@ -6,6 +6,7 @@ import { automaticCaption } from './commerce-caption';
 import { productOrientation } from './product-set';
 import {
   composeFrame,
+  automaticDetailFrame,
   explicitAngle,
   moduleKind,
   cameraConstraints,
@@ -540,17 +541,17 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
         sample?.clarity !== 'limited'
       ? { revision: d.cameraVersion === 3 ? d.cameraVersion : undefined, kind, axis: sample?.geometry?.axis }
       : undefined;
-  // V4 styled only the cover. The new set also coordinates the wide
-  // and detail views, leaving locked, graphic and existing shots alone.
-  const stagedSet =
+  // The V6 direction starts with the same cameras as V5. Upgrade only
+  // a resolved automatic close-up, never its cover or a locked view.
+  const studio = d.styling === 6 ? 5 : d.styling;
+  const eligibleSet =
     (kind === 'signature' ||
-      (d.styling === 5 &&
+      (studio === 5 &&
         (kind === 'context' || kind === 'study') &&
         !slot.instruction.trim() &&
         !camera?.whole &&
         d.orientation === 'auto' &&
         !preservePose.test(text) &&
-        !restrictedView.test(text) &&
         !cameraConstraints(text).frame)) &&
     source === 'sample' &&
     plan.scene === 'product-set' &&
@@ -564,18 +565,21 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     !['packaging', 'detail'].includes(product[0]?.view ?? '') &&
     (d.pieces ?? 1) === 1 &&
     !camera?.angle &&
-    !cameraLock.test(text) &&
+    !cameraLock.test(text);
+  const permitsStudio = (request: string) =>
+    eligibleSet &&
+    (kind === 'signature' || !restrictedView.test(request)) &&
     !/(背景|布景|场景|底色|白底|纯色|原图|保持原|光线|光影|阴影|投影|灯光|俯拍|仰拍|平铺|照明|\b(?:original|studio|light(?:ing)?|background|scene|shadow|backdrop|flat[- ]?lay)\b)/iu.test(
-      text,
+      request,
     );
   const styling =
-    d.styling && current && staging && (source === 'sample' || source === 'suggested')
+    studio && current && staging && (source === 'sample' || source === 'suggested')
       ? studioStyle(
           positiveClauses([plan.brief.description, plan.brief.facts].filter(Boolean).join('。')),
           photo,
           lockedNight,
           (d.pieces ?? 1) > 1 || product.some((p) => p.role === 'member'),
-          d.styling >= 4 && !stagedSet ? 3 : d.styling,
+          studio >= 4 && !permitsStudio(text) ? 3 : studio,
           product.length === 1 && !product[0]!.region && sample?.clarity === 'usable'
             ? sample.marks
             : undefined,
@@ -596,7 +600,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     16;
   const composition = (variant * 5 + index * 3) % 16;
   const surface = (sceneVariant * 7 + seriesIndex * 9) % 16;
-  return {
+  const shot: ShotDesign = {
     version: 2,
     referencePosition,
     perspective,
@@ -626,6 +630,14 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     staging,
     limited: sample?.clarity === 'limited',
   };
+  if (d.styling === 6 && styling && kind === 'study') {
+    const request = automaticDetailFrame(text);
+    if (request !== undefined && permitsStudio(request)) {
+      const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
+      if (frame.macro && !frame.userFrame) styling.version = 6;
+    }
+  }
+  return shot;
 }
 
 const nightScenes = [
@@ -911,16 +923,17 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
     });
     const style = describeShot(shot, !view.graphic, false, view.graphic);
     const close =
-      view.macro && shot.styling?.version === 5 && shot.staging.kind === 'study'
-        ? studioDetail(shot)
+      view.macro && (shot.styling?.version ?? 0) >= 5 && shot.staging.kind === 'study'
+        ? studioDetail(shot, view.keepLight)
         : undefined;
     const scene = view.graphic && !shot.styling ? projectedScene(shot) : (close?.scene ?? style.scene);
+    const name = close && shot.styling?.version === 6 ? '商品局部近摄' : style.name;
     const excluded =
       (shot.source === 'sample' || shot.source === 'suggested') &&
-      excludesLocation(constraints, style.name + ' ' + scene);
+      excludesLocation(constraints, name + ' ' + scene);
     const art = {
       ...style,
-      name: excluded ? '抽象光影' : style.name,
+      name: excluded ? '抽象光影' : name,
       scene: excluded ? '只用简洁的明暗层次表现空间，避开指定禁用的实景' : scene,
       frame: view.frame,
       detail: view.focus,
@@ -1117,7 +1130,7 @@ function compileComposition(
       '风格方向：' +
         art.scene +
         '。' +
-        (!noProps.test(constraints) && !(macro && shot.styling?.version === 5)
+        (!noProps.test(constraints) && !(macro && (shot.styling?.version ?? 0) >= 5)
           ? '自然接触' + art.surface + '。'
           : '') +
         (!view?.keepLight ? art.lighting + '。' : ''),
@@ -1130,7 +1143,9 @@ function compileComposition(
             : '') +
         '底图连续铺满，不分栏，不画文字框。',
     cue && (macro ? '局部焦点是「' : '对应可见结构「') + cue + '」，只作为取景依据。',
-    (automatic || background || style) && photoDirection(shot),
+    (automatic || background || style) &&
+      !(shot.styling?.version === 6 && view?.keepLight) &&
+      photoDirection(shot),
     night &&
       (automatic || style) &&
       '维持低调暗场，有色边缘光保留色相。' +

@@ -62,12 +62,16 @@ describe('concurrent first-time product plans', () => {
     expect(buildPlan(form).editor?.direction?.styling).toBeUndefined();
     form.retouchMode = 'first';
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(5);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(6);
+    expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
     expect(task.slots[0]?.shoot?.styling?.version).toBe(5);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Reconstruct the same proposal as a pre-upgrade draft and then reopen it.
-    for (const version of [3, 4] as const) {
+    expect(
+      buildPlan({ ...restored, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling,
+    ).toBe(5);
+    for (const version of [3, 4, 5] as const) {
       restored.previousPlan!.retouch!.goal.editor!.direction!.styling = version;
       const old = completed(restored);
       const reopened = buildPlan(formSchema.parse(fromTask(old, 'adjust')));

@@ -196,6 +196,8 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
       const direction = editor.direction;
       if (direction.styling && (direction.cameraVersion !== 4 || (scene !== 'product-set' && !direction.sampleScene)))
         issue('仅当前版自动商品分镜支持按样品选景。', 'editor');
+      if (direction.styling === 6 && scene !== 'product-set')
+        issue('新近摄方案仅适用于商品套图。', 'editor');
       if (direction.perspective && !['product-set', 'product-main'].includes(scene))
         issue('该方案不支持立面透视调整。', 'editor');
       if (!['product-set', 'product-main', 'clone', 'detail'].includes(scene))

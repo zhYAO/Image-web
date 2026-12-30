@@ -525,6 +525,100 @@ describe('product staging after the seller opts into a new shoot', () => {
     expect(spaces.size).toBe(16);
     expect(detail.size).toBeGreaterThanOrEqual(4);
   });
+  it('separates all sixteen actual detail lighting plans, retaining paid shots and the other cameras', () => {
+    const lights = new Set<string>();
+    const backdrops = new Set<string>();
+    const oldLights = new Set<string>();
+    const focuses: string[] = [];
+    for (let e = 0; e < 16; e++) {
+      const arrangement = [1, 2, 3, 0, 4].map((offset) => (e + offset) % 16);
+      const order = { variant: arrangement[0]!, arrangement };
+      const prev = stage('', warm, { ...order, styling: 5 });
+      const fresh = stage('', warm, { ...order, styling: 6 });
+      const detail = fresh.slots[3]!;
+      expect(detail.shoot?.environment).toBe(e);
+      expect(detail.shoot?.styling?.version).toBe(6);
+      const camera = shotCamera(fresh.brief, detail, fresh.slots);
+      expect(camera.macro).toBe(true);
+      const text = prompt(fresh, 3);
+      expect(text).toContain(camera.art.lighting);
+      expect(text).toContain(camera.art.scene);
+      expect(text).toContain('不为取景补画');
+      expect(text).not.toMatch(/自然接触|空间分界清晰可见|水平拍摄立面/);
+      oldLights.add(shotCamera(prev.brief, prev.slots[3]!, prev.slots).art.lighting);
+      lights.add(camera.art.lighting);
+      backdrops.add(camera.art.scene.split('。')[0]!);
+      focuses.push(camera.art.detail!);
+      for (const i of [0, 1, 2, 4]) {
+        expect(fresh.slots[i]!.shoot).toEqual(prev.slots[i]!.shoot);
+        expect(prompt(fresh, i)).toBe(prompt(prev, i));
+      }
+      const preview = retouchPreview(fresh, 'first');
+      expect(prompt(preview, 0)).toEqual(prompt(retouchPreview(prev, 'first'), 0));
+      expect(preview.retouch!.guideSlotIds).not.toContain(detail.id);
+      const accepted = applyRetouch(preview, {
+        taskId: crypto.randomUUID(),
+        revision: 1,
+        generationId: crypto.randomUUID(),
+        selectionVersion: 1,
+        referenceId: crypto.randomUUID(),
+      });
+      expect(accepted.slots[3]).toEqual(detail);
+      expect(prompt(accepted, 3)).toEqual(text);
+      expect(commercePlanSchema.safeParse(accepted).success).toBe(true);
+      expect(() => retouchPreview(fresh, 'reference')).toThrow();
+      const altered = structuredClone(fresh);
+      altered.slots[3]!.shoot = prev.slots[3]!.shoot;
+      expect(commercePlanSchema.safeParse(altered).success).toBe(false);
+    }
+    expect(oldLights.size).toBe(4);
+    expect(lights.size).toBe(16);
+    expect(backdrops.size).toBe(16);
+    expect(focuses[0]).not.toEqual(focuses[12]);
+    expect(focuses[2]).not.toEqual(focuses[14]);
+  });
+  it('keeps the seller’s lighting and does not exclude a close crop for a location outside that crop', () => {
+    for (const words of [
+      '保持光向',
+      '自然光',
+      '指定光型',
+      '保留光位',
+      '光比不变',
+      '保持自然光',
+      '不要逆光',
+      '指定光线',
+      '灯光不变',
+      '保持原光照',
+      'keep original light',
+      'fixed lighting',
+    ]) {
+      const p = stage(words, warm, { styling: 6 });
+      const shot = shotCamera(p.brief, p.slots[3]!, p.slots);
+      expect(prompt(p, 3)).toContain(words);
+      expect(shot.art.lighting).toBe('');
+      expect(shot.art.scene).not.toMatch(/投影|亮缝|色块|掠光|斜光/);
+    }
+    const p = stage('不要展台', warm, { styling: 6, variant: 11, arrangement: [11, 12, 13, 14, 15] });
+    expect(prompt(p, 3)).toContain('不为取景补画');
+    expect(prompt(p, 3)).not.toContain('避开指定禁用的实景');
+  });
+  it('does not silently upgrade a seller-selected crop or an ineligible study when recognizing light requests', () => {
+    for (const words of [
+      '指定光线，商品靠左',
+      '保持原光照，按原图角度',
+      '实物占画面四成，光线不变',
+      '不要动构图',
+      '请对准现有图案局部特写',
+    ]) {
+      const old = stage(words, warm, { styling: 5 });
+      const next = stage(words, warm, { styling: 6 });
+      expect(
+        next.slots.map((s) => s.shoot),
+        words,
+      ).toEqual(old.slots.map((s) => s.shoot));
+      expect(prompt(next, 3)).toBe(prompt(old, 3));
+    }
+  });
   it('leaves seller constraints, limited, angled and night scenes intact in the new set', () => {
     for (const [words, photo, opts] of [
       ['', dark, {}],
@@ -539,7 +633,11 @@ describe('product staging after the seller opts into a new shoot', () => {
     ] as const) {
       const previous = stage(words, photo, { styling: 4, ...opts });
       const next = stage(words, photo, { styling: 5, ...opts });
-      for (let n = 0; n < 5; n++) expect(prompt(next, n)).toBe(prompt(previous, n));
+      const fresh = stage(words, photo, { styling: 6, ...opts });
+      for (let n = 0; n < 5; n++) {
+        expect(prompt(next, n)).toBe(prompt(previous, n));
+        expect(prompt(fresh, n)).toBe(prompt(next, n));
+      }
     }
   });
   it('keeps an automatic separate proof neutral while protecting the edge and the actual support', () => {
