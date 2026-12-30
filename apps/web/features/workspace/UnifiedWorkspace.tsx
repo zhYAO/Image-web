@@ -169,15 +169,10 @@ export function UnifiedWorkspace({ gateway: providedGateway, route, onNavigate, 
   const gateway = scopedGateway?.gateway ?? baseGateway;
   useLayoutEffect(() => {
     ownerScope.current = { active: true, epoch: ownerScope.current.epoch + 1, baseGateway, ownerKey, scopeId };
-    // A cached route can reconnect its effects with the same memoized gateway
-    // after cleanup has aborted it. Give the visible page a new request scope
-    // while leaving all callbacks and requests from the old scope invalid.
-    if (scopedGateway && !scopedGateway.isCurrent()) {
-      const epoch = ownerScope.current.epoch;
-      queueMicrotask(() => {
-        if (isOwnerActive() && ownerScope.current.epoch === epoch) setScopeId(scopeId + 1);
-      });
-    }
+    // Activity can reconnect with an aborted gateway. Use the new mount's
+    // epoch before paint so the first file selection reaches a fresh scope.
+    // The aborted gateway and callbacks from earlier epochs stay invalid.
+    if (scopedGateway && !scopedGateway.isCurrent()) setScopeId(ownerScope.current.epoch);
     return () => {
       ownerScope.current.active = false;
       ownerScope.current.epoch++;

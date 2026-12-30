@@ -22,20 +22,28 @@ describe('UnifiedWorkspace', () => {
       </Activity>
     );
     const view = render(page('visible'));
-    const add = async (name: string) => {
+    const add = (name: string) => {
       const file = new File(['jpeg'], name, { type: 'image/jpeg' });
-      fireEvent.change(await screen.findByLabelText('主图'), { target: { files: [file] } });
+      fireEvent.change(screen.getByLabelText('主图'), { target: { files: [file] } });
     };
-    await add('front.jpg');
+    await screen.findByLabelText('主图');
+    add('front.jpg');
     expect(await screen.findByRole('button', { name: '移除 front.jpg' })).toBeVisible();
     const original = scopes.mock.results.at(-1)!.value;
     expect(original.isCurrent()).toBe(true);
-    view.rerender(page('hidden'));
-    await act(async () => { await Promise.resolve(); });
-    expect(original.isCurrent()).toBe(false);
-    view.rerender(page('visible'));
-    await add('back.jpg');
-    expect(await screen.findByRole('button', { name: '移除 back.jpg' })).toBeVisible();
+    for (const file of ['back.jpg', 'side.jpg']) {
+      const previous = scopes.mock.results.at(-1)!.value;
+      view.rerender(page('hidden'));
+      await act(async () => { await Promise.resolve(); });
+      expect(previous.isCurrent()).toBe(false);
+      view.rerender(page('visible'));
+      // A file picker may return on the first visible event, before any timers.
+      add(file);
+      expect(previous.isCurrent()).toBe(false);
+      expect(scopes.mock.results.at(-1)!.value.isCurrent()).toBe(true);
+      expect(await screen.findByRole('button', { name: '移除 ' + file })).toBeVisible();
+    }
+    expect(screen.getByRole('button', { name: '移除 back.jpg' })).toBeVisible();
     expect(screen.getByRole('button', { name: '移除 front.jpg' })).toBeVisible();
     expect(original.isCurrent()).toBe(false);
   });
