@@ -59,22 +59,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('concurrent first-time product plans', () => {
-  it('uses studio nine on new first frames and can reopen a paid trial close-up without re-planning it', () => {
+  it('uses studio ten on new first frames and can reopen a paid trial close-up without re-planning it', () => {
     const form = product();
     form.description = '';
     form.photos[0]!.report!.profile.geometry = { axis: 'vertical', busy: false };
     expect(buildPlan(form).editor?.direction?.styling).toBeUndefined();
     form.retouchMode = 'first';
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(9);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(10);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
-    expect(task.slots[0]?.shoot?.styling?.version).toBe(9);
+    expect(task.slots[0]?.shoot?.styling?.version).toBe(10);
     expect(task.retouch?.goal.editor?.direction?.perspective).toBe(2);
     expect(task.slots[0]?.shoot?.perspective).toBe(2);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Restore the actual saved edition, including the short-lived trial.
-    for (const version of [3, 4, 5, 6, 7, 8] as const) {
+    for (const version of [3, 4, 5, 6, 7, 8, 9] as const) {
       restored.previousPlan!.retouch!.goal.editor!.direction!.styling = version;
       const old = completed(restored);
       const adjusted = formSchema.parse(fromTask(old, 'adjust'));

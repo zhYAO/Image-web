@@ -402,6 +402,49 @@ describe('product staging after the seller opts into a new shoot', () => {
       '1cb4961d7b32f3a144ec680b57da8f4d5cef9094c32df2c887b27598bea6f42c',
     );
   });
+  it('keeps both paid projection choices with the original ninth studio', () => {
+    const previous = ([1, 2] as const).map((perspective) => {
+      const order = stage('', warm, { styling: 9, perspective, variant: 5 });
+      return order.slots.map((s, i) => [s.shoot, prompt(order, i)]);
+    });
+    expect(createHash('sha256').update(JSON.stringify(previous)).digest('hex')).toBe(
+      'c21c1bb562ca941284e37539bda799138b8b5d906c54c8a74f0ead0207c5faeb',
+    );
+  });
+  it('makes the physical set visible on the first frame while keeping the camera on the sample', () => {
+    const backdrops = new Set<string>();
+    const layouts = new Set<string>();
+    for (let variant = 0; variant < 16; variant++) {
+      const config = { variant, avoidScenes: [], perspective: 2 as const };
+      const old = stage('', warm, { ...config, styling: 9 });
+      const p = stage('', warm, { ...config, styling: 10 });
+      const cover = p.slots[0]!;
+      expect(cover.shoot?.styling?.version).toBe(10);
+      const hero = shotCamera(p.brief, cover, p.slots).art;
+      const cool = stage('', bright, { ...config, styling: 10 });
+      const alt = shotCamera(cool.brief, cool.slots[0]!, cool.slots).art;
+      expect(hero.name).toBe(alt.name);
+      expect(hero.scene).not.toBe(alt.scene);
+      const proof = prompt(retouchPreview(p, 'first'), 0);
+      expect(proof).toContain('实景结构');
+      expect(proof).not.toContain('undefined');
+      expect(proof).toContain('十分之一');
+      expect(proof).not.toContain('仅在已有外观证据允许时调整视角');
+      expect(proof).not.toContain('以无道具的商品展陈空间');
+      if (variant === 5) expect(proof).toContain('木格');
+      if (variant === 15) expect(proof).toContain('金属');
+      backdrops.add(hero.scene.split('。')[0]!);
+      layouts.add(hero.frame);
+      for (const i of [1, 2, 3, 4]) expect(prompt(p, i)).toBe(prompt(old, i));
+      expect(retouchRoute(p, 'first').guided).not.toContain(p.slots[2]!.id);
+    }
+    expect(backdrops.size).toBe(16);
+    expect(layouts.size).toBeGreaterThanOrEqual(3);
+    for (const text of ['纯白背景', '只换背景', '保持原角度', '平铺', '只要纯色', '俯拍', '沿用原图']) {
+      const p = stage(text, warm, { styling: 10, perspective: 2 });
+      expect(prompt(p, 0), text).not.toContain('实景结构');
+    }
+  });
   it('holds a level camera across three whole views, leaving the macro and overhead study independent', () => {
     const current = stage('', warm, { styling: 9 });
     expect(current.slots.map((slot) => slot.shoot?.styling?.version)).toEqual([9, 3, 9, 8, 9]);

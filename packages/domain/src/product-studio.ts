@@ -1,5 +1,5 @@
 import { roomArt, roomName } from './product-environment';
-import type { SampleProfile, ShotDesign } from './commerce-direction';
+import { usesRoomSeries, type SampleProfile, type ShotDesign } from './commerce-direction';
 
 type Styling = NonNullable<ShotDesign['styling']>;
 type Subject = Styling['subject'];
@@ -156,7 +156,8 @@ const purposes: Record<Subject, string> = {
 };
 export function studioName(environment: number, style: Styling) {
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
-  if (style.version === 7 || style.version === 9) return roomName(environment, style.version === 9);
+  if (style.version === 7 || usesRoomSeries(style.version))
+    return roomName(environment, usesRoomSeries(style.version));
   return looks[style.look][0] + ' · ' + spaces[environment]![0];
 }
 // Use the photograph's existing color family in the environment only.
@@ -313,7 +314,7 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
       : purposes[style.subject];
   if (style.version === 8)
     return { name: studioName(shot.environment, style), surface, ...studioDetail(shot) };
-  if ((style.version === 7 || style.version === 9) && shot.photo && !graphic)
+  if ((style.version === 7 || usesRoomSeries(style.version)) && shot.photo && !graphic)
     return roomArt(shot, coverColors[shot.photo.tone], subject, looks[style.look][1]);
   const set = coverScene(shot, graphic);
   const foreground =

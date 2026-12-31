@@ -4,6 +4,7 @@ import { garmentFrame, garmentSlotFrame } from './garment-photography';
 import { retouchEvidenceProblem } from './garment-evidence';
 export { retouchEvidenceProblem } from './garment-evidence';
 import { garmentFinish } from './garment-retouch';
+import { usesRoomSeries } from './commerce-direction';
 import { shotCamera } from './shot-planner';
 import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
@@ -248,7 +249,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       if (mode === 'first' && s.shoot?.styling?.version === 7 && kind === 'context') return false;
       if (
         mode === 'first' &&
-        d.styling === 9 &&
+        usesRoomSeries(d.styling) &&
         d.creativeMain &&
         (kind === 'context' || kind === 'balance') &&
         s.shoot?.source === 'sample'

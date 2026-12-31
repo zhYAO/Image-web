@@ -1,4 +1,4 @@
-import type { ShotDesign } from './commerce-direction';
+import { usesRoomSeries, type ShotDesign } from './commerce-direction';
 
 type Look = NonNullable<ShotDesign['styling']>['look'];
 
@@ -130,7 +130,9 @@ const wideLights = [
 // order fixed. The physical sets now match the families used by sequenceOf
 // and by concurrent draft allocation, without remapping paid environment IDs.
 type SetPieces = readonly [name: string, close: string, wide: string, surface: string];
-const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = [
+// The last field gives a V10 cover a physical landmark. Colour or shadow
+// alone tended to collapse different sets into the same table and wall.
+const sets: readonly [family: string, pieces: SetPieces, alternate: string, landmark: string][] = [
   [
     'graphic',
     [
@@ -140,6 +142,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '素色压纹纸面',
     ],
     '厚实哑光卡纸',
+    '宽大的压纹纸带从画角拱起再落下，能看清拱洞、切边和落在底纸上的影子',
   ],
   [
     'graphic',
@@ -150,8 +153,14 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '低光泽丝印板',
     ],
     '细砂涂层板面',
+    '斜放的透光丝网框占据画角，细网面后有清楚的大幅叶脉投影',
   ],
-  ['studio', rooms[2], '深色磨砂金属面'],
+  [
+    'studio',
+    rooms[2],
+    '深色磨砂金属面',
+    '两块拉丝金属屏折成立角，清楚分出窄亮面和宽暗面，金属只反光不映出商品副本',
+  ],
   [
     'outdoor',
     [
@@ -161,6 +170,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '浅色细砂岩',
     ],
     '湿润海色映在干燥的板岩上',
+    '不规则的粗粒岩台断面进入近景，侧边露出海面与细窄的水平天际线',
   ],
   [
     'city',
@@ -171,9 +181,20 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '浅灰人造石面',
     ],
     '低反射银灰板',
+    '透过错位的两层半透明玻璃看到城市楼群的剪影，近处玻璃侧边折射成两条平行色线',
   ],
-  ['indoor', rooms[5], '平整原木长板'],
-  ['studio', rooms[6], '深哑光漆面'],
+  [
+    'indoor',
+    rooms[5],
+    '平整原木长板',
+    '一侧立有一排厚木格栅，木条端面、木纹与透光缝清晰可辨，格栅向纵深延伸，斜阳穿过缝隙',
+  ],
+  [
+    'studio',
+    rooms[6],
+    '深哑光漆面',
+    '厚绒舞台侧幕自然垂落，深褶吸光，单束聚光照亮实物脚下圆形台面的一段弧边',
+  ],
   [
     'outdoor',
     [
@@ -183,6 +204,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '陶土素坯面',
     ],
     '亚光素釉砖面',
+    '暖陶土庭院的半圆拱门露出厚实内壁，门洞外能看到日光和一角天空',
   ],
   [
     'stadium',
@@ -193,6 +215,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '平整细粒橡胶面',
     ],
     '细腻防滑漆面',
+    '环形看台的弧形台阶逐圈上升，前景一条无字跑道弯线从画角引向看台',
   ],
   [
     'outdoor',
@@ -203,6 +226,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '干净的木质平台',
     ],
     '磨平的石板',
+    '能看清木栈道错落的板缝，后方几株树干从薄雾中透出，树冠在近处留下斑驳日光',
   ],
   [
     'city',
@@ -213,10 +237,21 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '浅灰水磨石面',
     ],
     '光洁的浅色石材',
+    '一段浅色石拱桥连跨河面，桥洞与倒影在后方连成椭圆，桥身不穿过实物轮廓',
   ],
-  ['indoor', rooms[11], '浅色细纹混凝土面'],
-  ['studio', rooms[12], '细哑光柔白台面'],
-  ['graphic', rooms[3], '细颗粒艺术纸面'],
+  [
+    'indoor',
+    rooms[11],
+    '浅色细纹混凝土面',
+    '工业展厅顶部的三角桁架和一扇明亮的天窗清晰入画，梁的投影斜落在后方地面',
+  ],
+  [
+    'studio',
+    rooms[12],
+    '细哑光柔白台面',
+    '两层半透明的薄纱从一侧斜垂入画，清晰可见纱边、布纹和纱后透入的窗光',
+  ],
+  ['graphic', rooms[3], '细颗粒艺术纸面', '弯曲的厚卡纸向内卷出一个立体圆筒，圆洞和层叠纸边投下两道弧形阴影'],
   [
     'indoor',
     [
@@ -226,6 +261,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '哑光陶瓷台面',
     ],
     '浅色抛磨石面',
+    '远处浅水庭院在侧墙上投出弯曲的水纹光斑，近处是干燥的石台，实物不沾水',
   ],
   [
     'city',
@@ -236,6 +272,7 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = 
       '细拉丝铝面',
     ],
     '微灰磨光石面',
+    '高低错落的折板金属建筑形成两道锐利的折角，斜面映出一角天空，边缘有细亮反射',
   ],
 ];
 export const sceneFamilies = sets.map(([group]) => group);
@@ -258,8 +295,9 @@ const seriesLights = [
 export function roomArt(shot: ShotDesign, colors: readonly string[], subject: string, light: string) {
   const look = shot.styling!.look;
   const i = shot.environment;
-  const series = shot.styling!.version === 9;
-  const [, pieces, alternate] = sets[i]!;
+  const series = usesRoomSeries(shot.styling!.version);
+  const stagedCover = shot.styling!.version === 10 && shot.staging?.kind === 'signature';
+  const [, pieces, alternate, landmark] = sets[i]!;
   const [name, close, wide, base] = series ? pieces : rooms[i]!;
   const surface = series && (shot.surface + lightShift[look]) % 3 === 1 ? alternate : base;
   const axis = shot.staging?.axis;
@@ -278,7 +316,10 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
         : '。商品在中景，前景只占画角，不遮挡实物。近大远小的尺度和透视连续')
     : balance
       ? '只取' + name + '的光影，实物与大片净空分居两侧，明暗分界沿外轮廓经过，空白侧没有实体陈设'
-      : close;
+      : stagedCover
+        ? landmark +
+          '。这处实景结构在商品旁占约四分之一画面，缩小仍可辨认，边缘和明暗层次清楚。留在轮廓外，不遮挡实物'
+        : close;
   return {
     name,
     scene:
@@ -288,7 +329,9 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
       '。布景用' +
       colors[(i + lightShift[look]) % colors.length] +
       '，实物保持本色，接触阴影从实际着地点生根。' +
-      subject,
+      (stagedCover && shot.styling!.subject === 'unknown'
+        ? '布景与商品分开，只有原图的商品是主体，保留原有材质与所有可见部件'
+        : subject),
     surface,
     lighting: distant
       ? series

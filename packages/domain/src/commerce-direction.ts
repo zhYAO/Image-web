@@ -92,6 +92,12 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+export function usesRoomSeries(version?: number): version is 9 | 10 {
+  return version === 9 || version === 10;
+}
+
 // v1 is the shell used by the library. Its optional, separately versioned
 // direction snapshot does not change the meaning of historical plans.
 export const directionSchema = z
@@ -110,7 +116,7 @@ export const directionSchema = z
     // Opt in only for new product photographs. Never re-direct a paid v4 shot.
     perspective: z.literal([1, 2]).optional(),
     // Only the new opt-in route can select a purpose-compatible studio.
-    styling: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9]).optional(),
+    styling: studioEdition.optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
     sampleScene: z.literal(true).optional(),
     referencePositions: z.record(z.uuid(), z.number().int().min(0).max(19)).optional(),
@@ -129,7 +135,7 @@ export const shotDesignSchema = z
     perspective: directionSchema.shape.perspective,
     styling: z
       .strictObject({
-        version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9]),
+        version: studioEdition,
         marks: sampleProfileSchema.shape.marks,
         subject: z.enum(['unknown', 'vessel', 'wrist', 'footwear', 'packaging', 'accessory']),
         look: z.enum(['neutral', 'edge', 'contrast', 'diffuse', 'warm', 'precise', 'natural']),

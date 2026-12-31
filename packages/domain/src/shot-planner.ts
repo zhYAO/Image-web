@@ -1,6 +1,11 @@
 import { sceneFamilies } from './product-environment';
 import type { CommercePlan, CommerceSlot } from './commerce';
-import type { DirectionPlan, SampleProfile, ShotDesign } from './commerce-direction';
+import {
+  usesRoomSeries,
+  type DirectionPlan,
+  type SampleProfile,
+  type ShotDesign,
+} from './commerce-direction';
 import { DETAIL_MODULES } from './commerce-workflows';
 import { studioStyle, studioName, studioArt, studioDetail } from './product-studio';
 import { automaticCaption } from './commerce-caption';
@@ -500,7 +505,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (sharedScene
       ? sceneVariant
       : varied && (plan.scene === 'product-set' || d.sampleScene)
-        ? sequenceOf(variant, d.avoidScenes!, 5, d.styling === 9)[index]!
+        ? sequenceOf(variant, d.avoidScenes!, 5, usesRoomSeries(d.styling))[index]!
         : (variant + index * 5) % 16);
   const styled = plan.scene === 'clone' && hasCamera && source === 'style' && !cameraLock.test(text);
   // Rotate the role of a successful style composition across shoots.
@@ -540,7 +545,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   // Later editions start at V5. Each change applies only to its own
   // resolved shot. Fallback frames retain their original camera.
   const studio = (d.styling ?? 0) >= 6 ? 5 : d.styling;
-  const series = d.styling === 9;
+  const series = usesRoomSeries(d.styling);
   const handle = series && (d.orientation === 'handle-left' || d.orientation === 'handle-right');
   const freeFrame =
     !slot.instruction.trim() &&
@@ -650,7 +655,9 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     const lock = cameraConstraints(text);
     const handleOnly = handle && !lock.angle && !lock.frame && !lock.position && !lock.size;
     if (!frame.macro && (!frame.userFrame || handleOnly) && !frame.view?.graphic && !frame.view?.keepLight) {
-      styling.version = series ? 9 : 7;
+      // V10 changes only the cover. A close-up, context or balance frame
+      // keeps the same scale and prompt as the previously approved set.
+      styling.version = d.styling === 10 && kind === 'signature' ? 10 : series ? 9 : 7;
       // A shared horizon is a camera decision. Never infer a hidden face,
       // rotate a flat object or inherit the accepted cover's room.
       if (series) {
@@ -1126,9 +1133,9 @@ function compileComposition(
       '。',
     shot.perspective &&
       !macro &&
-      (shot.perspective === 2 && shot.styling?.version === 9
+      (shot.perspective === 2 && usesRoomSeries(shot.styling?.version)
         ? levelElevation
-        : shot.styling?.version === 9
+        : usesRoomSeries(shot.styling?.version)
           ? '用中长焦重拍同一可见面，镜头与商品上缘等高，光轴水平。改变画幅占比只移远相机，不升高或俯拍。按实物核对最宽处与总高之比、两侧曲线、底宽和标识位置，不拉长或收细。仅当为直立容器，上沿呈窄椭圆，顶面几乎不可见，底弧轻浅且同轴，手柄与开合照原样。其他形态保持实拍姿态。底缘接触承托面，阴影从接触点开始。'
           : (shot.styling?.version ?? 0) >= 2
             ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
@@ -1141,7 +1148,7 @@ function compileComposition(
         shot.styling.marks +
         ' 个等距暗点。如果对应商品上的开孔或标记，按原片逐个对齐，数量、间距和位置不变。若属背景或不清楚则不要添加，不写数字。',
     (shot.styling?.version ?? 0) >= 3 &&
-      shot.styling?.version !== 9 &&
+      !usesRoomSeries(shot.styling?.version) &&
       shot.staging?.kind === 'context' &&
       (shot.staging.axis === 'vertical' || shot.staging.axis === 'balanced') &&
       (shot.styling?.subject === 'vessel' || shot.styling?.subject === 'unknown') &&
@@ -1201,7 +1208,7 @@ function compileComposition(
     !keepComposition &&
       !view?.fixed &&
       !view?.userFrame &&
-      (shot.perspective === 2 && shot.styling?.version === 9
+      (shot.perspective === 2 && usesRoomSeries(shot.styling?.version)
         ? example + '用于辨认商品，外观取自实拍，投影和明暗取自本张镜头。'
         : '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。'),
     automatic &&

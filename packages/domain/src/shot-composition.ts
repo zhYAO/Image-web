@@ -1,5 +1,5 @@
 import type { CommerceSlot } from './commerce';
-import type { ShotDesign } from './commerce-direction';
+import { usesRoomSeries, type ShotDesign } from './commerce-direction';
 
 type Stage = NonNullable<ShotDesign['staging']>;
 type Kind = Stage['kind'];
@@ -415,6 +415,8 @@ export function composeFrame(
     stage = shot.staging!,
     { kind } = stage;
   const { text, positive, specific, preserve, explicit, cue } = options;
+  const series = usesRoomSeries(shot.styling?.version);
+  const stagedCover = shot.styling?.version === 10 && kind === 'signature';
   const lock = cameraConstraints(text);
   // Four roles recur every fourth clone. Advance one camera when the
   // reference list crosses sixteen without renumbering retained slots.
@@ -516,20 +518,24 @@ export function composeFrame(
                       ? '由实物中段平视'
                       : '镜头放低至实物下段，正对有依据的一面')),
           );
-          if (n % 4 !== 0) place('重心略靠' + side);
+          if (stagedCover && !chosen && !plane && stage.axis === 'vertical')
+            place('实物中轴位于画面从左数' + (side === '右' ? '六' : '四') + '成处，另一侧留给布景');
+          else if (n % 4 !== 0) place('重心略靠' + side);
           else if (location)
             add(n & 4 ? '近处取景，突出接触点和下段轮廓的透视' : '退后用长焦压缩纵深，突出整体剪影');
         }
         size(
-          location
-            ? '完整实物占可用画幅约' + location.nearSize
-            : n & 8
-              ? n & 4
-                ? '完整实物占可用画幅约七成'
-                : '完整实物占可用画幅约八成'
-              : n & 4
-                ? '完整实物占可用画幅约八成'
-                : '完整实物占可用画幅约四分之三',
+          stagedCover && !chosen && !plane
+            ? '完整实物最长边占画幅约' + (n % 2 ? '三分之二' : '四分之三')
+            : location
+              ? '完整实物占可用画幅约' + location.nearSize
+              : n & 8
+                ? n & 4
+                  ? '完整实物占可用画幅约七成'
+                  : '完整实物占可用画幅约八成'
+                : n & 4
+                  ? '完整实物占可用画幅约八成'
+                  : '完整实物占可用画幅约四分之三',
         );
         add(
           plane
@@ -538,14 +544,14 @@ export function composeFrame(
               ? layout('graphic', n)
               : lock.position && n % 4 === 0
                 ? '轮廓与虚化背景清晰分离'
-                : shot.styling?.version === 5 || shot.styling?.version === 7 || shot.styling?.version === 9
+                : shot.styling?.version === 5 || shot.styling?.version === 7 || series
                   ? '焦点落在实物，保留清晰的接触关系与可辨认的背景结构'
                   : layout(kind, n),
         );
         focus ||= '完整外形与比例';
         break;
       case 'context':
-        if (shot.styling?.version === 9 && shot.perspective) view('保持水平中长焦，以环境的前后层次扩大取景');
+        if (series && shot.perspective) view('保持水平中长焦，以环境的前后层次扩大取景');
         if (!plane && (shot.source === 'background' || shot.source === 'custom')) {
           view(location?.far ?? (n & 4 ? '从承托面边缘的低视点向前看' : '从侧上方斜向下拍，露出大片承托面'));
         }
@@ -574,7 +580,7 @@ export function composeFrame(
         add(
           plane
             ? '用四周留空表现实物的大小和比例'
-            : shot.styling?.version === 5 || shot.styling?.version === 7 || shot.styling?.version === 9
+            : shot.styling?.version === 5 || shot.styling?.version === 7 || series
               ? '拉开商品与远景的距离，保留承托面和后景的自然尺度差'
               : layout(kind, n),
         );
@@ -609,14 +615,14 @@ export function composeFrame(
         focus ||= '可见的部件关系';
         break;
       case 'balance':
-        if (shot.styling?.version === 9 && shot.perspective) view('水平正对已见立面，空白侧保持完整');
+        if (series && shot.perspective) view('水平正对已见立面，空白侧保持完整');
         else if (shot.source === 'style' && !slot.module)
           view('从有依据的一侧贴近承托面平视，轮廓落在明暗交界');
         else view(n & 8 ? '轻微侧俯，保持有照片依据的面朝向镜头' : '低视点贴近有照片依据的一侧');
         place('主体完整落在' + side + '半幅');
         size(cue ? '放大到能看清指定部位，完整轮廓约占画面七成' : n & 4 ? '约占画面五成' : '约占画面六成');
         add(
-          lock.position || plane || shot.styling?.version === 7 || shot.styling?.version === 9
+          lock.position || plane || shot.styling?.version === 7 || series
             ? '视觉平衡。明暗面分开，利用层次突出实物'
             : layout(kind, n),
         );
