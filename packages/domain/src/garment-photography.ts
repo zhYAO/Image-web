@@ -1,6 +1,7 @@
 import type { RetouchEdition } from './commerce-retouch';
 import { dressNeck, restorePanels, sourceCamera, wornSetup } from './garment-restoration';
 import { finishFromEvidence } from './garment-retouch';
+import { retouchEvidenceProblem } from './garment-evidence';
 import {
   garmentConstruction,
   constructionNotes,
@@ -16,6 +17,7 @@ import type { CommerceBrief, CommerceSlot, CommerceFrame } from './commerce';
 import {
   garmentFocusedDetail,
   garmentGap,
+  mentionsGarmentPattern,
   wornPhoto,
   type CommerceApparel,
   type GarmentPresentation,
@@ -177,7 +179,12 @@ function clearPrint(inputs: GarmentPresentation['inputs'], index: number) {
     (photo) =>
       photo.view === first.view && photo.sideFacing === first.sideFacing && photo.detailState === 'print',
   );
-  return clear < 0 ? index : clear;
+  if (clear >= 0) return clear;
+  const structure = inputs.findIndex(
+    (photo) =>
+      photo.view === first.view && photo.sideFacing === first.sideFacing && photo.detailState === 'clear',
+  );
+  return structure < 0 ? index : structure;
 }
 
 export function garmentCoverId(inputs: GarmentPresentation['inputs']) {
@@ -221,6 +228,53 @@ export function garmentAllowsDetail(
     return !!frame?.macro && !frame.locked && !frame.problem;
   }
   return false;
+}
+
+/** A source-ratio export still decodes, orients and encodes the selected
+ * photograph. Never bypass a required panel, copy layer or layout. */
+export function garmentAllowsOriginal(apparel?: CommerceApparel, slot?: CommerceSlot) {
+  return !!(
+    apparel?.presentation &&
+    slot &&
+    slot.targetWidth === undefined &&
+    slot.targetHeight === undefined &&
+    !slot.outputSpec &&
+    !slot.module &&
+    !slot.category &&
+    !slot.layout &&
+    !slot.exactText &&
+    (!slot.textMode || slot.textMode === 'none') &&
+    apparel.modules.some((m) => m.kind === 'ai' && m.slotId === slot.id)
+  );
+}
+
+function portraitCanvas(
+  apparel: CommerceApparel,
+  slot: CommerceSlot,
+  id: GarmentShot,
+  frame: ReturnType<typeof garmentFrame>,
+) {
+  return (
+    (apparel.presentation?.version ?? 0) >= 19 &&
+    (id === 'outfit' || frame.support === 'model') &&
+    !frame.locked &&
+    !frame.cutout &&
+    !frame.macro &&
+    !apparel.logoReferenceId &&
+    slot.aspectRatio === '3:4' &&
+    slot.model.startsWith('gpt-image-') &&
+    garmentAllowsOriginal(apparel, slot)
+  );
+}
+
+export function garmentUsesPortraitMatte(
+  apparel?: CommerceApparel,
+  slot?: CommerceSlot,
+  description?: string,
+) {
+  if (!apparel?.presentation || apparel.presentation.version < 19 || !slot) return false;
+  const frame = garmentSlotFrame(apparel, slot, description);
+  return !!frame && portraitCanvas(apparel, slot, frame.id, frame);
 }
 
 export function garmentDefaultFrame(
@@ -1061,6 +1115,11 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   const description = brief.description?.trim() ?? '',
     edit = slot.instruction.trim();
   const frame = garmentFrame(apparel, mod.id, description, edit, slot.retouch?.version);
+  const verified = p.version >= 19;
+  if (verified && !frame.macro && !frame.cutout) {
+    const issue = retouchEvidenceProblem({ apparel, brief, slots: [slot] }, true);
+    if (issue) throw Error(issue);
+  }
   if (frame.problem) throw Error(frame.problem);
   const current = p.version >= 2;
   const flat = p.version >= 4 && frame.support === 'flat';
@@ -1075,7 +1134,12 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     );
   const evidence =
     !restoration && slot.retouch?.version === 10
-      ? finishFromEvidence(frame, mod.id, [apparel.productName, brief.facts, description, edit].join('。'))
+      ? finishFromEvidence(
+          frame,
+          mod.id,
+          [apparel.productName, brief.facts, description, edit].join('。'),
+          verified,
+        )
       : undefined;
   const styling = restoration
     ? { directions: restoration, rest: true }
@@ -1121,7 +1185,12 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
         '第' +
         (i + 1) +
         '张' +
-        (p.version >= 18 && photo.onBody ? garmentViewLabel(photo) : garmentViews[photo.view]),
+        (verified || (p.version >= 18 && photo.onBody) ? garmentViewLabel(photo) : garmentViews[photo.view]) +
+        (verified && photo.detailState === 'print'
+          ? '（纹样完整）'
+          : verified && photo.detailState === 'clear'
+            ? '（结构完整）'
+            : ''),
     )
     .join('，');
   const facts = [apparel.productName, apparel.color, apparel.fabric].map((v) => v?.trim()).filter(Boolean);
@@ -1201,8 +1270,26 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       .filter(Boolean)
       .join('\n');
   }
+  const onModel = mod.id === 'outfit' || frame.support === 'model';
+  const protect = verified && !frame.cutout && !frame.macro;
+  const design =
+    protect &&
+    (p.inputs[frame.index]?.detailState === 'print' ||
+      mentionsGarmentPattern([apparel.productName, brief.facts, description, edit].join('。')));
+  const portrait = portraitCanvas(apparel, slot, mod.id, frame);
   return [
     styling?.directions,
+    protect &&
+      (frame.worn || frame.view === 'auto') &&
+      !frame.locked &&
+      '沿实拍同一面整理垂坠、压痕和受光，保留缝口和面料细纹。遮挡处只沿可见裁片收边，不能补出翻领、口袋、扣件或另一侧饰件。',
+    design &&
+      '按实拍逐行核对字母数量、字距、负形与弧度，保留贴章、袖条的侧别和顺序。格纹按各裁片的方向、交点和循环数定位，纹样随布面转折，禁止镜像、替字、改色或跨缝续花。',
+    protect &&
+      onModel &&
+      !frame.locked &&
+      !frame.motion &&
+      '所选面朝向镜头，人物自然站立，双手、头发和配饰避开关键结构与纹样，不用新搭配遮住原物。',
     p.version >= 18 &&
       frame.worn &&
       !frame.motion &&
@@ -1249,7 +1336,11 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
         : current
           ? silhouette(frame.kind, frame.view, p.version >= 4, frame.support, frame.arrangedLegs)
           : shape[frame.kind]),
-    !frame.cutout && !frame.macro && '衣物完整入镜，最外缘留少量余量，按画幅尽量放大实物，不挤压或裁掉边缘。',
+    !frame.cutout &&
+      !frame.macro &&
+      (portrait
+        ? '竖幅全身取景，镜头水平，人物和整件衣物居中，上下各留约一成纯背景作裁切余量，头顶、手、衣摆和脚底都在中间八成内，左右留出飘摆空间。'
+        : '衣物完整入镜，最外缘留少量余量，按画幅尽量放大实物，不挤压或裁掉边缘。'),
     frame.background,
     !frame.cutout &&
       !(current && frame.macro) &&

@@ -115,8 +115,8 @@ const lightShift: Record<Look, number> = {
 
 // The planner already takes the photo and competing drafts into account.
 // A second per-photo permutation would alias distinct reservations.
-export function roomName(environment: number) {
-  return rooms[environment]![0];
+export function roomName(environment: number, series = false) {
+  return series ? sets[environment]![1][0] : rooms[environment]![0];
 }
 
 const wideLights = [
@@ -126,10 +126,142 @@ const wideLights = [
   '明暗区沿纵深交替，实物处在连续的亮区内',
 ];
 
+// These group IDs are shared with existing scene reservations. Keep their
+// order fixed. The physical sets now match the families used by sequenceOf
+// and by concurrent draft allocation, without remapping paid environment IDs.
+type SetPieces = readonly [name: string, close: string, wide: string, surface: string];
+const sets: readonly [family: string, pieces: SetPieces, alternate: string][] = [
+  [
+    'graphic',
+    [
+      '压纹纸带',
+      '两段宽纸带在画角相互错开，大色块衬出轮廓',
+      '长幅色纸形成错落的门形切口，内外两层纸面明度分开，切口不穿过实物',
+      '素色压纹纸面',
+    ],
+    '厚实哑光卡纸',
+  ],
+  [
+    'graphic',
+    [
+      '叶影丝网',
+      '叶脉放大成稀疏的平面投影，光斑只落在背景',
+      '侧边丝网投出前后两层叶影，远处为平整的大色面，实物所在区域干净明亮',
+      '低光泽丝印板',
+    ],
+    '细砂涂层板面',
+  ],
+  ['studio', rooms[2], '深色磨砂金属面'],
+  [
+    'outdoor',
+    [
+      '海岸岩台',
+      '一条干燥的浅色岩脊横向入画，后景仅留淡淡海色',
+      '开阔海岸有细窄海平线，实物落在干燥的平坦石面，水面与浪花留在远处',
+      '浅色细砂岩',
+    ],
+    '湿润海色映在干燥的板岩上',
+  ],
+  [
+    'city',
+    [
+      '玻璃街廊',
+      '冷暖玻璃反光沿一侧分层，在轮廓外结束',
+      '步行廊道远端有错位的城市天际线和玻璃幕墙反光，无人无招牌',
+      '浅灰人造石面',
+    ],
+    '低反射银灰板',
+  ],
+  ['indoor', rooms[5], '平整原木长板'],
+  ['studio', rooms[6], '深哑光漆面'],
+  [
+    'outdoor',
+    [
+      '暖陶庭院',
+      '弧线陶墙留出干净的受光面，墙体粗糙颗粒只在远侧',
+      '日照庭院里一列矮墙在远处留出通往天空的缺口，墙影形成明确的斜面',
+      '陶土素坯面',
+    ],
+    '亚光素釉砖面',
+  ],
+  [
+    'stadium',
+    [
+      '环形看台',
+      '一条弧形标线从画边掠过，远端是虚化的看台色带',
+      '远处露出空旷运动场的弧形阶梯，侧面一条跑道线从画外引向远端，不穿过实物，无字无标志',
+      '平整细粒橡胶面',
+    ],
+    '细腻防滑漆面',
+  ],
+  [
+    'outdoor',
+    [
+      '林间木栈',
+      '树冠投影在远处化作深浅相间的自然色块，主体独立受光',
+      '清晨林间有一段浅木栈道，远处树干和薄雾层次分明，枝叶只在画面边缘',
+      '干净的木质平台',
+    ],
+    '磨平的石板',
+  ],
+  [
+    'city',
+    [
+      '拱桥白昼',
+      '桥拱弧影沿另一侧抬起，商品背后亮面连贯',
+      '浅灰色城市拱桥连续跨过远处河面，水平桥面与商品轮廓错开，远景不过曝',
+      '浅灰水磨石面',
+    ],
+    '光洁的浅色石材',
+  ],
+  ['indoor', rooms[11], '浅色细纹混凝土面'],
+  ['studio', rooms[12], '细哑光柔白台面'],
+  ['graphic', rooms[3], '细颗粒艺术纸面'],
+  [
+    'indoor',
+    [
+      '水光映墙',
+      '低饱和水纹反光只落在墙面，实物没有溅水',
+      '室内水庭的一角，波光映在后方整面墙上，前景为干燥的水平陈列面',
+      '哑光陶瓷台面',
+    ],
+    '浅色抛磨石面',
+  ],
+  [
+    'city',
+    [
+      '折线建筑',
+      '金属折线在背景一侧形成利落的窄亮边',
+      '城市广场错位的金属立面映出一角天空，竖线笔直，入口和建筑边缘让开主体',
+      '细拉丝铝面',
+    ],
+    '微灰磨光石面',
+  ],
+];
+export const sceneFamilies = sets.map(([group]) => group);
+
+const negativeLights = [
+  '侧逆光勾出实物一侧，留白处渐暗，正面柔和补光，不能形成剪影',
+  '窄幅顶光只照亮肩部轮廓，暗部保留细节，净空侧只有均匀底色',
+  '大面积侧光与负补光做明暗分区，清晰边缘投影避开净空处',
+  '高调漫射光衬出轮廓，底缘有短而清楚的接触影，空白侧没有光斑',
+];
+
+const seriesLights = [
+  ...wideLights,
+  '高处天光沿背景渐淡，实物正面均匀明亮，接触影短而柔和',
+  '远端偏暗，柔和轮廓光勾出实物与地面的边界，表面不过曝',
+  '斜向亮区沿背景延伸，漫射光把实物从背景分离，纹理可辨',
+  '背景从一边亮向另一边渐暗，实物用宽幅柔光控制反射',
+];
+
 export function roomArt(shot: ShotDesign, colors: readonly string[], subject: string, light: string) {
   const look = shot.styling!.look;
   const i = shot.environment;
-  const [name, close, wide, surface] = rooms[i]!;
+  const series = shot.styling!.version === 9;
+  const [, pieces, alternate] = sets[i]!;
+  const [name, close, wide, base] = series ? pieces : rooms[i]!;
+  const surface = series && (shot.surface + lightShift[look]) % 3 === 1 ? alternate : base;
   const axis = shot.staging?.axis;
   const clearance =
     axis === 'horizontal'
@@ -140,7 +272,10 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
   const distant = shot.staging?.kind === 'context';
   const balance = shot.staging?.kind === 'balance';
   const set = distant
-    ? wide + '。商品在中景，前景只占画角，不遮挡实物。近大远小的尺度和透视连续'
+    ? wide +
+      (series
+        ? '。实物在清晰中景，前后景从其轮廓外延伸，利用远近层次交代尺度，保持真实宽高比例'
+        : '。商品在中景，前景只占画角，不遮挡实物。近大远小的尺度和透视连续')
     : balance
       ? '只取' + name + '的光影，实物与大片净空分居两侧，明暗分界沿外轮廓经过，空白侧没有实体陈设'
       : close;
@@ -156,9 +291,13 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
       subject,
     surface,
     lighting: distant
-      ? wideLights[(i + lightShift[look]) % wideLights.length]!
+      ? series
+        ? seriesLights[(shot.light + lightShift[look]) % seriesLights.length]!
+        : wideLights[(i + lightShift[look]) % wideLights.length]!
       : balance
-        ? '一条侧逆光分离真实边缘，正面保留可见色块和标识，不拍成黑色剪影'
+        ? series
+          ? negativeLights[(shot.light + lightShift[look]) % negativeLights.length]!
+          : '一条侧逆光分离真实边缘，正面保留可见色块和标识，不拍成黑色剪影'
         : light,
   };
 }

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { captionFor, garmentDefaultFrame, garmentAllowsDetail, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
+import { captionFor, garmentDefaultFrame, garmentAllowsDetail, garmentAllowsOriginal, garmentUsesPortraitMatte, commerceDownloadSchema, apparelExportSchema, apparelExportResultSchema, isListingSet, selectedSetImage, type CommerceTask } from '@zimage/domain';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
@@ -36,6 +36,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const admin: SupabaseClient = createSupabaseAdminClient();
     if (new URL(request.url).searchParams.get('engine') === 'apparel-catalog') {
       if (raw && typeof raw === 'object' && 'safeExport' in raw) throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '服装固定排版不支持此安全导出。' });
+      if (raw && typeof raw === 'object' && ('frames' in raw || 'focus' in raw)) {
+        throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '服装固定排版不能另设画幅或裁切。' });
+      }
       const input = apparelExportSchema.parse(raw), service = createApparelService(admin);
       const manifest = apparelExportResultSchema.parse(await service.dispatch(userId,'export',id,input,correlationId));
       async function* files() {
@@ -58,6 +61,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         code: 'bad_request', status: 400, retryable: false,
         message: '微距适配仅支持未锁定构图且不含 Logo 的新版服装微距图。',
       });
+    }
+    for (const [key, frame] of Object.entries(input.frames ?? {})) {
+      if (frame.fit !== 'original') continue;
+      const slot = task.slots.find(s => s.id === key);
+      if (task.scene !== 'apparel-catalog' || !slot || !garmentAllowsOriginal(task.apparel, slot) || captionFor(slot)) {
+        throw new ApiRouteError({
+          code: 'bad_request', status: 400, retryable: false,
+          message: '原画幅仅支持没有固定尺寸和额外排版的服装摄影图。',
+        });
+      }
     }
     const listing = isListingSet(task);
     const apparel = task.scene === 'apparel-catalog' && !!task.apparel;
@@ -138,7 +151,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const images = await mapInOrder(input.selections, 2, async (selection) => {
       const { source, slot } = await loadSelection(selection);
       try {
-        const target = slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
+        const target = input.frames?.[slot.id]?.fit === 'original' ? undefined
+          : slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
           : !input.safeExport && slot.model.startsWith('gpt-image-') ? commerceCropTarget(source, slot.aspectRatio) : undefined;
         const requested = input.frames?.[slot.id] ?? (!input.focus && (proof || task.editor || (task.apparel?.presentation?.version ?? 0) >= 8)
           ? framing(slot.id) : undefined);
@@ -146,7 +160,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const protectDetailEdges = requested?.fit === 'contain' && presentation && presentation.version >= 16 &&
           !!presentation.fabricFocus && task.apparel?.modules.some(m =>
             m.kind === 'ai' && m.slotId === slot.id && m.id === 'fabric');
-        const frame = protectDetailEdges ? { ...requested, protectDetailEdges } : requested;
+        const portraitMatte = requested?.fit === 'contain' && garmentUsesPortraitMatte(task.apparel, slot, task.brief.description);
+        const frame = portraitMatte ? { ...requested, portraitMatte } : protectDetailEdges ? { ...requested, protectDetailEdges } : requested;
         const caption=captionFor(slot);
         const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus,frame,caption) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport,frame,caption,proof);
         const index = task.apparel

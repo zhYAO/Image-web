@@ -197,3 +197,35 @@ describe('white apparel macro margins', () => {
     expect(commerceFrameSchema.safeParse({ fit: 'contain', protectDetailEdges: true }).success).toBe(false);
   });
 });
+
+it('uses the same matte on both sides of a person, retaining the entire garment and alpha', async () => {
+  const target = { width: 210, height: 280 };
+  const frame = { fit: 'contain', portraitMatte: true } as const;
+  for (const alpha of [255, 0]) {
+    const source = await solid(
+      180,
+      280,
+      '#ddddee',
+      [
+        [175, 210, 5, 60, '#aa0022'],
+        [50, 0, 60, 6, '#884444'],
+        [30, 275, 120, 5, '#cc0033'],
+      ],
+      alpha,
+    );
+    const { pixels } = await decodeRaster(
+      (await renderCommerceImage(source, 'png', target, undefined, undefined, frame)).bytes,
+    );
+    const at = (x: number, y: number) =>
+      Array.from(pixels.data.slice((210 * y + x) * 4, (210 * y + x) * 4 + 4));
+    expect(at(0, 0)[3]).toBe(alpha);
+    for (const y of [0, 60, 216, 250, 279]) {
+      expect(at(0, y)).toEqual(at(209, y));
+      expect(at(0, y)).toEqual(at(0, 0));
+    }
+    expect(at(90, 0)).toEqual([136, 68, 68, 255]);
+    expect(at(90, 279)).toEqual([204, 0, 51, 255]);
+    expect(at(194, 222)).toEqual([170, 0, 34, 255]);
+  }
+  expect(commerceFrameSchema.safeParse(frame).success).toBe(false);
+});

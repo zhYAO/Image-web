@@ -178,12 +178,13 @@ export function allocateScenes(
   planned: number[][] = [],
   earlier: number[][] = [],
   others: number[][] = [],
+  series = false,
 ) {
   if (!Number.isInteger(count) || count < 1 || count > 5 || !choices.length) {
     throw Error('每组可策划 1 至 5 张，请检查张数和拍摄方向。');
   }
   if (earlier.some((r) => r.length) || others.some((r) => r.length))
-    return matchScenes(choices, count, avoid, positions, planned, earlier, others);
+    return matchScenes(choices, count, avoid, positions, planned, earlier, others, series);
   const used = new Set(planned.flat());
   const orders = [avoid];
   if (avoid.length + count > 16) {
@@ -194,7 +195,7 @@ export function allocateScenes(
   // At most five pictures contribute to each digit of the score.
   const historyPosition = 100;
   function evaluate(variant: number, order: number[]) {
-    const sequence = sequenceOf(variant, order, count);
+    const sequence = sequenceOf(variant, order, count, series);
     const conflicts = sequence.reduce(
       (sum, n, i) =>
         sum +
@@ -381,9 +382,12 @@ export function splitProducts(form: Form): Form[] {
       planned,
       p.report?.earlierPositions,
       p.report?.otherPositions,
+      !custom,
     );
     reserved.set(p.key, best.order);
-    if (best.arrangement) arrangements.set(p.key, best.arrangement);
+    // Persist split-set assignments even if the user later changes
+    // proof mode. The same batch must not reclaim a sibling's rooms.
+    if (!custom || best.arrangement) arrangements.set(p.key, best.sequence);
     assigned.set(p.key, best.variant);
     planned.push(best.sequence);
   }

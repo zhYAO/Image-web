@@ -322,7 +322,10 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
   const previousVersion = form.previousPlan?.apparel?.presentation?.version;
   const removeDetails = !!previousVersion && previousVersion < 8 && form.photos.some((p) => p.extract);
   const marked =
-    !!previousVersion && previousVersion < 18 && form.photos.some((p) => p.onBody || p.detailState);
+    !!previousVersion &&
+    form.photos.some((p) =>
+      (previousVersion < 18 && (p.onBody || p.detailState)) || (previousVersion < 19 && p.detailState === 'clear'),
+    );
   const canFocus = selected.includes('fabric') && !apparel.legacyCamera && version >= 3;
   const canExtract = !apparel.legacyCamera && version >= 8;
   const sizing = hasSizing(apparel);
@@ -426,7 +429,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
               {apparel.latestCamera
                 ? '新版会按实物安排机位，已选 AI 图将重新报价。' +
                   (removeDetails ? '恢复前请先移除新增的实拍局部。' : '') +
-                  (marked ? '恢复旧版前请清除新增的穿搭或印花标注。' : '')
+                  (marked ? '恢复旧版前请清除旧版不支持的穿搭、印花或结构标注。' : '')
                 : '此任务沿用原拍摄方式。升级后会重新安排机位，已选 AI 图将重新报价。'}
             </small>
             <button

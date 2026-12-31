@@ -55,18 +55,20 @@ function accessoryChoice(text: string) {
   return choices.values().next().value;
 }
 
-export function accessories(facts: string, decorated: boolean) {
+export function accessories(facts: string, decorated: boolean, verified = false) {
   const choice = accessoryChoice(facts);
   if (choice === 'keep') return '保留指定配饰，按实拍的固定点或悬挂关系呈现，仍与衣片分层。';
   if (choice === 'remove') return '指定移除的独立配饰与相应投影一起去除。缝在衣片上的装饰原样保留。';
   if (choice === 'unsure')
     return '逐件按明确指定的归属区分配饰，归属不清处保持原有层次，不把悬挂物变成衣片标识。';
+  if (verified && decorated)
+    return '有首饰时，从链条的末端核对连接点。只移除确认独立悬挂的首饰及其投影。固定在衣片的字牌、边框和贴布字照实保留，重叠处不猜测笔画。';
   return decorated
     ? '若有颈部细链，追到链条的末端。随链悬垂的金属字牌、外框和投影属于同一件首饰，整件取下。只保留缝在衣片的贴布字和随布纹折转的印花。'
     : '如有独立吊坠则与链条一起取下，成衣自带的装饰仍在原处。';
 }
 
-export function finishFromEvidence(frame: Frame, id: GarmentShot, facts: string) {
+export function finishFromEvidence(frame: Frame, id: GarmentShot, facts: string, verified = false) {
   const focus = garmentFinish(frame, id, facts);
   if (!focus) return;
   const { turn, worn, decorated, separate } = focus;
@@ -90,7 +92,7 @@ export function finishFromEvidence(frame: Frame, id: GarmentShot, facts: string)
     separate &&
       frame.coat &&
       '先按前片的两条实物边摆衣。原本敞开的保持敞开，扣合处照旧。主襟可见时，逐排沿同一条边，把每枚扣相对拼缝和袋盖的高度原样定位。双排分列核对。扣眼、袋盖及袖袢另算，遮住的间隔留空。拉链止点照实拍，暗门襟不增明扣。左右袖与衣片装饰不作对称补齐。',
-    separate && accessories(facts, decorated),
+    separate && accessories(facts, decorated, verified),
     decorated &&
       '沿收边追踪真实衣片和原有口袋。单侧装饰不复制。挖空或露腰若与背景连通，取下内搭后仍与背景连通，不横跨补布。原本完整的衣片不挖空。',
     frame.belt && '腰带与门襟分开。结点下方的带尾按实拍长度垂落，只遮住实际重叠处，带下仍可见的开合保留。',

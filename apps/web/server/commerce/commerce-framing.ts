@@ -2,8 +2,27 @@ import type { CommerceFrame } from '@zimage/domain';
 import type { RasterPixels } from '../images/raster-codecs.mjs';
 import { fitCoverRaster, fitInsideRaster, whiteRaster } from '../images/raster-engine';
 
-// A rendering choice for the current apparel macro, never a request field.
-export type RenderFrame = CommerceFrame & { protectDetailEdges?: boolean };
+// These rendering choices are derived from the paid slot, never request fields.
+export type RenderFrame = CommerceFrame & { protectDetailEdges?: boolean; portraitMatte?: boolean };
+
+// A street or a person at either edge cannot safely be extended. Sample
+// both edges together. Only a uniform background can fill the two margins
+// with its actual colour. Otherwise retain one clean, symmetric white mat.
+function portraitBackground(image: RasterPixels, vertical: boolean) {
+  const { data, width, height } = image;
+  const color = data.subarray(0, 4);
+  for (let i = 0; i < (vertical ? height : width); i++) {
+    for (let j = 0; j < Math.min(4, vertical ? width : height); j++) {
+      const first = vertical ? i * width + j : j * width + i;
+      const last = vertical ? i * width + width - j - 1 : (height - j - 1) * width + i;
+      for (let c = 0; c < 3; c++) {
+        if (Math.abs(data[4 * first + c]! - color[c]!) > 5 || Math.abs(data[4 * last + c]! - color[c]!) > 5)
+          return;
+      }
+    }
+  }
+  return color;
+}
 
 /** Extend only the edge tones. Increasing the blur toward the outside avoids
  * mirroring a label, inventing a second product, or stretching the source. */
@@ -85,6 +104,14 @@ export function frameCommerceRaster(
   const canvas = whiteRaster(width, height);
   const transparent = image.data.some((v, i) => i % 4 === 3 && v < 255);
   if (transparent) canvas.data.fill(0);
+  else if (frame.fit === 'contain' && frame.portraitMatte) {
+    const color = portraitBackground(image, image.width !== width);
+    if (color) {
+      const row = canvas.data.subarray(0, width * 4);
+      for (let x = 0; x < row.length; x += 4) row.set(color, x);
+      for (let y = 1; y < height; y++) canvas.data.set(row, y * width * 4);
+    }
+  }
   const left = Math.floor((width - image.width) / 2),
     top = Math.floor((height - image.height) / 2);
   for (let y = 0; y < image.height; y++) {
@@ -93,7 +120,7 @@ export function frameCommerceRaster(
       4 * ((top + y) * width + left),
     );
   }
-  if (transparent) return canvas;
+  if (transparent || (frame.fit === 'contain' && frame.portraitMatte)) return canvas;
   const protect = frame.fit === 'contain' && !!frame.protectDetailEdges;
   extendEdge(canvas, image, left, top, -1, protect);
   extendEdge(canvas, image, left, top, 1, protect);

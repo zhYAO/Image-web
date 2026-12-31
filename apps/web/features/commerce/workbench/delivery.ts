@@ -140,6 +140,8 @@ export async function download(
 ) {
   const ready = items.filter(usable);
   if (!ready.length) throw Error('当前没有可交付的图片。');
+  if (mode === 'long' && ready.some((item) => item.frame?.fit === 'original'))
+    throw Error('拼长图前请将原画幅改回成品画幅。');
   if (mode === 'long' && new Set(ready.map((item) => item.slot?.outputSpec)).size > 1)
     throw Error('请选择同一种 A+ 规格。');
   if (!task.apparel) {

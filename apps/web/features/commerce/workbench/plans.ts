@@ -241,6 +241,18 @@ export function proposeDraftCamera(form: Form, root: Photo, peers: number[][]) {
   ];
 }
 
+function freshStudio(form: Form) {
+  return (
+    form.tool === 'product-set' &&
+    form.set.mode !== 'custom' &&
+    !form.previousPlan &&
+    !form.taskId &&
+    form.retouchMode === 'first' &&
+    form.keepMood !== false &&
+    !form.manual
+  );
+}
+
 function automaticDirection(
   draft: Form,
   root: Photo,
@@ -292,6 +304,7 @@ function automaticDirection(
           otherDraftScenes,
           root.report?.earlierPositions,
           root.report?.otherPositions,
+          freshStudio(draft),
         )
       : undefined;
   return {
@@ -316,7 +329,7 @@ export function proposeDraftScenes(form: Form, root: Photo, others: number[][]) 
     true,
     others,
   );
-  return proposed?.sequence ?? sequenceOf(variant, root.report.usedScenes ?? [], count);
+  return proposed?.sequence ?? sequenceOf(variant, root.report.usedScenes ?? [], count, freshStudio(form));
 }
 
 export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
@@ -528,8 +541,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     // A mode change on an existing direct order is not a new shoot.
     // Unversioned direct orders may still opt into the established V5 proof.
     const first = draft.retouchMode === 'first';
-    const fresh = !draft.previousPlan && !draft.taskId;
-    const initialStudio = automaticSet ? (fresh && first ? 8 : 5) : 3;
+    const initialStudio = automaticSet ? (freshStudio(draft) ? 9 : 5) : 3;
     const archivedStudio =
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)

@@ -3,6 +3,7 @@ import {
   garmentSlotFrame,
   wornPhoto,
   mentionsGarmentPrint,
+  mentionsGarmentPattern,
   applyRetouch,
   commerceSaveSchema,
   type CommerceGateway,
@@ -20,12 +21,13 @@ export function checkGarmentPrint(plan: CommercePlan) {
   const goal = plan.retouch?.goal;
   return (
     goal?.apparel?.presentation?.inputs.some((photo) => photo.detailState === 'print') ||
-    mentionsGarmentPrint(
+    ((goal?.apparel?.presentation?.version ?? 0) >= 19 ? mentionsGarmentPattern : mentionsGarmentPrint)(
       [
         goal?.apparel?.productName,
         goal?.brief.facts,
         goal?.brief.description,
         plan.slots[0]?.instruction,
+        ...((goal?.apparel?.presentation?.version ?? 0) >= 19 ? goal!.slots.map((s) => s.instruction) : []),
       ].join('。'),
     )
   );

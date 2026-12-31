@@ -196,7 +196,7 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
       const direction = editor.direction;
       if (direction.styling && (direction.cameraVersion !== 4 || (scene !== 'product-set' && !direction.sampleScene)))
         issue('仅当前版自动商品分镜支持按样品选景。', 'editor');
-      if ((direction.styling === 7 || direction.styling === 8) && scene !== 'product-set')
+      if ((direction.styling ?? 0) >= 7 && scene !== 'product-set')
         issue('自动分景仅适用于商品套图。', 'editor');
       if (direction.styling === 6 && scene !== 'product-set')
         issue('新近摄方案仅适用于商品套图。', 'editor');
@@ -447,6 +447,7 @@ export const commerceExportSchema = z.object({
 const coordinate = z.number().min(0).max(1);
 export const commerceFrameSchema = z.discriminatedUnion('fit', [
   z.object({ fit: z.literal('contain') }).strict(),
+  z.object({ fit: z.literal('original') }).strict(),
   z.object({ fit: z.literal('detail') }).strict(),
   z.object({ fit: z.literal('cover'), x: coordinate, y: coordinate }).strict(),
 ]);
@@ -461,6 +462,8 @@ export const commerceDownloadSchema = commerceExportSchema.extend({
   const ids = new Set(input.selections.map((s) => s.slotId));
   if (ids.size !== input.selections.length || Object.keys(input.frames ?? {}).some(id => !ids.has(id)))
     ctx.addIssue({ code: 'custom', message: '每个版面只能绑定一张当前选图。' });
+  if (input.mode === 'long' && Object.values(input.frames ?? {}).some((frame) => frame.fit === 'original'))
+    ctx.addIssue({ code: 'custom', message: '原画幅仅支持单图和打包。拼长图请改用成品画幅。' });
   if ((input.frames && (input.focus || input.safeExport || input.mode === 'preview')) ||
       (input.mode === 'proof' && (input.selections.length !== 1 || input.safeExport || input.focus)))
     ctx.addIssue({ code: 'custom', message: '每张图只能使用一种适配方式。' });

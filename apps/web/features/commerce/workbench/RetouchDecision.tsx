@@ -355,7 +355,8 @@ export function RetouchDecision({
                 ? '已查看两张大图。'
                 : '请分别放大实拍和美化图后核对。' +
                   (seenSource ? '还需查看美化图。' : seenSample ? '还需查看实拍。' : '')}
-              {checkGarmentPrint(task) && '逐块核对图案的轮廓、字形、留白与条纹色序。'}
+              {checkGarmentPrint(task) &&
+                '逐块核对图案的轮廓、字形、留白与条纹色序。逐行检查字母、贴章和单侧袖花是否缺失、改写或镜像。'}
               看不清时请补拍。
             </p>
           )}

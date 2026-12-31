@@ -59,16 +59,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('concurrent first-time product plans', () => {
-  it('uses studio seven on new first frames and can reopen a paid trial close-up without re-planning it', () => {
+  it('uses studio nine on new first frames and can reopen a paid trial close-up without re-planning it', () => {
     const form = product();
     form.description = '';
     form.photos[0]!.report!.profile.geometry = { axis: 'vertical', busy: false };
     expect(buildPlan(form).editor?.direction?.styling).toBeUndefined();
     form.retouchMode = 'first';
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(8);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(9);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
-    expect(task.slots[0]?.shoot?.styling?.version).toBe(7);
+    expect(task.slots[0]?.shoot?.styling?.version).toBe(9);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Restore the actual saved edition, including the short-lived trial.

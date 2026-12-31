@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { garmentCoverId, type CommerceGateway, type CommerceTask, type ImageGroup } from '@zimage/domain';
 import { sessionHref } from '@/features/workspace/workspace-route';
 import { outputsOf, usable, resultReference, download, type Output } from './delivery';
+import { useProofs } from './useProofs';
 import { messageOf } from './uploads';
 import { Modal, Notice } from './Shell';
 import { PhotoView, Viewer } from './Viewer';
@@ -120,12 +121,14 @@ export function Thumbnail({ priority = false, ...props }: ComponentProps<typeof 
   );
 }
 export function AssetCard({
+  owner,
   task,
   priority,
   gateway,
   onReference,
   reuse,
 }: {
+  owner: string;
   task: CommerceTask;
   priority: boolean;
   gateway: CommerceGateway;
@@ -135,7 +138,17 @@ export function AssetCard({
   const [dialog, open] = useState<'view' | 'actions'>();
   const { act, busy, problem, live, fail } = useAction();
   const actions = taskActions(task);
-  const ready = outputsOf(task).filter(usable);
+  const rows = outputsOf(task).filter(usable);
+  const { items, setFrame, retryProof } = useProofs(
+    owner,
+    gateway,
+    task,
+    task.apparel ? rows : [],
+    'jpg',
+    !!task.apparel && dialog === 'view',
+  );
+  const ready = task.apparel ? items : rows;
+  const original = ready.some((item) => item.frame?.fit === 'original');
   const first = ready[0];
   const sized = !!task.apparel?.modules.some((m) => m.kind === 'rendered');
   const sizeSource =
@@ -149,7 +162,10 @@ export function AssetCard({
       if (item || single) return download(gateway, task, [item ?? first!], 'single', 'jpg');
       if (sizeAvailable && task.apparel) {
         const size = await renderSize(task.apparel, await originalBlob(gateway, sizeSource));
-        if (live.current) await download(gateway, task, outputsOf(task, size), 'long', 'jpg');
+        const withSize = outputsOf(task, size).map(
+          (output) => ready.find((item) => item.id === output.id) ?? output,
+        );
+        if (live.current) await download(gateway, task, withSize, original ? 'zip' : 'long', 'jpg');
       } else await download(gateway, task, ready, 'zip', 'jpg');
     });
   const useImage = (item: Output) =>
@@ -227,7 +243,9 @@ export function AssetCard({
             {busy
               ? '正在准备…'
               : sizeAvailable
-                ? '导出详情长图'
+                ? original
+                  ? '打包下载'
+                  : '导出详情长图'
                 : single
                   ? '下载这张'
                   : expired
@@ -271,6 +289,8 @@ export function AssetCard({
           task={task}
           gateway={gateway}
           items={ready}
+          onFrame={task.apparel ? setFrame : undefined}
+          retryProof={retryProof}
           initial={first?.id ?? ''}
           close={() => {
             fail('');

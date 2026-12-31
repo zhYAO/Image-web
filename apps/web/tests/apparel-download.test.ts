@@ -30,6 +30,26 @@ describe("private apparel ZIP and preview routes", () => {
     expired: false,
   };
   const bytes = new Uint8Array([255, 216, 1, 2, 3, 255, 217]);
+  it("rejects custom frames on a fixed layout before recording an export", async () => {
+    const response = await POST(
+      new Request(
+        `http://localhost/api/creative-tasks/${apparelIds[7]}/download?engine=apparel-catalog`,
+        {
+          method: "POST",
+          headers: { origin: "http://localhost", "content-type": "application/json" },
+          body: JSON.stringify({
+            requestId: apparelIds[2],
+            revision: 1,
+            runId: apparelIds[0],
+            frames: { [apparelIds[2]!]: { fit: "original" } },
+          }),
+        },
+      ),
+      { params: Promise.resolve({ id: apparelIds[7]! }) },
+    );
+    expect(response.status).toBe(400);
+    expect(boundary.rpc).not.toHaveBeenCalled();
+  });
   it("streams original JPEG bytes and preserves UTF-8 directories without model calls", async () => {
     boundary.rpc.mockImplementation(async (_name, args) => ({
       data:

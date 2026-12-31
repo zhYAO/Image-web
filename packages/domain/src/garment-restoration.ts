@@ -131,7 +131,11 @@ export function dressNeck(name: string, knownBack: boolean) {
     .join('');
 }
 
-function upperPanels({ source, coat, belt, kind, strapless, printed, wrap }: Setup, facts: string) {
+function upperPanels(
+  { source, coat, belt, kind, strapless, printed, wrap }: Setup,
+  facts: string,
+  verified: boolean,
+) {
   if (wrap)
     return '依照实拍的绕披方向，从腰间叠褶追到搭在肩上的布边。逐层保留包边的粗细、色序、走向与相互遮挡。垂下的披布保持开幅，独立的内搭不并入商品，不将折层或包边画成袖筒或袖箍。';
   const rear = source.view === 'back' || source.sideFacing === 'back';
@@ -161,7 +165,7 @@ function upperPanels({ source, coat, belt, kind, strapless, printed, wrap }: Set
         : kind === 'top'
           ? '沿收边追踪领口、袖口、原有口袋、开口与衣摆长短。原本和背景连通的切口留空，不加横向腰片，不补成对称下摆。完整衣片保持完整。'
           : '保持实拍的长短、各片连接、腰线位置与自然垂坠。',
-    accessories(facts, printed || (!coat && design.test(facts))),
+    accessories(facts, printed || (!coat && design.test(facts)), verified),
   ]
     .filter(Boolean)
     .join('');
@@ -183,7 +187,7 @@ export function restorePanels(
         ? trouserPanels(source, preserveLegs, unrolled)
         : lower
           ? '从腰头沿侧缝核对前后片。保持腰胯宽度、褶向和原有下摆展开量。若有裙摆，开衩或拼接仅沿实拍中能追到的缝边分开。'
-          : upperPanels(setup, facts);
+          : upperPanels(setup, facts, p.version >= 19);
   return [
     (source.view === 'auto' || source.view === 'worn') &&
       '穿着时若有近远层次，重叠的那一侧仍在后，保留原有侧向遮挡，不旋成正面。',

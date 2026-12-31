@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   garmentSlotFrame,
   garmentAllowsDetail,
+  garmentAllowsOriginal,
+  garmentUsesPortraitMatte,
   garmentFocusLabel,
   garmentExtractKey,
   garmentViewLabel,
@@ -26,9 +28,11 @@ export function PhotoView({
   className,
   priority,
   raw,
+  onDimensions,
 }: {
   gateway: CommerceGateway;
   raw?: boolean;
+  onDimensions?: (width: number, height: number) => void;
   item: Pick<Output, 'label' | 'size' | 'proof'> & { image?: { generationId: string; url?: string } };
   className?: string;
   priority?: boolean;
@@ -92,7 +96,10 @@ export function PhotoView({
       <img
         src={url}
         fetchPriority={priority ? 'high' : undefined}
-        onLoad={priority === undefined ? undefined : () => loaded(url)}
+        onLoad={({ currentTarget }) => {
+          if (priority !== undefined) loaded(url);
+          onDimensions?.(currentTarget.naturalWidth, currentTarget.naturalHeight);
+        }}
         className={className}
         alt={item.label}
         onError={() => {
@@ -237,6 +244,7 @@ export function Viewer({
   const images = items.filter(usable);
   const [id, set] = useState(initial);
   const [raw, toggleRaw] = useState(false);
+  const [dimensions, measure] = useState<{ key: string; width: number; height: number }>();
   const [side, show] = useState(compare ? '商品原图' : '');
   const [expired, mark] = useState<string[]>([]);
   const [referenceSize, scale] = useState<{ id: string; width: number; height: number }>();
@@ -269,6 +277,10 @@ export function Viewer({
       options.find((o) => !task.apparel?.presentation || task.brief.productReferenceIds.includes(o.id)));
   const frame = garmentSlotFrame(task.apparel, selected.slot, task.brief.description);
   const canFitDetail = garmentAllowsDetail(task.apparel, selected.slot, task.brief.description);
+  const canExportOriginal =
+    task.scene === 'apparel-catalog' && garmentAllowsOriginal(task.apparel, selected.slot);
+  const original = selected.frame?.fit === 'original';
+  const dimensionKey = JSON.stringify([selected.id, selected.image?.generationId, selected.frame, raw]);
   const inspect = frame && source && task.brief.productReferenceIds.includes(source.id) ? source.id : '';
   const manyPhotos = frame && options.filter((o) => task.brief.productReferenceIds.includes(o.id)).length > 2;
   const area =
@@ -376,7 +388,13 @@ export function Viewer({
             ])}
             label={inspect ? '成图' : undefined}
           >
-            <PhotoView raw={raw} gateway={gateway} item={selected} className={s.preview} />
+            <PhotoView
+              raw={raw}
+              gateway={gateway}
+              item={selected}
+              className={s.preview}
+              onDimensions={(width, height) => measure({ key: dimensionKey, width, height })}
+            />
           </GarmentZoom>
         </figure>
         <button
@@ -399,6 +417,7 @@ export function Viewer({
                 ...(canFitDetail ? [['detail', '微距适配'] as const] : []),
                 ['contain', '完整适配'],
                 ['cover', '手动裁切'],
+                ...(canExportOriginal ? [['original', '原画幅下载'] as const] : []),
                 ['raw', '原始画布'],
               ]}
               onSelect={(value) => {
@@ -406,7 +425,7 @@ export function Viewer({
                 if (value !== 'raw')
                   onFrame(
                     selected,
-                    value === 'contain' || value === 'detail'
+                    value === 'contain' || value === 'detail' || value === 'original'
                       ? { fit: value }
                       : selected.frame?.fit === 'cover'
                         ? selected.frame
@@ -417,9 +436,14 @@ export function Viewer({
             <small>
               {raw
                 ? '仅对照，下载仍用成品'
-                : selected.slot?.targetWidth
-                  ? selected.slot.targetWidth + ' × ' + selected.slot.targetHeight + ' px'
-                  : selected.slot?.aspectRatio}{' '}
+                : original
+                  ? '保留原画幅'
+                  : selected.slot?.targetWidth
+                    ? selected.slot.targetWidth + ' × ' + selected.slot.targetHeight + ' px'
+                    : selected.slot?.aspectRatio}{' '}
+              {dimensions?.key === dimensionKey &&
+                dimensions.width > 0 &&
+                `· ${dimensions.width} × ${dimensions.height} px `}
               · 调整画幅免费
             </small>
             {selected.proof?.error && retryProof && (
@@ -428,6 +452,18 @@ export function Viewer({
               </button>
             )}
           </div>
+          {!raw && original && (
+            <small className={s.detailFit}>
+              按生成图比例保存，不裁切、不补边。适用于单张和 ZIP，此选择仅在当前标签页生效。
+            </small>
+          )}
+          {!raw &&
+            selected.frame.fit === 'contain' &&
+            garmentUsesPortraitMatte(task.apparel, selected.slot, task.brief.description) && (
+              <small className={s.detailFit}>
+                保留头顶和衣摆，比例不同时底色复杂的两侧会留白。可选原画幅下载，或手动裁切后核对四边。
+              </small>
+            )}
           {!raw && canFitDetail && frame?.focus && selected.frame.fit === 'contain' && (
             <small className={s.detailFit}>
               {(task.apparel?.presentation?.version ?? 0) >= 16

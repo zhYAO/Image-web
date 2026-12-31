@@ -149,7 +149,8 @@ export function Results({
   const comparable = ready.find((item) => comparisons(task, item).length > 0);
   const detail = task.scene === 'detail';
   const advanced = detail && task.slots.some((s) => s.outputSpec === 'desktop');
-  const long = detail || !!task.apparel;
+  const original = ready.some((item) => item.frame?.fit === 'original');
+  const long = detail || (!!task.apparel && !original);
   const complete = actions.finished && (!size.render || !!size.file);
   const failed = rows.filter((r) => r.latest?.status === 'failed' && !r.review).length;
   const waitingForReceipt = (row: (typeof rows)[number]) =>
@@ -341,6 +342,7 @@ export function Results({
               <FileArchive size={17} />
               {complete ? '打包下载 ZIP' : '打包已完成 ' + ready.length + ' 张'}
             </button>
+            {original && <small>包含原画幅，支持单张或 ZIP。拼长图前请在预览中改回成品画幅。</small>}
             {long && (
               <button
                 type="button"

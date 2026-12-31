@@ -114,6 +114,45 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     assertNoExternalWritesOrGeneration();
   });
 
+  it.each(['png', 'jpg'])('preserves the approved source ratio on a %s proof, single and ZIP, without recording a proof', async (format) => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero'];
+    task = { ...completed(d), id: ids.task };
+    source = await solid(200, 300, '#254463', [[0, 0, 20, 20, '#ff0000'], [180, 280, 20, 20, '#ffeeaa']]);
+    const slot = task.slots[0]!;
+    slot.aspectRatio = '3:4';
+    boundary.generation.mockResolvedValue({ error: null, data: {
+      storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01',
+    } });
+    const read = (mode: string, fit = 'original') => POST(request({ mode, format, safeExport: undefined, selections: task.selections, frames: { [slot.id]: { fit } } }), context());
+    const proof = await read('proof');
+    expect(proof.status).toBe(200);
+    expect(boundary.rpc.mock.calls.every(([, args]) => args.p_operation === 'get')).toBe(true);
+    const bytes = Buffer.from(await proof.arrayBuffer());
+    expect((await rgb(bytes)).info).toMatchObject({ width: 200, height: 300 });
+    const single = await read('single');
+    expect(Buffer.from(await single.arrayBuffer())).toEqual(bytes);
+    const zip = await read('zip');
+    expect(Buffer.from(await zip.arrayBuffer()).includes(bytes)).toBe(true);
+    const fitted = await read('proof', 'contain');
+    expect((await rgb(new Uint8Array(await fitted.arrayBuffer()))).info).toMatchObject({ width: 198, height: 264 });
+    expect((await read('long')).status).toBe(400);
+    expect((await read('long', 'contain')).status).toBe(200);
+  });
+  it('denies original framing before recording an export on incompatible modules or required layouts', async () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero'];
+    for (const change of [{ targetWidth: 100 }, { targetHeight: 100 }, { outputSpec: 'desktop' }, { textMode: 'exact', exactText: '印花保护' }, { }]) {
+      task = { ...completed(d), id: ids.task };
+      Object.assign(task.slots[0]!, change);
+      if (!Object.keys(change).length) task.apparel = undefined;
+      const response = await POST(request({ safeExport: undefined, selections: task.selections, frames: { [task.slots[0]!.id]: { fit: 'original' } } }), context());
+      expect(response.status).toBe(400);
+    }
+    expect(boundary.rpc.mock.calls.every(([, args]) => args.p_operation === 'get')).toBe(true);
+    expect(boundary.generation).not.toHaveBeenCalled();
+  });
   it('shares the verified apparel photo across proof, ZIP, long and single while authorizing each export', async () => {
     const d = draft('apparel-catalog');
     d.apparel.selected = ['hero'];

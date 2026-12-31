@@ -497,6 +497,7 @@ function Panel({
                       .map((task) => (
                         <AssetCard
                           key={task.id}
+                          owner={owner}
                           gateway={commerce}
                           task={task}
                           priority={task.id === taskId}

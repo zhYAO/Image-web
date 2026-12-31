@@ -27,10 +27,11 @@ export function matchScenes(
   planned: number[][],
   earlier: number[][],
   others: number[][],
+  series = false,
 ) {
   const used = new Set(planned.flat());
   const old = new Set(earlier.flat());
-  const preferred = sequenceOf(choices[0]!, avoid, count);
+  const preferred = sequenceOf(choices[0]!, avoid, count, series);
   const rank = Array.from(new Set([...choices, ...sceneFamilies.keys()]));
   const penalty = (n: number, i: number) => {
     // One conflict at a higher priority costs more than five at the

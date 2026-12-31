@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   APPAREL_SHOTS,
@@ -369,7 +370,7 @@ it('requires a full photo of a stated missing garment edge before paying for rec
     'hem is cut off',
     'back pocket out of frame',
   ]) {
-    const g = catalog('工装外套', [worn, detail(worn)], ['hero']);
+    const g = catalog('工装外套', [worn, detail(worn)], ['hero'], { version: 18 });
     g.brief.description = text;
     expect(() => retouchRoute(g, 'first'), text).toThrow(/全貌实拍/);
     expect(() => retouchRoute(g, 'reference'), text).toThrow(/全貌实拍/);
@@ -396,7 +397,7 @@ it('requires a full photo of a stated missing garment edge before paying for rec
   const backOnly = catalog('牛仔裤', [worn, front], ['hero']);
   backOnly.brief.description = '后袋标识出了画面';
   expect(() => retouchRoute(backOnly, 'first')).toThrow(/背面/);
-  const complete = catalog('牛仔裤', [worn, back], ['hero']);
+  const complete = catalog('牛仔裤', [worn, { ...back, detailState: 'clear' }], ['hero']);
   complete.brief.description = backOnly.brief.description;
   expect(retouchRoute(complete, 'first').first).toBe(complete.slots[0]!.id);
 });
@@ -409,14 +410,14 @@ it('makes the supplied evidence match the garment face that is obscured, without
       blocked.brief.description = message;
       expect(() => retouchRoute(blocked, 'first'), message).toThrow(/无遮挡/);
     }
-    const supported = catalog('外套', [worn, front], ['hero']);
+    const supported = catalog('外套', [worn, { ...front, detailState: 'clear' }], ['hero']);
     supported.brief.description = message;
     expect(retouchRoute(supported, 'first').first).toBe(supported.slots[0]!.id);
   }
   const wrongSide = catalog('外套', [front, front2], ['angles']);
   wrongSide.brief.facts = '后背被头发挡住';
   expect(() => retouchRoute(wrongSide, 'first')).toThrow(/背面/);
-  const both = catalog('外套', [worn, front, back], ['angles']);
+  const both = catalog('外套', [worn, front, { ...back, detailState: 'clear' }], ['angles']);
   both.brief.facts = wrongSide.brief.facts;
   expect(retouchRoute(both, 'first').first).toBe(both.slots[0]!.id);
   for (const clean of [
@@ -996,5 +997,99 @@ describe('camera- and source-specific garment finishing', () => {
     expect(neutral).toContain('背景连通');
     expect(neutral).toContain('禁止镜像');
     expect(neutral).not.toContain('原有标识。逐一对照');
+  });
+});
+
+it('retains the original subject and instructions for every paid garment camera through 18', () => {
+  const versions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
+  const archived = versions.map((version) => {
+    const input = catalog('印花卫衣', [worn], ['hero', 'angles', 'outfit'], { version });
+    const paid =
+      version === 18
+        ? render(
+            retouchPreview(
+              catalog('印花卫衣', [{ ...front, onBody: true, detailState: 'print' }], ['hero', 'outfit'], {
+                version,
+              }),
+              'first',
+            ),
+          )
+        : [];
+    return [...render(input), ...paid];
+  });
+  expect(createHash('sha256').update(JSON.stringify(archived)).digest('hex')).toBe(
+    '5623e31eac53f322e16c33c629722fb67e0b412287d8f8b885f82f440881f3e8',
+  );
+});
+
+describe('original evidence on new garment shoots', () => {
+  const marked = { ...front, onBody: true as const, detailState: 'print' as const };
+  it('keeps a verified design on the observed panels and leaves space around the model', () => {
+    const goal = catalog('红色绣字卫衣', [marked], ['hero', 'outfit']);
+    const [hero, outfit] = render(goal);
+    const [proof] = render(retouchPreview(goal, 'first'));
+    for (const shot of [hero, proof, outfit]) {
+      expect(shot).toContain('逐行');
+      expect(shot).toContain('字距');
+      expect(shot).not.toContain('金属字牌、外框和投影属于同一件首饰');
+    }
+    expect(proof).toContain('固定在衣片');
+    expect(outfit).toContain('上下各留');
+    expect(outfit).not.toContain('尽量放大实物');
+    expect(hero).not.toContain('上下各留');
+    const side = catalog('单侧菱纹夹克', [profile], ['hero']);
+    expect(render(side)[0]).toContain('第1张侧后方');
+  });
+  it('does not let brief fields, an extra crop, a wrong view, or unverified uploads fill a reported gap', () => {
+    const goal = catalog('印花卫衣', [worn, { ...front }, detail(worn), { ...back }], ['hero', 'outfit']);
+    goal.brief.facts = '取下盖在胸前的项链字牌';
+    expect(() => render(goal)).toThrow(/正面印花/);
+    expect(() => retouchRoute(goal, 'first')).toThrow(/正面印花/);
+    goal.apparel.presentation!.inputs[3]!.detailState = 'print';
+    expect(() => render(goal)).toThrow(/正面印花/);
+    goal.apparel.presentation!.inputs[1]!.detailState = 'print';
+    expect(render(goal)).toHaveLength(2);
+    expect(retouchPreview(goal, 'first', undefined, [worn.id, front.id, back.id]).retouch!.stage).toBe(
+      'preview',
+    );
+  });
+  it('requires independently verified structure on occluded worn photos, never a fictitious print', () => {
+    const setup = catalog('素色大衣', [worn, { ...front, onBody: true }], ['hero']);
+    setup.brief.description = '头发遮住了前襟';
+    expect(() => render(setup)).toThrow(/正面/);
+    setup.apparel.presentation!.inputs[1]!.detailState = 'clear';
+    expect(render(setup)).toHaveLength(1);
+    setup.apparel.presentation!.version = 18;
+    expect(commercePlanSchema.safeParse(setup).success).toBe(false);
+  });
+  it.each([
+    '请勿让头发遮挡印花',
+    '去掉围巾上的标签',
+    '项链没有盖住印花',
+    '去掉项链，衣片字牌清楚',
+    '不要让头发盖在胸前',
+    '去掉披肩上的流苏',
+    'Do not cover the print with hair',
+  ])('distinguishes instructions from observations (%s)', (description) => {
+    const goal = catalog('印花卫衣', [worn], ['hero']);
+    goal.brief.description = description;
+    expect(retouchRoute(goal, 'first').first).toBe(goal.slots[0]!.id);
+    expect(render(goal)).toHaveLength(1);
+  });
+  it.each([
+    '胸前印花不完整',
+    '袖口未入镜',
+    '头发遮住了后背字样',
+    '侧面格纹只拍到一半',
+    '侧后方被背包挡住了图案',
+    '原图前片被手挡住，字母只露出一半',
+    'the back lettering is cut off',
+  ])('blocks explicit evidence gaps on direct orders too (%s)', (description) => {
+    const goal = catalog('印花卫衣', [worn], ['hero']);
+    goal.brief.description = description;
+    expect(() => render(goal)).toThrow(/全貌|补拍/);
+    goal.apparel.presentation!.version = 18;
+    if (description.startsWith('侧后方')) expect(() => render(goal)).toThrow(/侧后方照片/);
+    else expect(render(goal)).toHaveLength(1);
   });
 });

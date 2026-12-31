@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   automaticCaption,
@@ -19,6 +20,7 @@ import {
   productSetPlan,
   sampleReportSchema,
   sequenceOf,
+  sceneFamilies,
   shotCamera,
   describeShot,
   settingLabel,
@@ -391,6 +393,118 @@ describe('product staging after the seller opts into a new shoot', () => {
   };
   const prompt = (p: ReturnType<typeof stage>, i: number) =>
     compileCommerceSlot(p.brief, p.slots[i]!, p.templateId, p.slots);
+  it('retains the previously paid scene, camera and instructions for styling 1–8', () => {
+    const archived = ([1, 2, 3, 4, 5, 6, 7, 8] as const).map((styling) => {
+      const order = stage('红色保温杯', warm, { styling });
+      return order.slots.map((s, i) => [s.shoot, prompt(order, i)]);
+    });
+    expect(createHash('sha256').update(JSON.stringify(archived)).digest('hex')).toBe(
+      '1cb4961d7b32f3a144ec680b57da8f4d5cef9094c32df2c887b27598bea6f42c',
+    );
+  });
+  it('holds a level camera across three whole views, leaving the macro and overhead study independent', () => {
+    const current = stage('', warm, { styling: 9 });
+    expect(current.slots.map((slot) => slot.shoot?.styling?.version)).toEqual([9, 3, 9, 8, 9]);
+    for (const n of [0, 2, 4]) {
+      expect(current.slots[n]!.shoot?.perspective).toBe(1);
+      expect(prompt(current, n)).toContain('同一可见面');
+      expect(prompt(current, n)).toContain('中长焦');
+      expect(prompt(current, n)).not.toMatch(/轻微侧俯|近大远小|低视点贴近|上方斜向下拍/);
+    }
+    expect(prompt(current, 2)).toContain('约五成');
+    expect(prompt(current, 2)).not.toContain('三分之一');
+    for (const n of [1, 3]) expect(current.slots[n]!.shoot?.perspective).toBeUndefined();
+    const route = retouchRoute(current, 'first');
+    for (const n of [2, 3, 4]) expect(route.guided).not.toContain(current.slots[n]!.id);
+    // Compare focus/lighting for the same reserved environment. New
+    // automatic rotations can intentionally pick a different background.
+    const arrangement = current.slots.map((s) => s.shoot!.environment);
+    const old = stage('', warm, { styling: 8, arrangement });
+    expect(retouchRoute(old, 'first').guided).toContain(old.slots[4]!.id);
+    expect(prompt(current, 3)).toBe(prompt(old, 3));
+  });
+  it('gives every role all 16 environments while protecting distinct families and prior choices', () => {
+    const turns = Array.from({ length: 16 }, (_, start) => sequenceOf(start, [], 5, true));
+    for (let i = 0; i < 5; i++) expect(new Set(turns.map((t) => t[i])).size).toBe(16);
+    for (const [i, turn] of turns.entries()) {
+      expect(turn[0]).toBe(i);
+      expect(new Set(turn.map((n) => sceneFamilies[n])).size).toBe(5);
+      const next = sequenceOf(i, turn, 5, true);
+      expect(next.slice(1).some((n) => turn.includes(n))).toBe(false);
+    }
+  });
+  it('binds physical room families to history, varying surface, light and scale without rewriting the sample', () => {
+    const looks = new Set<string>(),
+      surfaces = new Set<string>(),
+      lights = new Set<string>(),
+      fill = new Set<string>();
+    for (let variant = 0; variant < 16; variant++) {
+      const p = stage('', warm, { styling: 9, variant, avoidScenes: [] });
+      const frames = [0, 2, 4].map((i) => shotCamera(p.brief, p.slots[i]!, p.slots).art);
+      expect(new Set(frames.map((frame) => frame.name)).size).toBe(3);
+      expect(new Set(frames.map((frame) => frame.scene)).size).toBe(3);
+      looks.add(frames[0]!.name);
+      surfaces.add(frames[1]!.surface);
+      lights.add(frames[1]!.lighting);
+      fill.add(frames[2]!.lighting);
+      expect(frames[0]!.scene).not.toEqual(frames[2]!.scene);
+      const next = stage('', bright, { styling: 9, variant, avoidScenes: [] });
+      expect(shotCamera(next.brief, next.slots[0]!, next.slots).art.scene).not.toBe(frames[0]!.scene);
+    }
+    expect(looks.size).toBe(16);
+    expect(surfaces.size).toBeGreaterThanOrEqual(10);
+    expect(lights.size).toBeGreaterThanOrEqual(6);
+    expect(fill.size).toBeGreaterThanOrEqual(4);
+  });
+  it.each(['不漏水的保温杯', '桌面杯，防漏锁扣', '红色保温杯，不烫手'])(
+    'keeps product features out of location exclusions (%s)',
+    (description) => {
+      const p = stage(description, warm, { styling: 9 });
+      expect(p.slots[2]!.shoot?.styling?.version).toBe(9);
+      expect(p.slots[2]!.shoot?.perspective).toBe(1);
+    },
+  );
+  it('retains a handle on its declared side without treating a toe or a label as a handle', () => {
+    for (const orientation of ['handle-left', 'handle-right'] as const) {
+      const p = stage('马克杯', warm, { styling: 9, orientation });
+      for (const n of [0, 2]) {
+        expect(p.slots[n]!.shoot?.perspective).toBe(1);
+        expect(prompt(p, n)).toContain(orientation === 'handle-left' ? '杯柄在画面左侧' : '杯柄在画面右侧');
+      }
+    }
+    for (const description of [
+      '保持原角度',
+      '平放的水杯',
+      '不要俯拍，保持原机位',
+      '鞋子',
+      '包装盒',
+      '背面展示',
+      '俯拍',
+      '只换背景',
+      '不在桌上',
+      '手表',
+      '杯型耳环',
+      '不锈钢杯垫',
+    ]) {
+      const p = stage(description, warm, { styling: 9 });
+      expect(p.slots[2]!.shoot?.perspective, description).toBeUndefined();
+    }
+    for (const input of [
+      dark,
+      profile,
+      { ...warm, geometry: { axis: 'vertical' as const, busy: true } },
+      { ...warm, clarity: 'limited' as const },
+    ]) {
+      const p = stage('', input, { styling: 9 });
+      expect(p.slots[2]!.shoot?.perspective).toBeUndefined();
+    }
+    const square = stage(
+      '保温杯',
+      { ...bright, geometry: { axis: 'balanced', busy: false } },
+      { styling: 9 },
+    );
+    expect(square.slots[2]!.shoot?.perspective).toBe(1);
+  });
   it('keeps uncertain samples in purpose-neutral settings and separates the look by the actual light, not a fixed scene', () => {
     const items = [warm, bright, dark, profile].map((x) => stage('', x, { variant: 12 }));
     const styles = items.map((p) => shotCamera(p.brief, p.slots[0]!, p.slots).art);

@@ -538,13 +538,14 @@ export function composeFrame(
               ? layout('graphic', n)
               : lock.position && n % 4 === 0
                 ? '轮廓与虚化背景清晰分离'
-                : shot.styling?.version === 5 || shot.styling?.version === 7
+                : shot.styling?.version === 5 || shot.styling?.version === 7 || shot.styling?.version === 9
                   ? '焦点落在实物，保留清晰的接触关系与可辨认的背景结构'
                   : layout(kind, n),
         );
         focus ||= '完整外形与比例';
         break;
       case 'context':
+        if (shot.styling?.version === 9 && shot.perspective) view('保持水平中长焦，以环境的前后层次扩大取景');
         if (!plane && (shot.source === 'background' || shot.source === 'custom')) {
           view(location?.far ?? (n & 4 ? '从承托面边缘的低视点向前看' : '从侧上方斜向下拍，露出大片承托面'));
         }
@@ -573,7 +574,7 @@ export function composeFrame(
         add(
           plane
             ? '用四周留空表现实物的大小和比例'
-            : shot.styling?.version === 5 || shot.styling?.version === 7
+            : shot.styling?.version === 5 || shot.styling?.version === 7 || shot.styling?.version === 9
               ? '拉开商品与远景的距离，保留承托面和后景的自然尺度差'
               : layout(kind, n),
         );
@@ -608,12 +609,14 @@ export function composeFrame(
         focus ||= '可见的部件关系';
         break;
       case 'balance':
-        if (shot.source === 'style' && !slot.module) view('从有依据的一侧贴近承托面平视，轮廓落在明暗交界');
+        if (shot.styling?.version === 9 && shot.perspective) view('水平正对已见立面，空白侧保持完整');
+        else if (shot.source === 'style' && !slot.module)
+          view('从有依据的一侧贴近承托面平视，轮廓落在明暗交界');
         else view(n & 8 ? '轻微侧俯，保持有照片依据的面朝向镜头' : '低视点贴近有照片依据的一侧');
         place('主体完整落在' + side + '半幅');
         size(cue ? '放大到能看清指定部位，完整轮廓约占画面七成' : n & 4 ? '约占画面五成' : '约占画面六成');
         add(
-          lock.position || plane || shot.styling?.version === 7
+          lock.position || plane || shot.styling?.version === 7 || shot.styling?.version === 9
             ? '视觉平衡。明暗面分开，利用层次突出实物'
             : layout(kind, n),
         );

@@ -77,12 +77,33 @@ export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema
 // 15 frames separate hems on side flat lays and preserves the visible width of the detail field.
 // 16 sends only a bound extract and the optional logo to its focused macro.
 // 17 disambiguates button placement and fastening on patterned outfits.
+// 19 adds independent confirmation of structure even on an unprinted garment.
 // 18 keeps the observed face independent of how the garment was photographed.
-export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing']);
-export const GARMENT_PHOTO_VERSION = 18;
+export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing', 'clear']);
+export const GARMENT_PHOTO_VERSION = 19;
 export const garmentPresentationSchema = z
   .strictObject({
-    version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, GARMENT_PHOTO_VERSION]),
+    version: z.literal([
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      GARMENT_PHOTO_VERSION,
+    ]),
     fabricFocus: garmentFocusSchema.optional(),
     garment: garmentKindSchema,
     heroStyle: garmentHeroSchema,
@@ -105,6 +126,7 @@ export const garmentPresentationSchema = z
       if (!photo.onBody && !photo.detailState) return;
       if (
         version < 18 ||
+        (version < 19 && photo.detailState === 'clear') ||
         photo.extract ||
         photo.view === 'detail' ||
         (photo.onBody && (photo.view === 'auto' || photo.view === 'worn'))
@@ -130,6 +152,16 @@ export function wornPhoto(photo: SourcePhoto) {
 export function mentionsGarmentPrint(text: string) {
   return /印花|图案|绣字|绣花|刺绣|贴花|花纹|织标|字样|字母|绣标|印字|徽标|纹样|lettering|graphics?|embroid|\b(?:letters?|emblems?|logos?|prints?|printed|printing)\b/iu.test(
     text,
+  );
+}
+
+// Do not change the older print classifier, which also guards paid replays.
+export function mentionsGarmentPattern(text: string) {
+  return (
+    mentionsGarmentPrint(text) ||
+    /格纹|格子|菱纹|菱格|条纹|提花|字牌|贴布字|贴章|徽章|标志|印字|织字|\b(?:stripes?|striped|plaid|argyle|jacquard|monograms?|patches|patch)\b/iu.test(
+      text,
+    )
   );
 }
 

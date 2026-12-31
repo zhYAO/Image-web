@@ -1,3 +1,4 @@
+import { sceneFamilies } from './product-environment';
 import type { CommercePlan, CommerceSlot } from './commerce';
 import type { DirectionPlan, SampleProfile, ShotDesign } from './commerce-direction';
 import { DETAIL_MODULES } from './commerce-workflows';
@@ -367,27 +368,17 @@ function sourceFor(
 // Choose scenes for the set as a whole. Prefer unseen environments and
 // different kinds of space before reusing an older location. The primary
 // choice is always respected, including a deliberate historical repeat.
-export const sceneFamilies = [
-  'graphic',
-  'graphic',
-  'studio',
-  'outdoor',
-  'city',
-  'indoor',
-  'studio',
-  'outdoor',
-  'stadium',
-  'outdoor',
-  'city',
-  'indoor',
-  'studio',
-  'graphic',
-  'indoor',
-  'city',
-];
-export function sequenceOf(variant: number, avoid: readonly number[], count: number) {
+export { sceneFamilies };
+// Every five adjacent reservations have different families. Moving one
+// start position rotates all five columns through all sixteen locations,
+// so a rare family cannot take most of the wide or balance slots.
+const roomCycle = [0, 5, 10, 2, 7, 1, 11, 15, 6, 3, 13, 14, 4, 12, 9, 8];
+export function sequenceOf(variant: number, avoid: readonly number[], count: number, series = false) {
   const chosen = [variant];
-  const pool = Array.from({ length: 15 }, (_, i) => (variant + 5 * (i + 1)) % 16);
+  const start = roomCycle.indexOf(variant);
+  const pool = Array.from({ length: 15 }, (_, i) =>
+    series ? roomCycle[(start + i + 1) % roomCycle.length]! : (variant + 5 * (i + 1)) % 16,
+  );
   while (chosen.length < count && pool.length) {
     const seen = new Set(chosen.map((n) => sceneFamilies[n]));
     const score = (n: number) =>
@@ -506,7 +497,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (sharedScene
       ? sceneVariant
       : varied && (plan.scene === 'product-set' || d.sampleScene)
-        ? sequenceOf(variant, d.avoidScenes!, 5)[index]!
+        ? sequenceOf(variant, d.avoidScenes!, 5, d.styling === 9)[index]!
         : (variant + index * 5) % 16);
   const styled = plan.scene === 'clone' && hasCamera && source === 'style' && !cameraLock.test(text);
   // Rotate the role of a successful style composition across shoots.
@@ -546,10 +537,12 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   // Later editions start at V5. Each change applies only to its own
   // resolved shot. Fallback frames retain their original camera.
   const studio = (d.styling ?? 0) >= 6 ? 5 : d.styling;
+  const series = d.styling === 9;
+  const handle = series && (d.orientation === 'handle-left' || d.orientation === 'handle-right');
   const freeFrame =
     !slot.instruction.trim() &&
     !camera?.whole &&
-    d.orientation === 'auto' &&
+    (d.orientation === 'auto' || handle) &&
     !preservePose.test(text) &&
     !cameraConstraints(text).frame;
   const singleSample =
@@ -633,8 +626,12 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     staging,
     limited: sample?.clarity === 'limited',
   };
+  // Product features such as a leak-proof clasp are not directions to
+  // lock the camera. Strip these exact nouns for scene eligibility only.
+  const request = [text, plan.brief.facts].join('。');
+  const location = series ? request.replace(/防漏锁扣|安全锁扣|不漏水|不烫手|桌面杯/gu, '') : request;
   if (
-    (d.styling === 7 || d.styling === 8) &&
+    (d.styling === 7 || d.styling === 8 || series) &&
     styling &&
     singleSample &&
     freeFrame &&
@@ -644,16 +641,42 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     !plan.brief.visualStrategy?.trim() &&
     !productOrientation(text) &&
     permitsStudio(text, true) &&
-    freeLocation([text, plan.brief.facts].join('。'))
+    freeLocation(location)
   ) {
     const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
-    if (!frame.macro && !frame.userFrame && !frame.view?.graphic && !frame.view?.keepLight)
-      styling.version = 7;
+    const lock = cameraConstraints(text);
+    const handleOnly = handle && !lock.angle && !lock.frame && !lock.position && !lock.size;
+    if (!frame.macro && (!frame.userFrame || handleOnly) && !frame.view?.graphic && !frame.view?.keepLight) {
+      styling.version = series ? 9 : 7;
+      // A shared horizon is a camera decision. Never infer a hidden face,
+      // rotate a flat object or inherit the accepted cover's room.
+      if (series) {
+        const main = plan.slots[0]!;
+        const axis = sample?.geometry?.axis;
+        const compatible =
+          d.perspective &&
+          d.inputs.length === 1 &&
+          !product[0]?.view &&
+          !sample?.geometry?.busy &&
+          !d.edited.includes(slot.id) &&
+          !main.instruction.trim() &&
+          !d.edited.includes(main.id) &&
+          d.override?.[slot.id] === undefined &&
+          !/(?:背面|反面|侧后|底面|横置|倒置|包装|套装|多件|杯[形型盖套盒垫扣刷架]|瓶[形型盖套盒架]|置物架|支架|配件|耳环|挂件|[底背侧]视|\b(?:back|rear|upside[- ]down|packaging|holder|coaster|lid|cap|shaped|stand|accessor(?:y|ies))\b)/iu.test(
+            request,
+          ) &&
+          (styling.subject === 'vessel' || styling.subject === 'unknown') &&
+          (axis === 'vertical' || (axis === 'balanced' && (styling.subject === 'vessel' || handle)));
+        shot.perspective = compatible
+          ? uprightView(sample, request, undefined, product, d, source, 'signature')
+          : undefined;
+      }
+    }
   }
   // An independent product in a split upload can have a family id. Only
   // the actual inputs, not sibling drafts, determine what is in this shot.
   if (
-    d.styling === 8 &&
+    (d.styling === 8 || series) &&
     kind === 'study' &&
     styling?.version === 5 &&
     singleSample &&
@@ -1097,9 +1120,11 @@ function compileComposition(
       '。',
     shot.perspective &&
       !macro &&
-      ((shot.styling?.version ?? 0) >= 2
-        ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
-        : reprojection),
+      (shot.styling?.version === 9
+        ? '用中长焦重拍同一可见面，镜头与商品上缘等高，光轴水平。改变画幅占比只移远相机，不升高或俯拍。按实物核对最宽处与总高之比、两侧曲线、底宽和标识位置，不拉长或收细。仅当为直立容器，上沿呈窄椭圆，顶面几乎不可见，底弧轻浅且同轴，手柄与开合照原样。其他形态保持实拍姿态。底缘接触承托面，阴影从接触点开始。'
+        : (shot.styling?.version ?? 0) >= 2
+          ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
+          : reprojection),
     (shot.styling?.version ?? 0) >= 3 &&
       '核对实拍可见的侧缘和明暗分界。沿原走向保留深浅色带、接缝和边饰。无法分辨是反光还是实体的地方，保留原有外观，不抹掉、不加厚、不改成凸起部件。',
     shot.styling?.marks &&
@@ -1108,6 +1133,7 @@ function compileComposition(
         shot.styling.marks +
         ' 个等距暗点。如果对应商品上的开孔或标记，按原片逐个对齐，数量、间距和位置不变。若属背景或不清楚则不要添加，不写数字。',
     (shot.styling?.version ?? 0) >= 3 &&
+      shot.styling?.version !== 9 &&
       shot.staging?.kind === 'context' &&
       (shot.staging.axis === 'vertical' || shot.staging.axis === 'balanced') &&
       (shot.styling?.subject === 'vessel' || shot.styling?.subject === 'unknown') &&

@@ -29,6 +29,13 @@ function prompts(p: CommercePlan) {
   return p.slots.map((s) => compileCommerceSlot(p.brief, s, p.templateId, p.slots, p.apparel));
 }
 const shots = (d: Form) => prompts(buildPlan(d));
+// Compare pre-19 camera changes against the last release before explicit
+// panel checks and head/hem margins changed the whole-garment prompts.
+function beforeMargins(plan: CommercePlan) {
+  const reference = structuredClone(plan);
+  reference.apparel!.presentation!.version = 18;
+  return prompts(reference);
+}
 const box = { x: 0.24, y: 0.25, w: 0.19, h: 0.48 };
 function withCrop() {
   const d = sample('米色针织开衫');
@@ -47,7 +54,8 @@ describe('evidence for new garment shots', () => {
     expect(p.apparel?.presentation?.version).toBe(GARMENT_PHOTO_VERSION);
     const archived = structuredClone(p);
     archived.apparel!.presentation!.version = 17;
-    expect(prompts(archived)).toEqual(prompts(p));
+    expect(prompts(archived)).toEqual(beforeMargins(p));
+    expect(look).toContain('上下各留');
     expect(cover).toContain('垂直俯拍');
     for (const shot of [cover, turn]) {
       expect(shot).toContain('组内');
@@ -753,7 +761,7 @@ describe('verified garment surfaces, camera 13', () => {
     const replay = fromTask(old, 'adjust');
     expect(prompts(buildPlan(replay))).toEqual(prompts(old));
     expect(prompts(old)[3]).toContain('格纹、细长条');
-    expect(prompts(old).slice(0, 3)).toEqual(now.slice(0, 3));
+    expect(prompts(old).slice(0, 3)).toEqual(beforeMargins(old).slice(0, 3));
     expect(chargeableSlots(replay, buildPlan(replay))).toEqual([]);
   });
   it.each(['格纹大衣', '条纹夹克', 'checked coat', 'striped jacket'])(
@@ -938,7 +946,7 @@ describe('separating overlapping surfaces and trouser legs', () => {
     expect(now[3]).not.toMatch(/灰白|单个扣|只保留一|所有衣片都/);
     p.apparel!.presentation!.version = 13;
     expect(prompts(p)[3]).not.toContain('独立垂挂');
-    expect(prompts(p).slice(0, 3)).toEqual(now.slice(0, 3));
+    expect(prompts(p).slice(0, 3)).toEqual(beforeMargins(p).slice(0, 3));
     for (const name of ['撞色拼接格纹外套', '条纹背心', '无袖格纹连衣裙', 'striped sleeveless jacket']) {
       d.apparel.productName = name;
       expect(shots(d)[3]).not.toContain('独立垂挂');
@@ -987,7 +995,9 @@ describe('separating overlapping surfaces and trouser legs', () => {
     expect(now.filter((s) => s.includes('背景缝隙'))).toHaveLength(1);
     current.apparel!.presentation!.version = 13;
     expect(prompts(current)[1]).toContain('同一竖直平面');
-    expect(prompts(current).filter((_, i) => i !== 1)).toEqual(now.filter((_, i) => i !== 1));
+    expect(prompts(current).filter((_, i) => i !== 1)).toEqual(
+      beforeMargins(current).filter((_, i) => i !== 1),
+    );
     d.apparel.edits.angles = '原款一高一低，保留高低差';
     expect(shots(d)[1]).not.toContain('同一高度');
     d.apparel.edits.angles = '按实物平铺';
@@ -1046,7 +1056,7 @@ describe('separating overlapping surfaces and trouser legs', () => {
     expect(now[2]).not.toContain('四边所见物');
     p.apparel!.presentation!.version = 13;
     expect(prompts(p)[2]).not.toContain('接触台面');
-    expect(prompts(p).filter((_, i) => i !== 2)).toEqual(now.filter((_, i) => i !== 2));
+    expect(prompts(p).filter((_, i) => i !== 2)).toEqual(beforeMargins(p).filter((_, i) => i !== 2));
     for (const restriction of [
       '禁止平铺',
       '不要俯拍',
@@ -1127,7 +1137,7 @@ describe('trouser framing across the table and the real detail field', () => {
       expect(now[2]).not.toMatch(/两个裤口|两只裤脚|三角形台面/);
       p.apparel!.presentation!.version = 14;
       expect(prompts(p)[2]).toContain('若选区含裤脚');
-      expect(prompts(p).filter((_, i) => i !== 2)).toEqual(now.filter((_, i) => i !== 2));
+      expect(prompts(p).filter((_, i) => i !== 2)).toEqual(beforeMargins(p).filter((_, i) => i !== 2));
       d.apparel.edits.fabric = '只展示后腰的皮标与暗线';
       expect(shots(d)[2]).not.toMatch(/裤脚|裤管|翻边|裤口/);
       d.apparel.edits.fabric = '按原机位';

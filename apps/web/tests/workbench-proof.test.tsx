@@ -235,3 +235,30 @@ it('keeps the ends of a marked macro by default with a reversible per-asset deta
   again.rerender(was);
   expect(again.result.current.items[0]?.frame?.fit).toBe('detail');
 });
+
+it('restores a source-ratio choice in the same library tab without preloading every photo or crossing owners', async () => {
+  const d = draft('apparel-catalog');
+  d.apparel.selected = ['hero'];
+  const t = completed(d),
+    owner = id();
+  const gateway = new HttpCommerceGateway(vi.fn());
+  const get = vi.spyOn(gateway, 'downloadFile').mockResolvedValue(new Blob(['photo'], { type: 'image/png' }));
+  const open = (user: string, task = t, active = false) =>
+    renderHook(() => useProofs(user, gateway, task, outputsOf(task), 'png', active));
+  const first = open(owner);
+  act(() => first.result.current.setFrame(first.result.current.items[0]!, { fit: 'original' }));
+  first.unmount();
+  expect(open(owner).result.current.items[0]!.frame?.fit).toBe('original');
+  expect(open(id()).result.current.items[0]!.frame?.fit).toBe('contain');
+  expect(open(owner, { ...t, revision: t.revision + 1 }).result.current.items[0]!.frame?.fit).toBe('contain');
+  const invalid = structuredClone(t);
+  invalid.slots[0]!.targetWidth = 900;
+  expect(open(owner, invalid).result.current.items[0]!.frame?.fit).toBe('contain');
+  expect(get).not.toHaveBeenCalled();
+  const active = open(owner, t, true);
+  await waitFor(() => expect(active.result.current.items[0]?.proof?.blob).toBeTruthy());
+  expect(get).toHaveBeenCalledOnce();
+  expect(commerceDownloadSchema.parse(get.mock.calls[0]![1]).frames?.[t.slots[0]!.id]).toEqual({
+    fit: 'original',
+  });
+});

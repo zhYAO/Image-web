@@ -3,6 +3,7 @@ import {
   commerceFrameSchema,
   garmentDefaultFrame,
   garmentAllowsDetail,
+  garmentAllowsOriginal,
   type CommerceFrame,
   type CommerceGateway,
   type CommerceTask,
@@ -34,6 +35,7 @@ export function useProofs(
   task: CommerceTask,
   outputs: Output[],
   format: Format,
+  active = true,
 ) {
   const root = ['zimage:proof:1', encodeURIComponent(owner), task.id, task.revision].join(':');
   const [frames, update] = useState<Record<string, CommerceFrame>>({});
@@ -60,27 +62,41 @@ export function useProofs(
       const key = frameKey(root, o);
       const fallback = garmentDefaultFrame(task.apparel, o.slot, task.brief.description);
       const currentFrame = frames[key] ?? readFrame(key, fallback);
-      const frame =
-        currentFrame.fit === 'detail' &&
-        fallback.fit !== 'detail' &&
-        !garmentAllowsDetail(task.apparel, o.slot, task.brief.description)
-          ? fallback
-          : currentFrame;
+      const invalid =
+        (currentFrame.fit === 'detail' &&
+          fallback.fit !== 'detail' &&
+          !garmentAllowsDetail(task.apparel, o.slot, task.brief.description)) ||
+        (currentFrame.fit === 'original' &&
+          (task.scene !== 'apparel-catalog' || !garmentAllowsOriginal(task.apparel, o.slot)));
+      const frame = invalid ? fallback : currentFrame;
+      // Asset cards share the current choice without pulling a proof for every tile.
+      if (!active) return { ...o, frame };
       const identifier = proofKey(key, format, frame);
       requests.push({ key: identifier, slotId: o.id, generationId: o.image.generationId, frame });
       return { ...o, frame, proof: proofs[identifier] ?? {} };
     });
     return { items, signature: JSON.stringify(requests) };
-  }, [outputs, root, frames, proofs, format, gateway, task.apparel, task.brief.description]);
+  }, [
+    outputs,
+    root,
+    frames,
+    proofs,
+    format,
+    gateway,
+    active,
+    task.scene,
+    task.apparel,
+    task.brief.description,
+  ]);
   useEffect(() => {
-    if (!(gateway instanceof HttpCommerceGateway)) return;
+    if (!active || !(gateway instanceof HttpCommerceGateway)) return;
     const batch: Request[] = JSON.parse(signature);
     const cache = current.current,
       running = inFlight.current;
     const wanted = new Set(batch.map((b) => b.key));
     for (const key of Object.keys(cache)) if (!wanted.has(key)) delete cache[key];
-    const active = priority.current;
-    batch.sort((a, b) => Number(b.slotId === active) - Number(a.slotId === active));
+    const selectedSlot = priority.current;
+    batch.sort((a, b) => Number(b.slotId === selectedSlot) - Number(a.slotId === selectedSlot));
     let started = false;
     const load = async ({ slotId, generationId, frame }: Request): Promise<Proof> => {
       try {
@@ -129,7 +145,7 @@ export function useProofs(
       queue.current = undefined;
       clearTimeout(timeout);
     };
-  }, [gateway, task.id, task.revision, format, signature, attempt]);
+  }, [gateway, task.id, task.revision, format, signature, attempt, active]);
   const retryProof = (item: Output) => {
     if (!item.frame || !item.image) return;
     const key = proofKey(frameKey(root, item), format, item.frame);
