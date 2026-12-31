@@ -3,7 +3,8 @@ import {
 } from '@zimage/domain';
 
 import { decodeRaster, RASTER_LIMITS, withRasterWork } from '../images/raster-engine';
-import type { RasterFormat } from '../images/raster-header';
+import { inspectRaster, type RasterFormat } from '../images/raster-header';
+import { isolatedRaster, runImageTool } from '../native/image-tool';
 import { ApiRouteError } from '@/server/api-error';
 
 interface ReferenceUploadInput {
@@ -38,10 +39,15 @@ export async function validateReferenceUpload(input: ReferenceUploadInput) {
   }
 
   try {
-    const { meta: metadata } = await withRasterWork(() => decodeRaster(input.bytes, {
-      ...RASTER_LIMITS, maxBytes: MAX_UPLOAD_BYTES, maxEdge: MAX_REFERENCE_EDGE,
-      expectedFormat: input.mimeType.slice(6) as RasterFormat,
-    }));
+    const limits = { ...RASTER_LIMITS, maxBytes: MAX_UPLOAD_BYTES, maxEdge: MAX_REFERENCE_EDGE,
+      expectedFormat: input.mimeType.slice(6) as RasterFormat };
+    const metadata = await withRasterWork(async () => {
+      if (!isolatedRaster()) return (await decodeRaster(input.bytes, limits)).meta;
+      const header = inspectRaster(input.bytes, limits);
+      if ((await runImageTool('validate', input.bytes, header, 2)).toString() !== 'OK')
+        throw invalidUpload('参考图无法安全解码。');
+      return header;
+    });
     return {
       extension: extension === 'jpeg' ? 'jpg' : extension,
       height: metadata.height,

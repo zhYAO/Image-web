@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decodeRaster, fitInsideRaster, orientRaster, RASTER_LIMITS, withRasterWork, writeRaster } from '../images/raster-engine';
-import type { RasterFormat } from '../images/raster-header';
+import { isolatedRaster, runImageTool } from '../native/image-tool';
+import { inspectRaster, type RasterFormat } from '../images/raster-header';
 import { recentlyUploaded } from '../assets/recent-uploads';
 import { ApiRouteError } from '../api-error';
 import { assertActiveBusinessSession } from '../session-access';
@@ -33,7 +34,10 @@ export async function loadOwnedAnalysisReferences(admin:SupabaseClient,userId:st
   total+=source.data.size; if(total>30*1024*1024) throw Error('analysis_input_too_large');
   const file = source.data;
   const bytes = await withRasterWork(async () => {
-   const { pixels, meta } = await decodeRaster(new Uint8Array(await file.arrayBuffer()), { ...RASTER_LIMITS, maxBytes:MAX_UPLOAD_BYTES, expectedFormat:row.mime_type.slice(6) as RasterFormat });
+   const input = new Uint8Array(await file.arrayBuffer());
+   const limits = { ...RASTER_LIMITS, maxBytes:MAX_UPLOAD_BYTES, expectedFormat:row.mime_type.slice(6) as RasterFormat };
+   if (isolatedRaster()) return runImageTool('analysis', input, inspectRaster(input, limits), 4*1024*1024, {side:maxSide});
+   const { pixels, meta } = await decodeRaster(input, limits);
    return writeRaster(fitInsideRaster(orientRaster(pixels,meta.orientation),maxSide,maxSide,false),'png');
   });
   normalized+=bytes.length;

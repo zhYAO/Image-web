@@ -1,5 +1,7 @@
 import { recentlyUploaded } from '../assets/recent-uploads';
 import { alignedMarks } from '../images/aligned-marks';
+import { isolatedRaster, runImageTool } from '../native/image-tool';
+import { inspectRaster } from '../images/raster-header';
 import { photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
@@ -70,19 +72,54 @@ function emphasis(map: Float32Array): SampleProfile['emphasis'] {
   return (['upper', 'middle', 'lower'] as const)[bands.indexOf(max)];
 }
 
+// Both decoders sample the same source coordinates. The constrained host
+// returns only the requested pixels, plus a hash of all oriented RGBA rows.
+async function samplePixels(owner: string, bytes: Uint8Array, region: ProductRegion) {
+  const limits = { ...RASTER_LIMITS, maxBytes: MAX_UPLOAD_BYTES };
+  const info = inspectRaster(bytes, limits);
+  const width = info.orientation >= 5 ? info.height : info.width;
+  const height = info.orientation >= 5 ? info.width : info.height;
+  const seed = owner + JSON.stringify([region.x, region.y, region.w, region.h]) + width + 'x' + height;
+  const axis = (n: number, start: number, span: number) =>
+    Array.from({ length: 80 }, (_, i) => Math.min(n - 1, Math.floor(start * n + (span * n * (i + 0.5)) / 80)));
+  const xs = axis(width, region.x, region.w);
+  const ys = axis(height, region.y, region.h);
+  const all = region.w === 1 && region.h === 1 && !region.x && !region.y;
+  if (!isolatedRaster()) {
+    const { pixels, meta } = await decodeRaster(bytes, limits);
+    const source = orientRaster(pixels, meta.orientation);
+    const fingerprint = createHash('sha256').update(seed).update(source.data).digest('hex').slice(0, 32);
+    const data = new Uint8ClampedArray(80 * 80 * 4);
+    for (let j = 0; j < 80; j++)
+      for (let i = 0; i < 80; i++) {
+        const offset = (ys[j]! * width + xs[i]!) * 4;
+        data.set(source.data.subarray(offset, offset + 4), (j * 80 + i) * 4);
+      }
+    return { width, height, data, fingerprint, marks: all ? alignedMarks(source) : undefined };
+  }
+  const grids = [[xs, ys]];
+  const scale = Math.min(1, 832 / Math.max(width, height));
+  const w = Math.floor(width * scale), h = Math.floor(height * scale);
+  const coordinates = (n: number) => Array.from({ length: n }, (_, i) => Math.floor((i + 0.5) / scale));
+  const marksNeeded = all && Math.min(w, h) >= 160;
+  if (marksNeeded) grids.push([coordinates(w), coordinates(h)]);
+  const end = 16 + 80 * 80 * 4;
+  const total = end + (marksNeeded ? w * h * 4 : 0);
+  const output = await runImageTool('sample', bytes, info, total, { seed, grids });
+  if (output.length !== total) throw temporary();
+  const fingerprint = output.toString('hex', 0, 16);
+  const data = output.subarray(16, end);
+  const marks = marksNeeded ? alignedMarks({
+    width: w, height: h, data: new Uint8ClampedArray(output.buffer, output.byteOffset + end, w * h * 4),
+  }) : undefined;
+  return { width, height, data, fingerprint, marks };
+}
+
 /** Photograph observations only. Never infer an SKU, readable text, function,
  * transparency of the product, or a material claim from these measurements. */
 export function measureSample(owner: string, bytes: Uint8Array, region: ProductRegion = whole) {
   return withRasterWork(async () => {
-    const { pixels, meta } = await decodeRaster(bytes, { ...RASTER_LIMITS, maxBytes: MAX_UPLOAD_BYTES });
-    const { width, height, data } = orientRaster(pixels, meta.orientation);
-    const fingerprint = createHash('sha256')
-      .update(owner)
-      .update(JSON.stringify([region.x, region.y, region.w, region.h]))
-      .update(width + 'x' + height)
-      .update(data)
-      .digest('hex')
-      .slice(0, 32);
+    const { width, height, data, fingerprint, marks } = await samplePixels(owner, bytes, region);
     const sw = region.w * width,
       sh = region.h * height;
     const tones: Record<Tone, number> = { neutral: 0, warm: 0, cool: 0, green: 0, violet: 0 };
@@ -103,9 +140,7 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
     const map = new Float32Array(80 * 80);
     for (let j = 0; j < 80; j++)
       for (let i = 0; i < 80; i++) {
-        const x = Math.min(width - 1, Math.floor(region.x * width + (sw * (i + 0.5)) / 80));
-        const y = Math.min(height - 1, Math.floor(region.y * height + (sh * (j + 0.5)) / 80));
-        const k = (y * width + x) * 4;
+        const k = (j * 80 + i) * 4;
         const r = data[k]!,
           g = data[k + 1]!,
           b = data[k + 2]!,
@@ -170,10 +205,7 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
       structure,
       palette,
       geometry: photoGeometry(map, sw, sh),
-      marks:
-        region.w === 1 && region.h === 1 && !region.x && !region.y
-          ? alignedMarks({ width, height, data })
-          : undefined,
+      marks,
       emphasis: emphasis(map),
       edgeColors: [...perimeter.entries()]
         .filter(([, weight]) => weight >= edge * 0.048)

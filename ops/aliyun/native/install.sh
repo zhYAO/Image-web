@@ -37,11 +37,12 @@ build_id=$(cat "$release/apps/web/.next/BUILD_ID")
 base=(systemd-run -q --collect --wait --pipe -p "User=$name" -p "Group=$name" -p NoNewPrivileges=yes
   -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict -p MemoryMax=168M -p MemorySwapMax=32M
   -p CPUQuota=50% -p TimeoutStopSec=15 -p RuntimeMaxSec=150 -p "WorkingDirectory=$release/apps/web")
+"${base[@]}" /usr/bin/python3 -IB scripts/native-raster.py --check
 "${base[@]}" -p "EnvironmentFile=$etc/bootstrap.env" "$node" scripts/native-migrate.mjs
 "${base[@]}" -p "EnvironmentFile=$etc/runtime.env" "$node" scripts/native-admin.mjs check
 
 unit() {
-  local suffix=$1 program=$2 heap=$3 high=$4 max=$5
+  local suffix=$1 program=$2 heap=$3 max=$4
   local target="/etc/systemd/system/$name$suffix.service"
   if [[ -e "$target" ]]; then grep -Fqx "# Managed by ZImage native $name" "$target"; fi
   test ! -L "$target"
@@ -63,14 +64,19 @@ EnvironmentFile=-$etc/network.env
 EnvironmentFile=-$etc/provider.env
 EnvironmentFile=-$etc/features.env
 EnvironmentFile=$root/current-id.env
-ExecStart=$node --max-old-space-size=$heap $program
+Environment=ZIMAGE_NATIVE_PYTHON=/usr/bin/python3
+Environment=ZIMAGE_NATIVE_API_MIB=$max
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
+ExecStart=$node --max-old-space-size=$heap --max-semi-space-size=4 $program
 Restart=on-failure
 RestartSec=8
 TimeoutStopSec=130
 UMask=0077
-MemoryHigh=${high}M
+# Host swappiness is zero. A lower MemoryHigh would stall the entire host
+# reclaiming anonymous pages that cannot be evicted. Admit work before decode.
 MemoryMax=${max}M
-MemorySwapMax=64M
+MemorySwapMax=0
+OOMPolicy=stop
 CPUQuota=65%
 TasksMax=48
 Nice=8
@@ -100,8 +106,8 @@ UNIT
   chmod 0644 "$target.new"
   mv -T "$target.new" "$target"
 }
-unit '' server.js 180 268 336
-unit '-worker' scripts/native-worker.cjs 112 164 224
+unit '' server.js 128 264
+unit '-worker' scripts/native-worker.cjs 108 184
 systemctl daemon-reload
 previous=$(readlink "$root/current" || true)
 activate() {

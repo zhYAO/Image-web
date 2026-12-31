@@ -10,6 +10,8 @@ import {
 } from '@zimage/domain';
 import { ApiRouteError } from '@/server/api-error';
 import { decodeRaster, RASTER_LIMITS, withRasterWork } from '../images/raster-engine';
+import { inspectRaster } from '../images/raster-header';
+import { isolatedRaster, runImageTool } from '../native/image-tool';
 import { profileOfAuthorizedRow } from '../commerce-analysis/sample';
 import { recentlyUploaded } from '../assets/recent-uploads';
 import { retouchAssets } from './retouch';
@@ -27,6 +29,10 @@ const expired = () =>
 
 export async function checkTransparentLogo(bytes: Uint8Array) {
   return withRasterWork(async () => {
+    if (isolatedRaster()) {
+      const meta = inspectRaster(bytes, { ...RASTER_LIMITS, maxBytes: MAX_UPLOAD_BYTES, expectedFormat: 'png' });
+      return meta.hasAlpha && (await runImageTool('logo', bytes, meta, 1)).toString() === '1';
+    }
     const { meta, pixels } = await decodeRaster(bytes, {
       ...RASTER_LIMITS,
       maxBytes: MAX_UPLOAD_BYTES,

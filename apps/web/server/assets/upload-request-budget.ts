@@ -1,4 +1,5 @@
 import { isReferenceSize, MAX_CONCURRENT_UPLOADS, MAX_UPLOAD_BYTES } from '@zimage/domain';
+import { requireImageCapacity } from '../native/image-tool';
 import { ApiRouteError } from '../api-error';
 import { MaintenanceError, trackFinalizer } from '../lifecycle/request-lifecycle';
 
@@ -138,6 +139,12 @@ export async function withUploadRequestBudget<T>(request: Request, handler: (bud
   if (state.activeUploads >= MAX_CONCURRENT_UPLOADS) {
     if (request.body && !request.body.locked) void trackFinalizer(async () => { try { await request.body!.cancel(); } catch { /* disconnected */ } });
     throw new UploadCapacityError();
+  }
+  try {
+    requireImageCapacity(43 * (state.activeUploads + 1));
+  } catch (error) {
+    if (request.body && !request.body.locked) void trackFinalizer(async () => { await request.body!.cancel().catch(() => {}); });
+    throw error;
   }
   state.activeUploads++;
   const budget = new UploadRequestBudget(request, () => { state.activeUploads--; });

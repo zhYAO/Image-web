@@ -7,16 +7,19 @@ export const MAX_RASTER_PIXELS = 36_000_000;
 export const MAX_RASTER_EDGE = 16_384;
 export const RASTER_LIMITS = { maxBytes: MAX_RASTER_BYTES, maxPixels: MAX_RASTER_PIXELS, maxEdge: MAX_RASTER_EDGE };
 
-let active = false;
-const waiters: Array<() => void> = [];
+// Route bundles have separate module caches. Use one process-wide admission
+// gate, including for the short-lived native image processes.
+const shared = globalThis as typeof globalThis & { __zimageRaster?: {active:boolean; waiters:Array<() => void>} };
+const gate = shared.__zimageRaster ??= { active:false, waiters:[] };
 export async function withRasterWork<T>(work: () => Promise<T>): Promise<T> {
-  if (active) {
+  const {waiters} = gate;
+  if (gate.active) {
     if (waiters.length >= 2) throw new Error('image_worker_busy');
     await new Promise<void>(resolve => waiters.push(resolve));
-  } else active = true;
+  } else gate.active = true;
   try { return await work(); } finally {
     const next = waiters.shift();
-    if (next) next(); else active = false;
+    if (next) next(); else gate.active = false;
   }
 }
 

@@ -14,6 +14,7 @@ cp -R apps/web/public "$work/apps/web/public"
 mkdir -p "$work/ops/aliyun/native" "$work/supabase" "$work/apps/web/scripts"
 cp -R supabase/migrations "$work/supabase/"
 cp -R ops/aliyun/native/{bootstrap.sql,migrations} "$work/ops/aliyun/native/"
+cp apps/web/scripts/native-raster.py "$work/apps/web/scripts/"
 node apps/web/scripts/build-native-tools.mjs "$work/apps/web/scripts"
 if [[ "${2:-}" = "--qa" ]]; then
   apps/web/node_modules/.bin/esbuild apps/web/scripts/native-integration.mjs --platform=node --target=node24 \

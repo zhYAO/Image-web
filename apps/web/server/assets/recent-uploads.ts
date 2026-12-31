@@ -14,6 +14,9 @@ const key = (row: ObjectKey) => JSON.stringify([
 ]);
 
 export function rememberUpload(row: ObjectKey & Pick<Upload, 'upload_expires_at'>, file: File) {
+  // Native files are already local. Rely on the OS page cache instead of
+  // pinning duplicate uploads in the Next.js heap on a small server.
+  if (process.env.ZIMAGE_BACKEND === 'native') return;
   if (row.mime_type === file.type && row.size_bytes === file.size)
     files.put(key(row), file, Date.parse(row.upload_expires_at));
 }
