@@ -68,6 +68,7 @@ Environment=ZIMAGE_NATIVE_PYTHON=/usr/bin/python3
 Environment=ZIMAGE_NATIVE_API_MIB=$max
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 ExecStart=$node --max-old-space-size=$heap --max-semi-space-size=4 $program
+SuccessExitStatus=143
 Restart=on-failure
 RestartSec=8
 TimeoutStopSec=130

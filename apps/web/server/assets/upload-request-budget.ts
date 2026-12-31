@@ -96,12 +96,15 @@ export class UploadRequestBudget {
         this.reader = undefined;
       }
       if (!total) throw invalid('请选择一张参考图。');
-      const bytes = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      // Only bounded bytes reach the multipart parser. Content-Length is never
-      // the enforcement mechanism, and a second file cannot expand the budget.
-      return new Response(bytes, { headers: { 'content-type': contentType } }).formData();
+      // Only checked chunks reach the parser. A stream avoids allocating a
+      // second full-size buffer and having Response clone that buffer again.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const chunk of chunks) controller.enqueue(chunk);
+          controller.close();
+        },
+      });
+      return new Response(body, { headers: { 'content-type': contentType } }).formData();
     });
   }
 

@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  imageWorkMiB,
+  canDecode,
+  withDecoderSlot,
+} from "@/server/native/image-tool";
 import { validateReferenceUpload } from "@/server/assets/reference-upload-service";
 import { measureSample } from "@/server/commerce-analysis/sample";
 import { checkTransparentLogo } from "@/server/commerce/commerce-inputs";
@@ -25,6 +30,57 @@ it("fails closed without starting an unbounded fallback when the configured deco
     status: 503,
     retryable: true,
   });
+});
+
+it("admits the observed PNG at its measured cgroup usage while protecting reserved memory", () => {
+  const png = {
+    format: "png" as const,
+    width: 3204,
+    height: 4272,
+    orientation: 1,
+    hasAlpha: true,
+  };
+  const extra = imageWorkMiB("validate", png, 7037808, 2);
+  expect(extra).toBeGreaterThan(73);
+  expect(canDecode(extra, 162.3, 264, 329)).toBe(true);
+  expect(canDecode(extra, 182, 264, 329)).toBe(false);
+  expect(canDecode(extra, 142, 264, 292)).toBe(false);
+  expect(canDecode(extra, NaN, 264, 500)).toBe(false);
+  expect(canDecode(extra, 90, Infinity, 360)).toBe(false);
+  expect(imageWorkMiB("sample", png, 7037808, 2600000)).toBeGreaterThan(extra);
+  expect(
+    imageWorkMiB("validate", { ...png, format: "webp" }, 7037808, 2),
+  ).toBeGreaterThan(extra);
+});
+
+it("serializes native decoders under a memory limit and releases the slot on errors", async () => {
+  enable("/isolated/test");
+  vi.stubEnv("ZIMAGE_NATIVE_API_MIB", "264");
+  const order: string[] = [];
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = withDecoderSlot(async () => {
+    order.push("start");
+    await blocked;
+    order.push("fail");
+    throw new Error("bad image");
+  });
+  const second = withDecoderSlot(async () => {
+    order.push("next");
+    return 42;
+  });
+  await expect(withDecoderSlot(async () => 0)).rejects.toMatchObject({
+    status: 503,
+    retryable: true,
+  });
+  expect(order).toEqual(["start"]);
+  release();
+  await expect(first).rejects.toThrow("bad image");
+  expect(await second).toBe(42);
+  expect(order).toEqual(["start", "fail", "next"]);
+  expect(await withDecoderSlot(async () => 9)).toBe(9);
 });
 
 describe.runIf(python)("isolated native image tool", () => {
