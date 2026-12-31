@@ -31,6 +31,7 @@ export function database() {
   const pool = new Pool({
     connectionString: value,
     application_name: "zimage-native",
+    options: "-c timezone=UTC",
     max: 4,
     connectionTimeoutMillis: 4000,
     idleTimeoutMillis: 15000,

@@ -64,10 +64,11 @@ async function test() {
   const {
     rows: [server],
   } = await transaction(service, (db) =>
-    db.query("select current_database() as name,current_user as role"),
+    db.query("select current_database() as name,current_user as role,current_setting('TimeZone') as zone"),
   );
   assert.equal(server.name, url.pathname.slice(1));
   assert.equal(server.role, "service_role");
+  assert.equal(server.zone, "UTC");
   const admin = nativeAdmin();
   const a = await register(),
     b = await register();
