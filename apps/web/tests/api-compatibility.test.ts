@@ -26,7 +26,7 @@ const amendments = JSON.parse(readFileSync(`${root}/doc/separation/api-source-am
   routes: { path: string; source: string; beforeSha256: string; afterSha256: string; reason: string }[];
 };
 const publicRuntime = ['/api/public-config', '/api/meta'];
-const additions = [...publicRuntime, '/api/creation-library', '/api/creative-tasks/retouch'];
+const additions = [...publicRuntime, '/api/creation-library', '/api/creative-tasks/retouch', '/api/assets/{id}/content'];
 const retainedRoutes = baseline.routes.filter(route => !amendments.retiredRoutes.includes(route.path));
 const normalize = (path: string) => path.replace(/\[([^\]]+)\]/g, '{$1}');
 const document = buildOpenApiDocument();
@@ -90,8 +90,12 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
     const actual = Object.entries(wire.paths).flatMap(([path, methods]) =>
       Object.keys(methods as object).map(method => `${method.toUpperCase()} ${path}`)).sort();
     expect(actual).toEqual(expected);
-    expect(Object.keys(wire.paths)).toHaveLength(55);
-    expect(actual).toHaveLength(65);
+    expect(Object.keys(wire.paths)).toHaveLength(56);
+    const asset = wire.paths['/api/assets/{id}/content'].get;
+    expect(asset['x-auth-policy']).toBe('expiring-object-signature');
+    expect(asset['x-cache-control']).toBe('private, no-store');
+    expect(asset.parameters.filter((p: { in: string }) => p.in === 'query').map((p: { name: string }) => p.name)).toEqual(['expires', 'signature']);
+    expect(actual).toHaveLength(66);
   });
 
   it('detects source additions and method drift independently of the OpenAPI inventory', () => {
@@ -100,7 +104,7 @@ describe('explicit API inventory (source evidence, not HTTP acceptance)', () => 
       `${method} ${normalize(file.slice(`${root}/apps/web/app`.length).replace(/\/route\.ts$/, ''))}`));
     const expected = retainedRoutes.flatMap(route => route.methods.map(method => `${method} ${normalize(route.path)}`))
       .concat(additions.map(path => `GET ${path}`), ['POST /api/generations/asset-urls','POST /api/commerce-analysis','POST /api/creative-tasks/observe','GET /api/commerce-packages','POST /api/commerce-packages']);
-    expect(files).toHaveLength(55);
+    expect(files).toHaveLength(56);
     expect(actual.sort()).toEqual(expected.sort());
   });
 

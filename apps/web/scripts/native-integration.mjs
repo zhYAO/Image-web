@@ -201,6 +201,20 @@ async function test() {
     ).data,
     null,
   );
+  const download = bucket.download(
+    path,
+    {},
+    { signal: AbortSignal.timeout(20000) },
+  );
+  const cold = await download.catch(() => null);
+  assert.ok(cold?.data);
+  assert.deepEqual(Buffer.from(await cold.data.arrayBuffer()), bytes);
+  assert.equal((await download).data, cold.data);
+  const streamed = await bucket.download(path).asStream();
+  assert.deepEqual(
+    Buffer.from(await new Response(streamed.data).arrayBuffer()),
+    bytes,
+  );
   const signed = await bucket.createSignedUrl(path, 60);
   assert.equal(signed.error, null);
   const link = new URL(signed.data.signedUrl),

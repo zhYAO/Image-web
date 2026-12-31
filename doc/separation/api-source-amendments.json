@@ -18,8 +18,8 @@
       "path": "/api/uploads",
       "source": "apps/web/app/api/uploads/route.ts",
       "beforeSha256": "66ad3c251ab5adc663ccd1ecd948d8ea1ce416d5ca05d97e07bf9793cdab0c66",
-      "afterSha256": "f11ea4dff00fdb081fc3834fd02fd2f21c8510843bbeabc3f985910831709ece",
-      "reason": "Bound uploads before parsing. Reuse an existing unexpired upload only for the same authenticated owner, session, draft, metadata and bytes. Preserve existing upload intents and cleanup."
+      "afterSha256": "5fc4349bdda85f1f5aca2117fbd475cc169c82f91c94468398d82b30c97f846a",
+      "reason": "Bound uploads before parsing. Reuse an existing unexpired upload only for the same authenticated owner, session, draft, metadata and bytes. Preserve existing upload intents and cleanup. Remember the immutable upload bytes for a short bounded interval after finalizing a grouped write. All later reads revalidate owner, session, object and expiry."
     },
     {
       "path": "/api/creative-tasks/mock-apparel-render",
@@ -46,8 +46,8 @@
       "path": "/api/creative-tasks/[id]/download",
       "source": "apps/web/app/api/creative-tasks/[id]/download/route.ts",
       "beforeSha256": "015025ea26a281a72bee3bdb8331e8b4e79eeafded9392e0b637beca06b7df82",
-      "afterSha256": "5b8981538a1878c5a88ae59efb9d01ecf4cdc456657736c5f7a6125f54c5ee80",
-      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals. Use the same framing for proof and download. Only unlocked apparel fabric slots without a logo allow detail fit from version 8. Marked regions default to contain from version 13 while still allowing an explicit detail fit on eligible slots. For marked apparel macros from version 16, extend only smooth tones and leave high-contrast margins white on contain exports. The private rendering flag is never a request field. Recheck authorization and expiry on every apparel request. Reuse source bytes only for the current selected result. Keep separately authorized older exports on fresh reads. Bound active apparel transfers to 90s per request and stop after 20s without progress."
+      "afterSha256": "bfe914eb4d991172eb3132e7812603f14a7ddaf8e0dd7264704c1b95227b0582",
+      "reason": "Return the selected GPT crop at its requested ratio. Revalidate membership, selection and asset expiry on each private quick-set preview or ZIP. Reuse short-lived source bytes without adding preview exports. Adds owner-checked proof rendering, per-slot fit and stable partial export ordinals. Use the same framing for proof and download. Only unlocked apparel fabric slots without a logo allow detail fit from version 8. Marked regions default to contain from version 13 while still allowing an explicit detail fit on eligible slots. For marked apparel macros from version 16, extend only smooth tones and leave high-contrast margins white on contain exports. The private rendering flag is never a request field. Recheck authorization and expiry on every apparel request. Reuse source bytes only for the current selected result. Keep separately authorized older exports on fresh reads. Bound active apparel transfers to 90s per request and stop after 20s without progress. On native deployments use a fresh bounded private stream for safe export after authorization to avoid a signed URL round trip."
     },
     {
       "path": "/api/creative-batches/[id]/download",

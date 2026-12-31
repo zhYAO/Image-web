@@ -275,7 +275,8 @@ export function nativeBucket(bucket: string) {
             [bucket, checked(bucket, path)],
           ),
         );
-        if (!rows[0]) throw new Error("Missing object");
+        if (!rows[0])
+          throw Object.assign(new Error("Missing object"), { code: "ENOENT" });
         return { file: await openStored(rows[0]), metadata: rows[0].metadata };
       };
       const blob = async () => {
@@ -298,15 +299,39 @@ export function nativeBucket(bucket: string) {
           } finally {
             await file.close();
           }
-        } catch {
-          return failed;
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === "ENOENT"
+            ? {
+                data: null,
+                error: {
+                  message: "object_not_found",
+                  status: 404,
+                  statusCode: 404,
+                },
+              }
+            : failed;
         }
       };
+      // A stream consumer must not allocate a second, unused copy of the
+      // original. Only materialize a Blob when a promise method is used.
+      let pending: ReturnType<typeof blob> | undefined;
+      const read = () => (pending ??= blob());
+      type Result = Awaited<ReturnType<typeof blob>>;
       return {
-        then: (
-          resolve: (value: Awaited<ReturnType<typeof blob>>) => unknown,
-          reject: (err: unknown) => unknown,
-        ) => blob().then(resolve, reject),
+        then<R = Result, E = never>(
+          resolve?: ((value: Result) => R | PromiseLike<R>) | null,
+          reject?: ((err: unknown) => E | PromiseLike<E>) | null,
+        ) {
+          return read().then(resolve, reject);
+        },
+        catch<E = never>(
+          reject?: ((err: unknown) => E | PromiseLike<E>) | null,
+        ) {
+          return read().catch(reject);
+        },
+        finally(done?: (() => void) | null) {
+          return read().finally(done);
+        },
         async asStream() {
           try {
             const { file } = await load();

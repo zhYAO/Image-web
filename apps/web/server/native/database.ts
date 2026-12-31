@@ -108,23 +108,31 @@ export async function transaction<T>(
   }
 }
 
+// Only machine-readable reasons explicitly raised by the business functions
+// cross the adapter. Driver diagnostics can contain SQL, names and user data.
+const statusByCode = new Map<string, number>([
+  ["22023", 400],
+  ["23514", 400],
+  ["P0001", 400],
+  ["42501", 403],
+  ["23503", 409],
+  ["23505", 409],
+  ["40001", 409],
+  ["PGRST116", 406],
+]);
+
 export function failure(reason: unknown) {
   const error = reason as { code?: string; message?: string };
   const code = error?.code ?? "native_unavailable";
   const message =
-    code === "P0001" && /^[a-zA-Z0-9_:-]{1,96}$/.test(error.message ?? "")
+    statusByCode.has(code) &&
+    /^(?:[a-z][a-z0-9_]{1,95}|(?:feature_disabled|preview_quota_exceeded):[a-z_]{1,48})$/.test(
+      error.message ?? "",
+    )
       ? error.message!
       : code;
   const status =
-    message === "unauthorized"
-      ? 401
-      : code === "23505"
-        ? 409
-        : code === "42501"
-          ? 403
-          : code === "P0001"
-            ? 400
-            : 503;
+    message === "unauthorized" ? 401 : (statusByCode.get(code) ?? 503);
   if (status === 503)
     console.warn(
       "[native] database operation unavailable",

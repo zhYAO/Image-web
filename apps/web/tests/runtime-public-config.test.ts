@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as route from '../app/api/public-config/route';
 import * as supabaseEnvironment from '../lib/supabase/env';
+import * as nativeSettings from '../server/native/settings';
 import * as runtimePublicConfig from '../server/runtime/public-config';
 import { readRuntimePublicConfig } from '../server/runtime/public-config';
 
@@ -48,7 +49,7 @@ async function compileModule<Exports>(relativePath: string, definitions: Record<
         target: 'node',
         entry: join(directory, 'entry.cjs'),
         output: { path: directory, filename: 'fixture.cjs', library: { type: 'commonjs2' } },
-        externals: ['@zimage/domain', '../../lib/supabase/env', './public-config'],
+        externals: ['@zimage/domain', '../../lib/supabase/env', '../native/settings', './public-config'],
         plugins: [new bundledWebpack.webpack.DefinePlugin(definitions)],
         optimization: { minimize: false },
         devtool: false,
@@ -61,6 +62,7 @@ async function compileModule<Exports>(relativePath: string, definitions: Record<
     const dependencies: Record<string, unknown> = {
       '@zimage/domain': domain,
       '../../lib/supabase/env': supabaseEnvironment,
+      '../native/settings': nativeSettings,
       './public-config': runtimePublicConfig,
     };
     const compiledModule = { exports: {} };
