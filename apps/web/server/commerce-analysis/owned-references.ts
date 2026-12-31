@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decodeRaster, fitInsideRaster, orientRaster, RASTER_LIMITS, withRasterWork, writeRaster } from '../images/raster-engine';
 import type { RasterFormat } from '../images/raster-header';
+import { recentlyUploaded } from '../assets/recent-uploads';
 import { ApiRouteError } from '../api-error';
 import { assertActiveBusinessSession } from '../session-access';
 import { commerceAnalysisRequestSchema, isReferenceMime, isReferenceSize, MAX_UPLOAD_BYTES } from '@zimage/domain';
@@ -26,7 +27,8 @@ export async function loadOwnedAnalysisReferences(admin:SupabaseClient,userId:st
  const results=[]; let total=0,normalized=0;
  for(const {ref,row} of references) {
   if (Date.parse(row.upload_expires_at) <= Date.now()) throw Error('reference_expired_or_forbidden');
-  const source=await admin.storage.from('uploads').download(row.storage_path);
+  const local = recentlyUploaded(row);
+  const source = local ? { data: local, error: null } : await admin.storage.from('uploads').download(row.storage_path);
   if(source.error || !source.data || !isReferenceSize(source.data.size)) throw Error('reference_unavailable');
   total+=source.data.size; if(total>30*1024*1024) throw Error('analysis_input_too_large');
   const file = source.data;

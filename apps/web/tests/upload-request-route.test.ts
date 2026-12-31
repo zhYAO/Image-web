@@ -115,3 +115,27 @@ it('holds the real upload route and slot until Storage finalization completes', 
   await vi.waitFor(() => expect(getUploadBudgetState().activeUploads).toBe(0));
   expect(getDrainState().counters.activeMutations).toBe(before);
 });
+
+it('hands off confirmed immutable bytes only to the authorized upload and drops them promptly', async () => {
+  const { recentlyUploaded } = await import('@/server/assets/recent-uploads');
+  let stored: Record<string, unknown> = {};
+  const client = mocks.admin();
+  client.from = () => ({ insert: (value: Record<string, unknown>) => {
+    stored = { ...value, upload_expires_at: new Date(Date.now() + 600_000).toISOString() };
+    return { select: () => ({ single: async () => ({ data: stored }) }) };
+  } });
+  const ready = () => ({ ...stored, status: 'active', write_state: 'ready', storage_bucket: 'uploads' }) as Parameters<typeof recentlyUploaded>[0];
+  mocks.intent.mockImplementation(async () => { expect(recentlyUploaded(ready())).toBeUndefined(); });
+  expect((await POST(upload(new Uint8Array([42]), undefined, crypto.randomUUID()))).status).toBe(201);
+  const row = ready();
+  const file = recentlyUploaded(row);
+  expect(new Uint8Array(await file!.arrayBuffer())).toEqual(new Uint8Array([42]));
+  for (const patch of [
+    { user_id: crypto.randomUUID() }, { session_id: crypto.randomUUID() }, { status: 'expired' },
+    { write_state: 'pending' }, { storage_bucket: 'generated' }, { storage_path: 'wrong' },
+    { mime_type: 'image/jpeg' }, { size_bytes: 2 }, { id: crypto.randomUUID() },
+    { upload_expires_at: '2000-01-01' }, { upload_expires_at: 'not-a-date' },
+  ]) expect(recentlyUploaded({ ...row, ...patch })).toBeUndefined();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 90_001);
+  expect(recentlyUploaded(row)).toBeUndefined();
+});

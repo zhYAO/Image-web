@@ -98,7 +98,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       // The export RPC can authorize a previous result. Share bytes with
       // previews only for a current selection, never for historical exports.
-      const currentApparel = apparel && selectedSetImage(task, slot.id)?.generationId === item.generationId;
+      const current = generation.status === 'succeeded' && task.id === id && task.revision === input.revision &&
+        selectedSetImage(task, slot.id)?.generationId === item.generationId;
       let source: Uint8Array;
       if (input.safeExport && origin) {
         const signed = await admin.storage.from('generated').createSignedUrl(generation.storage_path, 60);
@@ -108,12 +109,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
         source = await readCommerceSafeSource(response);
-      } else if (proof || currentApparel || (listing && (input.mode === 'preview' || input.mode === 'zip'))) {
+      } else if (current) {
         source = await readDeliverySource(admin, generation.storage_path, userId, task.id, item.generationId, apparel ? readUntil : undefined);
       } else {
         source = await downloadExportSource(admin, generation.storage_path, apparel ? readUntil : undefined);
       }
-      if (apparel && generation.asset_expires_at && Date.parse(generation.asset_expires_at) <= Date.now()) {
+      if (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now())) {
         discardDeliverySource(source);
         throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
       }

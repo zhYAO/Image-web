@@ -310,6 +310,34 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     assertNoExternalWritesOrGeneration();
   });
 
+  it('reuses only a current verified product proof for single, ZIP and long exports without skipping any authorization', async () => {
+    const row = { storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01' };
+    boundary.generation.mockResolvedValue({ error: null, data: row });
+    task.scene = 'product-main';
+    task.slotHashes[ids.slot] = 'synthetic';
+    const read = (mode: string) => POST(request({ ...preview, mode }), context());
+    const original = await read('proof');
+    expect(original.status).toBe(200);
+    const one = await read('single');
+    expect(one.status).toBe(200);
+    expect(Buffer.from(await one.arrayBuffer())).toEqual(Buffer.from(await original.arrayBuffer()));
+    for (const mode of ['zip', 'long']) expect((await read(mode)).status).toBe(200);
+    expect(boundary.generation).toHaveBeenCalledTimes(4);
+    expect(boundary.rpc.mock.calls.map(([, args]) => args.p_operation)).toEqual([
+      'get', 'get', 'export', 'get', 'export', 'get', 'export',
+    ]);
+    expect(boundary.direct).toHaveBeenCalledTimes(1);
+    // The export RPC can authorize an older snapshot. Do not use a prior warm entry.
+    task.selections = [];
+    expect((await read('single')).status).toBe(200);
+    expect(boundary.direct).toHaveBeenCalledTimes(2);
+    row.asset_expires_at = '2020-01-01';
+    expect((await read('zip')).status).toBe(410);
+    expect(boundary.direct).toHaveBeenCalledTimes(2);
+    assertNoExternalWritesOrGeneration();
+  });
+
   it('rechecks access for every focus change while reading the selected raw object only once', async () => {
     const row = { storage_bucket: 'generated', storage_path: crypto.randomUUID() + '.png',
       status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01' };

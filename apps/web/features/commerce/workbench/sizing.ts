@@ -1,3 +1,4 @@
+import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
 import { filledSizeRows, hasSizing, sizingSchema, type Sizing, type CommerceGateway } from '@zimage/domain';
 
 export type SizeData = Sizing & { productName?: string; color?: string };
@@ -27,6 +28,8 @@ export async function originalBlob(gateway: CommerceGateway, id: string) {
   for (const refresh of [false, true]) {
     const source = await gateway.referenceUrl?.(id, refresh);
     if (source?.expired || !source?.url) throw Error('原图已过期，请补传服装照片再排版。');
+    const local = gateway instanceof HttpCommerceGateway && gateway.localReference(id, source.url);
+    if (local) return local;
     const response = await fetch(source.url, {
       credentials: 'omit',
       signal: AbortSignal.timeout(30_000),

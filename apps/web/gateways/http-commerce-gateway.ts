@@ -1,3 +1,4 @@
+import { TemporaryImageCache } from '@/lib/temporary-image-cache';
 import { assetUrlBatcher } from './asset-url-batcher';
 import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
@@ -44,6 +45,7 @@ export class HttpCommerceGateway implements CommerceGateway {
   >();
   private readonly referenceCache = new Map<string, { url: string; validUntil: number }>();
   private readonly referenceRequests = new Map<string, Promise<{ url?: string; expired: boolean }>>();
+  private readonly uploads = new TemporaryImageCache(16, 24 * 1024 * 1024, 300_000);
   private assetEpoch = 0;
   readonly apparel: HttpApparelGateway;
   constructor(private readonly json: JsonRequest, private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init), readonly assertOwnerCurrent: () => void = () => undefined) {
@@ -170,8 +172,10 @@ export class HttpCommerceGateway implements CommerceGateway {
     this.assertOwnerCurrent();
     // A failed image or a revoked upload must not be served to a concurrent
     // preview while its replacement URL is being checked.
-    if (refresh) this.referenceCache.delete(referenceId);
-    else {
+    if (refresh) {
+      this.referenceCache.delete(referenceId);
+      this.uploads.delete(referenceId);
+    } else {
       const cached = this.referenceCache.get(referenceId);
       if (cached && cached.validUntil > Date.now()) return { url: cached.url, expired: false };
     }
@@ -203,8 +207,16 @@ export class HttpCommerceGateway implements CommerceGateway {
     this.referenceRequests.set(referenceId, request);
     return request;
   }
+  // Only return the uploaded bytes alongside a currently valid, owner-checked
+  // signature. The normal reference lookup still handles revocation and expiry.
+  localReference(id: string, verifiedUrl: string) {
+    this.assertOwnerCurrent();
+    const signed = this.referenceCache.get(id);
+    if (signed?.url === verifiedUrl && signed.validUntil > Date.now()) return this.uploads.get(id);
+  }
   clearAssetCache() {
     this.signAsset.cancel();
+    this.uploads.clear();
     this.assetEpoch++;
     this.assetCache.clear(); this.assetRequests.clear();
     this.referenceCache.clear(); this.referenceRequests.clear();
@@ -250,16 +262,26 @@ export class HttpCommerceGateway implements CommerceGateway {
         message: "请重新选择商品图片。",
         retryable: false,
       });
+    this.assertOwnerCurrent();
+    const epoch = this.assetEpoch;
+    const active = () => {
+      this.assertOwnerCurrent();
+      if (epoch !== this.assetEpoch) throw new Error('Asset owner changed');
+    };
     const form = new FormData();
     form.set("sessionId", sessionId);
     if (uploadGroupId) form.set("uploadGroupId", uploadGroupId);
-    form.set("file", await normalizeReferenceUploadFile(reference.file));
-    return (
-      await this.json("/api/uploads", referenceUploadResponseSchema, {
-        method: "POST",
-        body: form,
-      })
-    ).id;
+    const file = await normalizeReferenceUploadFile(reference.file);
+    active();
+    form.set("file", file);
+    const saved = await this.json("/api/uploads", referenceUploadResponseSchema, {
+      method: "POST",
+      body: form,
+    });
+    active();
+    if (saved.size === file.size && saved.mimeType === file.type)
+      this.uploads.put(saved.id, file, Date.parse(saved.expiresAt));
+    return saved.id;
   }
   private async asset(
     generationId: string,

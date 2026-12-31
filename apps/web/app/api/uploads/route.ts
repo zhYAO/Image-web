@@ -7,6 +7,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { ApiRouteError } from '@/server/api-error';
 import { compensateReferenceWrite, referenceWriteIntent } from '@/server/assets/reference-promotion-service';
+import { rememberUpload } from '@/server/assets/recent-uploads';
 import { validateReferenceUpload } from '@/server/assets/reference-upload-service';
 import { withUploadRequestBudget } from '@/server/assets/upload-request-budget';
 import { reportServerError } from '@/server/observability';
@@ -193,6 +194,13 @@ export async function POST(request: Request) {
             temporaryFailure(message));
         }
 
+        if (uploadGroupId && persisted.data.id === uploadId) {
+          rememberUpload({
+            user_id: userId, session_id: sessionId, id: uploadId, storage_path: storagePath,
+            size_bytes: persisted.data.size_bytes, mime_type: persisted.data.mime_type,
+            upload_expires_at: persisted.data.upload_expires_at,
+          }, file);
+        }
         return NextResponse.json(referenceUploadResponseSchema.parse({
           expiresAt: persisted.data.upload_expires_at,
           height: persisted.data.height,

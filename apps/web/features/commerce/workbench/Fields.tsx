@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -192,39 +193,50 @@ export function Reference({
   onDimensions?: (width: number, height: number, image: HTMLImageElement) => void;
   className?: string;
 }) {
-  const [state, set] = useState<{ url?: string; error?: string }>({});
-  const [count, refresh] = useState(0);
+  const scope = useMemo(() => ({ gateway, id }), [gateway, id]);
+  const [loaded, set] = useState<{ scope: typeof scope; url?: string; error?: string }>();
+  const state = loaded?.scope === scope ? loaded : undefined;
+  const [retry, refresh] = useState<{ scope: typeof scope; count: number }>();
+  const count = retry?.scope === scope ? retry.count : 0;
   const expired = useRef(onExpired);
   useEffect(() => {
     expired.current = onExpired;
   });
   useEffect(() => {
     let alive = true;
+    let local: string | undefined;
     void gateway
       .referenceUrl?.(id, count > 0)
       .then((result) => {
         if (!alive) return;
         if (result.expired) {
-          set({ error: '已过期' });
+          set({ scope, error: '已过期' });
           expired.current?.();
-        } else set({ url: result.url });
+        } else {
+          const file = result.url && gateway instanceof HttpCommerceGateway && gateway.localReference(id, result.url);
+          if (file && typeof URL.createObjectURL === 'function') {
+            try { local = URL.createObjectURL(file); } catch { /* Use the verified remote URL. */ }
+          }
+          set({ scope, url: local ?? result.url });
+        }
       })
       .catch(() => {
-        if (alive) set({ error: '预览失败' });
+        if (alive) set({ scope, error: '预览失败' });
       });
     return () => {
       alive = false;
+      if (local) URL.revokeObjectURL(local);
     };
-  }, [gateway, id, count]);
-  if (!state.url)
+  }, [gateway, id, count, scope]);
+  if (!state?.url)
     return (
       <span className={className ?? s.thumb}>
-        {!passive && state.error === '预览失败' ? (
-          <button type="button" className={s.link} onClick={() => refresh(count + 1)}>
+        {!passive && state?.error === '预览失败' ? (
+          <button type="button" className={s.link} onClick={() => refresh({ scope, count: count + 1 })}>
             重试预览
           </button>
         ) : (
-          state.error || '加载中'
+          state?.error || '加载中'
         )}
       </span>
     );
@@ -242,9 +254,9 @@ export function Reference({
       }
       onError={() => {
         if (!count) {
-          set({});
-          refresh(1);
-        } else set({ error: '预览失败' });
+          set(undefined);
+          refresh({ scope, count: 1 });
+        } else set({ scope, error: '预览失败' });
       }}
     />
   );

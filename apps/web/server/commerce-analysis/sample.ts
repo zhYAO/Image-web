@@ -1,3 +1,4 @@
+import { recentlyUploaded } from '../assets/recent-uploads';
 import { alignedMarks } from '../images/aligned-marks';
 import { photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
@@ -205,7 +206,8 @@ export async function profileOfAuthorizedRow(
   const key = JSON.stringify([userId, row.session_id, row.id, row.storage_path, row.size_bytes, region, 1]);
   const cached = cache.get(key);
   if (cached && cached.expires > Date.now()) return cached.profile;
-  const source = await admin.storage
+  const local = recentlyUploaded(row);
+  const source = local ? { data: local, error: null } : await admin.storage
     .from('uploads')
     .download(row.storage_path, {}, { signal: AbortSignal.timeout(20000) })
     .catch(() => {

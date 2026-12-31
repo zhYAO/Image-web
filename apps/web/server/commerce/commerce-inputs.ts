@@ -11,6 +11,7 @@ import {
 import { ApiRouteError } from '@/server/api-error';
 import { decodeRaster, RASTER_LIMITS, withRasterWork } from '../images/raster-engine';
 import { profileOfAuthorizedRow } from '../commerce-analysis/sample';
+import { recentlyUploaded } from '../assets/recent-uploads';
 import { retouchAssets } from './retouch';
 import { ownedReferenceMetadata } from '../commerce-analysis/owned-references';
 
@@ -121,7 +122,8 @@ export async function authorizeCommercePlan(
   if (!logoId) return;
   const row = rows.find((entry) => entry.ref.id === logoId)?.row;
   if (!row || row.mime_type !== 'image/png') throw invalid('请上传带透明背景的 PNG Logo。');
-  const { data, error } = await admin.storage.from('uploads').download(row.storage_path);
+  const local = recentlyUploaded(row);
+  const { data, error } = local ? { data: local, error: null } : await admin.storage.from('uploads').download(row.storage_path);
   if (error || !data || !isReferenceSize(data.size)) throw expired();
   if (!(await checkTransparentLogo(new Uint8Array(await data.arrayBuffer())).catch(() => false)))
     throw invalid('Logo 需要可见图案与透明背景，请检查 PNG。');
