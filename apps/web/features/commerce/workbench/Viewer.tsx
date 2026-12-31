@@ -482,6 +482,7 @@ export function Viewer({
               {(['x', 'y'] as const).map((axis) => {
                 const frame = selected.frame;
                 if (frame?.fit !== 'cover') return null;
+                const percent = Math.round(frame[axis] * 100);
                 return (
                   <label key={axis}>
                     {axis === 'x' ? '水平焦点' : '垂直焦点'}
@@ -489,11 +490,13 @@ export function Viewer({
                       type="range"
                       min={0}
                       max={100}
-                      value={Math.round(frame[axis] * 100)}
+                      value={percent}
+                      aria-valuetext={percent + '%'}
                       onChange={(event) =>
                         onFrame(selected, { ...frame, [axis]: Number(event.target.value) / 100 })
                       }
                     />
+                    <span aria-hidden="true">{percent}%</span>
                   </label>
                 );
               })}

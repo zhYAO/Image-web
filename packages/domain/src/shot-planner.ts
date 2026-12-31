@@ -447,6 +447,9 @@ const restrictedView =
 const preservePose =
   /平放|横放|横躺|放倒|躺放|倒放|平铺|按原角度|原姿态|保持原图|只换底|只换背景|flat[- ]?lay|lying (?:flat|down)|horizontal(?:ly)?|on its side/iu;
 
+const levelElevation =
+  '重拍同一可见面的立面，舍弃原片的俯拍透视。先把相机降低到实物上缘高度，水平中长焦，竖轴找正。改变占幅只调整距离。仅当实物为直立容器，顶面的投影应窄到近似一条横线，高度不超过口沿宽度的十分之一，上表面细节因视点降低自然隐去。保留原来的盖体厚度、侧面开合件和手柄朝向，底部浅弧与上缘同轴。其他形态沿实拍可见面保留姿态。按实物核对宽高比、腰身曲线和底宽，底缘落地，接触阴影从底缘生根。';
+
 const reprojection =
   '以新机位重新投影商品立面，原照片只提供实物身份和部件位置，舍弃原片的俯拍透视，禁止平面贴图。让实物与背景共用同一透视，立轴竖直，底部贴合承托面，高光和接触阴影跟随现场光线。若为直立圆形容器，顶面透视压缩为一道窄边，几乎看不到顶面，底缘浅弧与机位一致；保持侧壁曲线和原有部件的左右位置，不为露出顶部细节升高机位。';
 
@@ -667,9 +670,12 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
           ) &&
           (styling.subject === 'vessel' || styling.subject === 'unknown') &&
           (axis === 'vertical' || (axis === 'balanced' && (styling.subject === 'vessel' || handle)));
-        shot.perspective = compatible
-          ? uprightView(sample, request, undefined, product, d, source, 'signature')
-          : undefined;
+        // Version 2 only changes the projection of these eligible whole
+        // views. All other shots keep their existing camera.
+        shot.perspective =
+          compatible && uprightView(sample, request, undefined, product, d, source, 'signature')
+            ? d.perspective
+            : undefined;
       }
     }
   }
@@ -1120,11 +1126,13 @@ function compileComposition(
       '。',
     shot.perspective &&
       !macro &&
-      (shot.styling?.version === 9
-        ? '用中长焦重拍同一可见面，镜头与商品上缘等高，光轴水平。改变画幅占比只移远相机，不升高或俯拍。按实物核对最宽处与总高之比、两侧曲线、底宽和标识位置，不拉长或收细。仅当为直立容器，上沿呈窄椭圆，顶面几乎不可见，底弧轻浅且同轴，手柄与开合照原样。其他形态保持实拍姿态。底缘接触承托面，阴影从接触点开始。'
-        : (shot.styling?.version ?? 0) >= 2
-          ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
-          : reprojection),
+      (shot.perspective === 2 && shot.styling?.version === 9
+        ? levelElevation
+        : shot.styling?.version === 9
+          ? '用中长焦重拍同一可见面，镜头与商品上缘等高，光轴水平。改变画幅占比只移远相机，不升高或俯拍。按实物核对最宽处与总高之比、两侧曲线、底宽和标识位置，不拉长或收细。仅当为直立容器，上沿呈窄椭圆，顶面几乎不可见，底弧轻浅且同轴，手柄与开合照原样。其他形态保持实拍姿态。底缘接触承托面，阴影从接触点开始。'
+          : (shot.styling?.version ?? 0) >= 2
+            ? '重拍实物的可见立面，舍弃样片从上往下看的透视。竖轴与画面垂直边平行，接触阴影从底缘生根。若是直立容器，盖体上表面几乎不可见，上缘只呈一条窄边，底缘为浅弧，保持口沿、器身和底部同轴。'
+            : reprojection),
     (shot.styling?.version ?? 0) >= 3 &&
       '核对实拍可见的侧缘和明暗分界。沿原走向保留深浅色带、接缝和边饰。无法分辨是反光还是实体的地方，保留原有外观，不抹掉、不加厚、不改成凸起部件。',
     shot.styling?.marks &&
@@ -1193,7 +1201,9 @@ function compileComposition(
     !keepComposition &&
       !view?.fixed &&
       !view?.userFrame &&
-      '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。',
+      (shot.perspective === 2 && shot.styling?.version === 9
+        ? example + '用于辨认商品，外观取自实拍，投影和明暗取自本张镜头。'
+        : '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。'),
     automatic &&
       '风格方向：' +
         art.scene +

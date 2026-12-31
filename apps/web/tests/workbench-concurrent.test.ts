@@ -69,6 +69,8 @@ describe('concurrent first-time product plans', () => {
     expect(task.retouch?.goal.editor?.direction?.styling).toBe(9);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
     expect(task.slots[0]?.shoot?.styling?.version).toBe(9);
+    expect(task.retouch?.goal.editor?.direction?.perspective).toBe(2);
+    expect(task.slots[0]?.shoot?.perspective).toBe(2);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Restore the actual saved edition, including the short-lived trial.

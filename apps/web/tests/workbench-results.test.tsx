@@ -13,7 +13,7 @@ import {
 } from '@zimage/domain';
 import * as credits from '@/features/credits/CreditsProvider';
 import { HttpCommerceGateway } from '@/gateways/http-commerce-gateway';
-import { comparisons, PhotoView } from '@/features/commerce/workbench/Viewer';
+import { comparisons, PhotoView, Viewer } from '@/features/commerce/workbench/Viewer';
 import { TaskPage } from '@/features/commerce/workbench/TaskPage';
 import { Transfer, canTransfer, type TransferMode } from '@/features/commerce/workbench/Transfer';
 import { completed, draft, id } from './workbench-fixtures';
@@ -70,6 +70,34 @@ afterEach(() => {
 });
 
 describe('V2.1 manual delivery', () => {
+  it('reports a reproducible crop and keeps raw comparison separate from the download choice', () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['outfit'];
+    d.photos[0]!.garmentView = 'front';
+    const { task, gateway, submit } = setup(completed(d));
+    const item = delivery.outputsOf(task)[0]!;
+    const onFrame = vi.fn();
+    const download = vi.fn();
+    const show = (frame: NonNullable<typeof item.frame>) => (
+      <Viewer {...{ task, gateway, onFrame, download }} items={[{ ...item, frame }]}
+        initial={item.id} close={vi.fn()} busy={false} />
+    );
+    const screenView = render(show({ fit: 'cover', x: 0.5, y: 0.7 }));
+    const position = screen.getByRole('slider', { name: '垂直焦点' });
+    expect(position).toHaveAttribute('aria-valuetext', '70%');
+    expect(screen.getByText('70%')).toBeVisible();
+    fireEvent.change(position, { target: { value: 30 } });
+    expect(onFrame).toHaveBeenCalledWith(expect.anything(), { fit: 'cover', x: 0.5, y: 0.3 });
+    click('原画幅下载');
+    expect(onFrame).toHaveBeenLastCalledWith(expect.anything(), { fit: 'original' });
+    screenView.rerender(show({ fit: 'original' }));
+    expect(screen.queryByRole('slider')).toBeNull();
+    click('原始画布');
+    click('下载这张');
+    expect(download).toHaveBeenCalledWith(expect.objectContaining({ frame: { fit: 'original' } }));
+    expect(onFrame).toHaveBeenCalledTimes(2);
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('includes the live preview message in the button name and lets the user reload just one selected image', async () => {
     const { props, task } = setup();
     const gateway = new HttpCommerceGateway(vi.fn());
@@ -618,6 +646,31 @@ describe('V2.1 handoff', () => {
 });
 
 describe('inspection before purchase', () => {
+  it('asks for a visible elevation check when a new sample targets a level view', async () => {
+    const d = draft('product-set');
+    d.description = '';
+    d.retouchMode = 'first';
+    d.photos[0]!.report = {
+      historyAvailable: true,
+      recent: [],
+      profile: {
+        version: 1, fingerprint: '1'.repeat(32), structure: 'e'.repeat(16),
+        tone: 'warm', ground: 'mixed', light: 'mid', contrast: 'high', clarity: 'usable',
+        angle: 'even', palette: ['ba3a43'], geometry: { axis: 'vertical', busy: false },
+      },
+    };
+    const t = completed(d);
+    const expiry = new Date(Date.now() + 600_000).toISOString();
+    t.runs[0]!.items[0]!.assetExpiresAt = expiry;
+    t.referenceExpiresAt = { [d.photos[0]!.id!]: expiry };
+    expect(t.slots[0]?.shoot?.perspective).toBe(2);
+    const { props, submit, gateway } = setup(t);
+    gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
+    render(<TaskPage {...props} />);
+    const panel = await screen.findByRole('region', { name: '对照美化图' });
+    expect(await within(panel).findByText(/直立容器.*顶面.*窄边/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
   const pair = (view: 'worn' | 'front' | 'back' = 'front') => {
     const d = draft('apparel-catalog');
     d.apparel.selected = ['hero', 'outfit'];

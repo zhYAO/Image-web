@@ -570,7 +570,13 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
             : archivedStudio
           : undefined,
       perspective:
-        tool === 'product-set' && cameraVersion === 4 ? (previous ? previous.perspective : 1) : undefined,
+        tool === 'product-set' && cameraVersion === 4
+          ? previous
+            ? previous.perspective
+            : initialStudio === 9
+              ? 2
+              : 1
+          : undefined,
       arrangement,
       avoidScenes:
         tool === 'product-set'

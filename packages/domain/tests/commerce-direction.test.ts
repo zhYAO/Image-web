@@ -423,6 +423,44 @@ describe('product staging after the seller opts into a new shoot', () => {
     expect(retouchRoute(old, 'first').guided).toContain(old.slots[4]!.id);
     expect(prompt(current, 3)).toBe(prompt(old, 3));
   });
+  it('projects a level elevation for the new whole views without turning the macro into a second cover', () => {
+    for (const description of ['', '红色随行杯', '蓝色花瓶']) {
+      const order = stage(description, warm, { styling: 9, perspective: 2 });
+      for (const i of [0, 2, 4]) {
+        expect(order.slots[i]!.shoot?.perspective, description).toBe(2);
+        const text = prompt(order, i);
+        expect(text).toContain('舍弃原片的俯拍透视');
+        expect(text).toContain('十分之一');
+        expect(text).toContain('同一可见面');
+        expect(text).toContain('仅当实物为直立容器');
+        expect(text).not.toContain('仅在已有外观证据允许时调整视角');
+      }
+      for (const i of [1, 3]) {
+        expect(order.slots[i]!.shoot?.perspective).toBeUndefined();
+        expect(prompt(order, i)).not.toContain('十分之一');
+      }
+      const preview = retouchPreview(order, 'first');
+      expect(prompt(preview, 0)).toContain('舍弃原片的俯拍透视');
+      expect(prompt(preview, 0)).not.toContain('保留轮廓、部件');
+    }
+    const original = stage('', warm, { styling: 9, perspective: 1 });
+    expect(prompt(original, 0)).toContain('改变画幅占比只移远相机');
+    expect(prompt(original, 0)).not.toContain('十分之一');
+    for (const text of [
+      '只换背景',
+      '保持原机位',
+      '特写杯盖',
+      '倒置的杯子',
+      '杯型耳环',
+      '手表',
+      '背面展示',
+      '横放的水杯',
+      '俯拍',
+    ]) {
+      const order = stage(text, warm, { styling: 9, perspective: 2 });
+      expect(order.slots.map((_, i) => prompt(order, i)).join(''), text).not.toContain('十分之一');
+    }
+  });
   it('gives every role all 16 environments while protecting distinct families and prior choices', () => {
     const turns = Array.from({ length: 16 }, (_, start) => sequenceOf(start, [], 5, true));
     for (let i = 0; i < 5; i++) expect(new Set(turns.map((t) => t[i])).size).toBe(16);

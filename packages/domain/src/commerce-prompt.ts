@@ -95,7 +95,9 @@ export function compileCommerceSlot(
           ].filter(Boolean).join('\n');
     if (!apparel && (slot.shoot?.styling?.version ?? 0) >= 2)
       return checkLength([goal,
-        '先按本机位重新布置实物，再控制反光和杂乱暗影，保留轮廓、部件、原色、标签和磨损。以原片可见范围为限，未展示的面保持隐藏。'
+        slot.shoot?.perspective === 2 && slot.shoot.styling?.version === 9
+          ? '先把实物按本张的水平机位重拍，再整理反光与暗影。原片上因俯视才看得到的顶面自然缩窄，不为展示顶部标识抬高机位。保留实物原色、材质、部件、可见标识和磨损，不补出背面。'
+          : '先按本机位重新布置实物，再控制反光和杂乱暗影，保留轮廓、部件、原色、标签和磨损。以原片可见范围为限，未展示的面保持隐藏。'
       ].join('\n'),slot.role);
     return checkLength([
       apparel

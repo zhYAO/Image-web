@@ -77,6 +77,7 @@ export function RetouchDecision({
   const approved = data.stage === 'accepted';
   const checkShot = garmentProofCheck(task);
   const source = data.goal;
+  const levelShot = source.slots.find((slot) => slot.id === data.sampleId)?.shoot?.perspective === 2;
   const choice = proofSelection(task);
   // A selected paid proof can be expired or lack a verified deadline. Show
   // that receipt even when it is no longer eligible for a new approval.
@@ -383,6 +384,7 @@ export function RetouchDecision({
               {source.apparel
                 ? '放大核对原有剪裁、扣位、口袋和接缝。'
                 : '放大核对原有文字、材质、标识、磨损与接触面。'}
+              {levelShot && '若为直立容器，请核对顶面是否只露窄边、底部是否贴地，按钮和手柄有没有换边。'}
               有疑问请补照片。
             </p>
           )}

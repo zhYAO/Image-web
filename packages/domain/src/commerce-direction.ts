@@ -108,7 +108,7 @@ export const directionSchema = z
     arrangement: z.array(directionNumber).min(1).max(5).optional(),
     cameraVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
     // Opt in only for new product photographs. Never re-direct a paid v4 shot.
-    perspective: z.literal(1).optional(),
+    perspective: z.literal([1, 2]).optional(),
     // Only the new opt-in route can select a purpose-compatible studio.
     styling: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
