@@ -1,5 +1,6 @@
 import { apiErrorSchema, publicConfigSchema, type PublicConfig } from '@zimage/domain';
 
+import { nativeConfigured } from '../native/settings';
 import { resolveSupabasePublicEnv } from '../../lib/supabase/env';
 
 export function runtimeUnavailableResponse(): Response {
@@ -17,10 +18,11 @@ export function runtimeUnavailableResponse(): Response {
 
 /** Read the supplied runtime environment; never copy it into a wire response. */
 export function readRuntimePublicConfig(environment: Record<string, string | undefined>): PublicConfig | null {
-  try {
-    resolveSupabasePublicEnv(environment);
-  } catch {
-    return null;
+  const native = environment.ZIMAGE_BACKEND === 'native';
+  if (native) {
+    if (!nativeConfigured(environment)) return null;
+  } else {
+    try { resolveSupabasePublicEnv(environment); } catch { return null; }
   }
 
   // The existing CAPTCHA UI and server requirement both trim the site key.
@@ -36,7 +38,8 @@ export function readRuntimePublicConfig(environment: Record<string, string | und
     dataMode: 'http',
     captchaSiteKey,
     approvedLegalVersion,
-    registrationEnabled: captchaSiteKey !== null && approvedLegalVersion !== null,
+    registrationEnabled: captchaSiteKey !== null && approvedLegalVersion !== null &&
+      (!native || !!(environment.ZIMAGE_TURNSTILE_SECRET && environment.ZIMAGE_SMTP_URL && environment.ZIMAGE_SMTP_FROM)),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -47,6 +50,16 @@ export function publicConfigResponse(): Response {
   // could instead report stale startup flags after a release or rollback.
   // APPROVED_LEGAL_VERSION is server-only and deliberately stays request-time.
   const config = readRuntimePublicConfig({
+    ZIMAGE_BACKEND: process.env.ZIMAGE_BACKEND,
+    ZIMAGE_PUBLIC_ORIGIN: process.env.ZIMAGE_PUBLIC_ORIGIN,
+    ZIMAGE_STORAGE_ROOT: process.env.ZIMAGE_STORAGE_ROOT,
+    ZIMAGE_DATABASE_URL: process.env.ZIMAGE_DATABASE_URL,
+    ZIMAGE_SIGNING_KEY: process.env.ZIMAGE_SIGNING_KEY,
+    ZIMAGE_AUTH_KEY: process.env.ZIMAGE_AUTH_KEY,
+    ZIMAGE_TURNSTILE_SECRET: process.env.ZIMAGE_TURNSTILE_SECRET,
+    ZIMAGE_SMTP_URL: process.env.ZIMAGE_SMTP_URL,
+    ZIMAGE_SMTP_FROM: process.env.ZIMAGE_SMTP_FROM,
+    AUTH_RATE_LIMIT_PEPPER: process.env.AUTH_RATE_LIMIT_PEPPER,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
     NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,

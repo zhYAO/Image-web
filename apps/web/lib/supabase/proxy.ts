@@ -46,6 +46,12 @@ export async function updateSupabaseSession(request: NextRequest) {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
     try { assertMutationAdmission(); } catch { return maintenanceUnavailable(); }
   }
+  if (process.env.ZIMAGE_BACKEND === 'native') {
+    // Opaque native sessions are checked directly in each database transaction.
+    const response = NextResponse.next({ request });
+    response.headers.set('cache-control', 'private, no-store');
+    return response;
+  }
   let environment;
   try { environment = readSupabasePublicEnv(); } catch {
     return sessionUnavailable();

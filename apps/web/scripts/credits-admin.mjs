@@ -1,7 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import { isDeepStrictEqual, parseArgs, parseEnv } from "node:util";
-import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 // The SQL dry run echoes the proposal before it validates the write.
@@ -130,6 +129,7 @@ if (import.meta.main) {
     throw new Error(
       "Missing Supabase URL/server-only credentials (SUPABASE_SECRET_KEY).",
     );
+  const { createClient } = await import("@supabase/supabase-js");
   const client = createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });

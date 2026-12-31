@@ -82,7 +82,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       throw new ApiRouteError({ code: 'bad_request', status: 400, retryable: false, message: '请检查导出数量和长图规格。' });
     const manifest = proof || input.mode === 'preview' ? { items: input.selections }
       : await service.dispatch(userId, 'export', id, input, correlationId) as { items: Array<{ slotId: string; generationId: string }> };
-    const origin = input.safeExport ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!) : undefined;
+    const origin = input.safeExport && process.env.ZIMAGE_BACKEND !== 'native' ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!) : undefined;
     const metadata = await admin.from('generations').select('id,status,storage_bucket,storage_path,asset_status,asset_expires_at')
       .in('id',manifest.items.map(item => item.generationId));
     if (metadata.error) throw new Error('commerce_generation_unavailable');
@@ -109,7 +109,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const response = await fetch(asset, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
         if (!response.ok || Number(response.headers.get('content-length') ?? 0) > 20 * 1024 * 1024) throw new Error('export_source_unavailable');
         source = await readCommerceSafeSource(response);
-      } else if (current) {
+      } else if (current && !input.safeExport) {
         source = await readDeliverySource(admin, generation.storage_path, userId, task.id, item.generationId, apparel ? readUntil : undefined);
       } else {
         source = await downloadExportSource(admin, generation.storage_path, apparel ? readUntil : undefined);

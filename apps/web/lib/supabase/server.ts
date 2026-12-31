@@ -1,3 +1,5 @@
+import { nativeUser } from '../../server/native/client';
+import { cookieName } from '../../server/native/auth';
 import { fetchWithHeaderTimeout } from './header-timeout';
 import { createServerClient, serializeCookieHeader } from '@supabase/ssr';
 import { cookies } from 'next/headers';
@@ -8,6 +10,18 @@ import type { Database } from './database.generated';
 import { readSupabasePublicEnv } from './env';
 
 export async function createSupabaseServerClient() {
+  if (process.env.ZIMAGE_BACKEND === 'native') {
+    const store = await cookies();
+    const name = cookieName();
+    return nativeUser({
+      read: () => readAuthCookieUpdates()?.get(name) ?? store.get(name)?.value,
+      write(value, maxAge) {
+        const options = { maxAge, path: '/', httpOnly: true, sameSite: 'lax' as const, secure: name.startsWith('__Host-') };
+        const header = serializeCookieHeader(name, value, options);
+        if (!recordAuthResponseHeaders([{name,value,header}], {})) store.set(name,value,options);
+      },
+    });
+  }
   let environment;
   try { environment = readSupabasePublicEnv(); } catch { /* Fail closed as unavailable, never signed out. */ }
   if (!environment) throw new ApiRouteError({ code: 'network', message: '身份验证服务暂时不可用，请稍后重试。', retryable: true, status: 503 });

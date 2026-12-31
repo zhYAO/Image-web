@@ -21,7 +21,7 @@ export default async function createNextConfig(): Promise<NextConfig> {
     reactStrictMode: true,
     output: 'standalone',
     images: { unoptimized: true, ...(imageBase ? { remotePatterns: publicAssetRemotePatterns(imageBase) } : {}) },
-    serverExternalPackages: ['@jsquash/jpeg', '@jsquash/png', '@jsquash/webp', '@resvg/resvg-wasm'],
+    serverExternalPackages: ['pg', 'nodemailer', '@jsquash/jpeg', '@jsquash/png', '@jsquash/webp', '@resvg/resvg-wasm'],
     outputFileTracingIncludes: {
       '/api/*': [
         titleAssets.wasm,

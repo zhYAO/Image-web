@@ -1,3 +1,5 @@
+import { nativeRelay, providerEnabled } from '../native/relay';
+
 export class ChatProviderFailure extends Error {
   constructor(
     readonly code:
@@ -258,6 +260,13 @@ export function resolveChatProvider(chatModel?: string) {
   }
   if (process.env.ZIMAGE_OPENAI_ENABLED !== 'true') {
     throw new ChatProviderFailure('provider_unavailable', false, 'rejected');
+  }
+  if (process.env.ZIMAGE_BACKEND === 'native') {
+    if (!providerEnabled()) throw new ChatProviderFailure('provider_unavailable', false, 'rejected');
+    return {
+      apiKey: '', endpoint: 'zimage://local/chat', fetcher: nativeRelay('chat'),
+      model: 'gpt-6.1-sol' as const, provider: 'gpt-6.1-sol' as const, edgeRelay: true,
+    };
   }
   const url = new URL(requiredEnvironment('NEXT_PUBLIC_SUPABASE_URL'));
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {

@@ -1,3 +1,4 @@
+import { nativeRelay, providerEnabled } from '../native/relay';
 import { ChatProviderFailure } from '../chat/chat-providers';
 import { z } from 'zod';
 
@@ -29,6 +30,10 @@ const receiptSchema = z.object({
 
 export function openaiEdgeConfiguration(requireEnabled = true) {
   if (requireEnabled && process.env.ZIMAGE_OPENAI_ENABLED !== 'true') throw Error('package_provider_configuration_missing');
+  if (process.env.ZIMAGE_BACKEND === 'native') {
+    if (requireEnabled && !providerEnabled()) throw Error('package_provider_configuration_missing');
+    return { endpoint: 'zimage://local/text', key: '', native: true };
+  }
   const url = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? '');
   const key = process.env.SUPABASE_SECRET_KEY?.trim();
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !key || /^replace_/i.test(key)) throw Error('package_provider_configuration_missing');
@@ -40,7 +45,8 @@ export async function requestOpenAiStage(input: OpenAiStageInput, fetcher: typeo
   const cfg = openaiEdgeConfiguration(!input.recoverOnly);
   let response: Response;
   try {
-    response = await fetcher(cfg.endpoint, {
+    const send = cfg.native ? nativeRelay('text', fetcher) : fetcher;
+    response = await send(cfg.endpoint, {
       method: 'POST',
       headers: { apikey: cfg.key, 'content-type': 'application/json' },
       signal: AbortSignal.timeout(95000),
