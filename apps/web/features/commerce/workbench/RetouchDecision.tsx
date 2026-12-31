@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import {
   checkMarks,
+  usesCoverProjection,
   formatCredits,
   imageCreditItem,
   WorkspaceError,
@@ -77,7 +78,10 @@ export function RetouchDecision({
   const approved = data.stage === 'accepted';
   const checkShot = garmentProofCheck(task);
   const source = data.goal;
-  const levelShot = source.slots.find((slot) => slot.id === data.sampleId)?.shoot?.perspective === 2;
+  const cover = source.slots.find((slot) => slot.id === data.sampleId)?.shoot;
+  const projected = source.slots.some(
+    (slot) => data.guideSlotIds.includes(slot.id) && usesCoverProjection(slot.shoot, cover),
+  );
   const choice = proofSelection(task);
   // A selected paid proof can be expired or lack a verified deadline. Show
   // that receipt even when it is no longer eligible for a new approval.
@@ -325,7 +329,9 @@ export function RetouchDecision({
       {output && comparable && (
         <small>
           {output.slot?.retouch?.kind === 'guide'
-            ? '此图采用了已确认的美化参考，核对颜色和质感，检查是否展示了新角度或新细节。'
+            ? usesCoverProjection(output.slot.shoot, cover)
+              ? '对照首图核对机位、轮廓和宽高比，再对照实拍检查部件与标识。请确认场景已更换。'
+              : '此图采用了已确认的美化参考，核对颜色和质感，检查是否展示了新角度或新细节。'
             : '该机位未附加美化图，请按原片核对可见面和局部。'}
         </small>
       )}
@@ -384,7 +390,9 @@ export function RetouchDecision({
               {source.apparel
                 ? '放大核对原有剪裁、扣位、口袋和接缝。'
                 : '放大核对原有文字、材质、标识、磨损与接触面。'}
-              {levelShot && '若为直立容器，请核对顶面是否只露窄边、底部是否贴地，按钮和手柄有没有换边。'}
+              {projected && '余图中同一可见面的环境图或留白图会参考首图的机位与比例，另选布景。'}
+              {(cover?.perspective ?? 0) >= 2 &&
+                '若为直立容器，请核对顶面是否只露窄边、底部是否贴地，按钮和手柄有没有换边。'}
               有疑问请补照片。
             </p>
           )}

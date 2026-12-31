@@ -1,6 +1,6 @@
 import type { CommerceBrief, CommerceSlot } from './commerce';
 import type { CommerceApparel } from './commerce-apparel';
-import { usesRoomSeries } from './commerce-direction';
+import { usesCoverProjection, usesRoomSeries } from './commerce-direction';
 import { compileGarmentPhoto } from './garment-photography';
 import { compileDesignedShot } from './shot-planner';
 import { directShot } from './commerce-art-direction';
@@ -96,7 +96,7 @@ export function compileCommerceSlot(
           ].filter(Boolean).join('\n');
     if (!apparel && (slot.shoot?.styling?.version ?? 0) >= 2)
       return checkLength([goal,
-        slot.shoot?.perspective === 2 && usesRoomSeries(slot.shoot.styling?.version)
+        (slot.shoot?.perspective ?? 0) >= 2 && usesRoomSeries(slot.shoot?.styling?.version)
           ? '先把实物按本张的水平机位重拍，再整理反光与暗影。原片上因俯视才看得到的顶面自然缩窄，不为展示顶部标识抬高机位。保留实物原色、材质、部件、可见标识和磨损，不补出背面。'
           : '先按本机位重新布置实物，再控制反光和杂乱暗影，保留轮廓、部件、原色、标签和磨损。以原片可见范围为限，未展示的面保持隐藏。'
       ].join('\n'),slot.role);
@@ -115,6 +115,12 @@ export function compileCommerceSlot(
     const direct = {...slot,referenceIds:slot.referenceIds.filter(id=>id!==guide)};
     const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel) :
       compileDesignedShot(material,direct,slots);
+    if (!apparel && usesCoverProjection(slot.shoot, slots.find(s=>s.retouch?.kind==='sample')?.shoot))
+      return checkLength([
+        '两张照片是同一件商品。第1张实拍核对商品身份、结构、数量、色泽、标识和磨损。第2张只用于核对机位与比例。保持第2张的水平视线、外轮廓宽高比、底宽、上沿窄度和部件朝向，不折中两个拍摄角度。',
+        photo,
+        '按本张要求重新布景与布光，只后移相机扩大景别，不升高机位。舍弃第2张的背景、台面、构图、摆位和阴影。只拍一件商品，不拼贴。',
+      ].join('\n'),slot.role);
     if (!apparel && (slot.shoot?.styling?.version ?? 0) >= 2)
       return checkLength([photo,
         '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅比较商品表面受光与整洁度，忽略它的环境和构图。只从实拍核对结构、数量、标识和磨损。'

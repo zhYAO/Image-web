@@ -574,7 +574,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
           ? previous
             ? previous.perspective
             : initialStudio === 10
-              ? 2
+              ? 3
               : 1
           : undefined,
       arrangement,

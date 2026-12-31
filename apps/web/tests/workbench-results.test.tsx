@@ -650,6 +650,7 @@ describe('inspection before purchase', () => {
     const d = draft('product-set');
     d.description = '';
     d.retouchMode = 'first';
+    d.set.count = 3;
     d.photos[0]!.report = {
       historyAvailable: true,
       recent: [],
@@ -663,12 +664,13 @@ describe('inspection before purchase', () => {
     const expiry = new Date(Date.now() + 600_000).toISOString();
     t.runs[0]!.items[0]!.assetExpiresAt = expiry;
     t.referenceExpiresAt = { [d.photos[0]!.id!]: expiry };
-    expect(t.slots[0]?.shoot?.perspective).toBe(2);
+    expect(t.slots[0]?.shoot?.perspective).toBe(3);
     const { props, submit, gateway } = setup(t);
     gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
     render(<TaskPage {...props} />);
     const panel = await screen.findByRole('region', { name: '对照美化图' });
     expect(await within(panel).findByText(/直立容器.*顶面.*窄边/)).toBeVisible();
+    expect(within(panel).getByText(/余图.*首图的机位与比例/)).toBeVisible();
     expect(submit).not.toHaveBeenCalled();
   });
   const pair = (view: 'worn' | 'front' | 'back' = 'front') => {

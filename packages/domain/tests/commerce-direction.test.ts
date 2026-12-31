@@ -445,6 +445,69 @@ describe('product staging after the seller opts into a new shoot', () => {
       expect(prompt(p, 0), text).not.toContain('实景结构');
     }
   });
+  it('adds a verified camera reference only to compatible whole views after accepting the cover', () => {
+    const p = stage('', warm, { styling: 10, perspective: 3 });
+    const wide = [p.slots[2]!.id, p.slots[4]!.id];
+    const preview = retouchPreview(p, 'first');
+    expect(preview.retouch?.guideSlotIds).toEqual(wide);
+    expect(preview.slots).toHaveLength(1);
+    expect(prompt(preview, 0)).toContain('十分之一');
+    const receipt = {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+    };
+    expect(() => applyRetouch(preview, receipt)).toThrow();
+    const guide = crypto.randomUUID();
+    const next = commercePlanSchema.parse(applyRetouch(preview, { ...receipt, referenceId: guide }));
+    expect(next.brief.productReferenceIds).toEqual(p.brief.productReferenceIds);
+    for (const [i, s] of next.slots.entries()) {
+      if (wide.includes(s.id)) {
+        expect(s.referenceIds).toEqual([...p.brief.productReferenceIds, guide]);
+        expect(prompt(next, i)).toContain('第2张只用于核对机位与比例');
+        expect(prompt(next, i)).toContain('重新布景');
+        expect(prompt(next, i)).not.toContain('仅比较商品表面');
+        expect(prompt(next, i)).toContain('十分之一');
+      } else {
+        expect(s.referenceIds).not.toContain(guide);
+        expect(prompt(next, i)).not.toContain('核对机位与比例');
+      }
+    }
+    expect(() =>
+      applyRetouch(preview, { ...receipt, referenceId: p.brief.productReferenceIds[0]! }),
+    ).toThrow();
+    const tampered = structuredClone(next);
+    tampered.retouch!.guideSlotIds.unshift(p.slots[1]!.id);
+    expect(commercePlanSchema.safeParse(tampered).success).toBe(false);
+  });
+  it('avoids camera transfer on locked, incomplete, non-upright, different or legacy shots', () => {
+    const modern = { styling: 10, perspective: 3 } as const;
+    for (const order of [
+      stage('', warm, { styling: 10, perspective: 2 }),
+      stage('', warm, { styling: 9, perspective: 3 }),
+      stage('保持原角度', warm, modern),
+      stage('平放展示', warm, modern),
+      stage('', { ...warm, geometry: { axis: 'horizontal', busy: false } }, modern),
+      stage('', { ...warm, geometry: { axis: 'vertical', busy: true } }, modern),
+      stage('', warm, { ...modern, pieces: 2 }),
+    ])
+      expect(retouchRoute(order, 'first').guided).not.toContain(order.slots[2]!.id);
+    const white = stage('', warm, { ...modern, creativeMain: false });
+    const proof = retouchPreview(white, 'first');
+    const done = applyRetouch(proof, {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      referenceId: proof.retouch?.guideSlotIds.length ? crypto.randomUUID() : undefined,
+    });
+    expect(prompt(done, 2)).not.toContain('核对机位与比例');
+    const changed = stage('', warm, modern);
+    changed.slots[2]!.referenceIds = [crypto.randomUUID()];
+    changed.slots[4]!.instruction = '按原片的俯角';
+    expect(retouchRoute(changed, 'first').guided).toEqual([]);
+  });
   it('holds a level camera across three whole views, leaving the macro and overhead study independent', () => {
     const current = stage('', warm, { styling: 9 });
     expect(current.slots.map((slot) => slot.shoot?.styling?.version)).toEqual([9, 3, 9, 8, 9]);

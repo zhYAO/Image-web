@@ -677,8 +677,8 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
           ) &&
           (styling.subject === 'vessel' || styling.subject === 'unknown') &&
           (axis === 'vertical' || (axis === 'balanced' && (styling.subject === 'vessel' || handle)));
-        // Version 2 only changes the projection of these eligible whole
-        // views. All other shots keep their existing camera.
+        // Versions 2 and 3 share the same level camera. Only version 3
+        // can attach the accepted projection on compatible whole views.
         shot.perspective =
           compatible && uprightView(sample, request, undefined, product, d, source, 'signature')
             ? d.perspective
@@ -1133,7 +1133,7 @@ function compileComposition(
       '。',
     shot.perspective &&
       !macro &&
-      (shot.perspective === 2 && usesRoomSeries(shot.styling?.version)
+      ((shot.perspective ?? 0) >= 2 && usesRoomSeries(shot.styling?.version)
         ? levelElevation
         : usesRoomSeries(shot.styling?.version)
           ? '用中长焦重拍同一可见面，镜头与商品上缘等高，光轴水平。改变画幅占比只移远相机，不升高或俯拍。按实物核对最宽处与总高之比、两侧曲线、底宽和标识位置，不拉长或收细。仅当为直立容器，上沿呈窄椭圆，顶面几乎不可见，底弧轻浅且同轴，手柄与开合照原样。其他形态保持实拍姿态。底缘接触承托面，阴影从接触点开始。'
@@ -1208,7 +1208,7 @@ function compileComposition(
     !keepComposition &&
       !view?.fixed &&
       !view?.userFrame &&
-      (shot.perspective === 2 && usesRoomSeries(shot.styling?.version)
+      ((shot.perspective ?? 0) >= 2 && usesRoomSeries(shot.styling?.version)
         ? example + '用于辨认商品，外观取自实拍，投影和明暗取自本张镜头。'
         : '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。'),
     automatic &&

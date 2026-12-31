@@ -4,7 +4,7 @@ import { garmentFrame, garmentSlotFrame } from './garment-photography';
 import { retouchEvidenceProblem } from './garment-evidence';
 export { retouchEvidenceProblem } from './garment-evidence';
 import { garmentFinish } from './garment-retouch';
-import { usesRoomSeries } from './commerce-direction';
+import { usesCoverProjection, usesRoomSeries } from './commerce-direction';
 import { shotCamera } from './shot-planner';
 import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
@@ -238,13 +238,24 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
   if (mode === 'first' && (goal.scene !== 'product-set' || !cover || cover.macro))
     throw Error('请选择单独美化作参考，或直接使用原片生成。');
   const first = mode === 'first' ? main.id : undefined;
+  const sharesProjection =
+    first &&
+    d.styling === 10 &&
+    d.perspective === 3 &&
+    d.inputs.length === 1 &&
+    goal.brief.productReferenceIds.length === 1 &&
+    !goal.brief.styleReferenceIds.length &&
+    d.inputs[0]?.id === goal.brief.productReferenceIds[0] &&
+    !main.instruction.trim() &&
+    main.referenceIds.length === 1 &&
+    main.referenceIds[0] === goal.brief.productReferenceIds[0];
   const guided = goal.slots
     .filter((s) => {
       if (s.id === first || s.shoot?.camera?.angle) return false;
       const camera = viewFor(s);
       if (!camera || camera.macro) return false;
-      // The accepted cover is already part of this set. Its backdrop
-      // otherwise dominates a new wide shot even at a different scale.
+      // A styled guide can make even a wide shot repeat the first set.
+      // Only reuse a verified level view of this exact same single input.
       const kind = s.shoot?.staging?.kind;
       if (mode === 'first' && s.shoot?.styling?.version === 7 && kind === 'context') return false;
       if (
@@ -252,7 +263,15 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
         usesRoomSeries(d.styling) &&
         d.creativeMain &&
         (kind === 'context' || kind === 'balance') &&
-        s.shoot?.source === 'sample'
+        s.shoot?.source === 'sample' &&
+        !(
+          sharesProjection &&
+          usesCoverProjection(s.shoot, main.shoot) &&
+          !camera.userFrame &&
+          !s.instruction.trim() &&
+          s.referenceIds.length === 1 &&
+          s.referenceIds[0] === main.referenceIds[0]
+        )
       )
         return false;
       if (d.styling && (camera.view?.graphic || camera.view?.fixed || s.shoot?.source === 'custom'))

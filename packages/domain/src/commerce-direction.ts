@@ -114,7 +114,7 @@ export const directionSchema = z
     arrangement: z.array(directionNumber).min(1).max(5).optional(),
     cameraVersion: z.union([z.literal(2), z.literal(3), z.literal(4)]).optional(),
     // Opt in only for new product photographs. Never re-direct a paid v4 shot.
-    perspective: z.literal([1, 2]).optional(),
+    perspective: z.literal([1, 2, 3]).optional(),
     // Only the new opt-in route can select a purpose-compatible studio.
     styling: studioEdition.optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
@@ -190,6 +190,21 @@ export const shotDesignSchema = z
   })
   .strict();
 export type ShotDesign = z.infer<typeof shotDesignSchema>;
+
+// Only these whole-product frames may use the projection of an accepted
+// creative cover. Older series intentionally used just the raw photo.
+export function usesCoverProjection(shot: ShotDesign | undefined, cover: ShotDesign | undefined) {
+  return (
+    cover?.perspective === 3 &&
+    cover.styling?.version === 10 &&
+    cover.source === 'sample' &&
+    cover.staging?.kind === 'signature' &&
+    shot?.perspective === 3 &&
+    shot.styling?.version === 9 &&
+    shot.source === 'sample' &&
+    (shot.staging?.kind === 'context' || shot.staging?.kind === 'balance')
+  );
+}
 
 export function evidenceProblem(
   direction: DirectionPlan,
