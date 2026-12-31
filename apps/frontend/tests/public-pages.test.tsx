@@ -57,9 +57,9 @@ describe('frontend source boundary', () => {
   it('keeps the commerce export cache inside the reviewed browser boundary', () => {
     const root = resolve(process.cwd(), '../web');
     const gateway = readFileSync(resolve(root, 'gateways/http-commerce-gateway.ts'), 'utf8');
-    const module = gateway.match(/import \{ TemporaryImageCache \} from ['"]@\/(.+?)['"]/);
-    expect(module).toBeTruthy();
-    const cache = resolve(root, module![1] + '.ts');
+    const cacheImport = gateway.match(/import \{ TemporaryImageCache \} from ['"]@\/(.+?)['"]/);
+    expect(cacheImport).toBeTruthy();
+    const cache = resolve(root, cacheImport![1] + '.ts');
     expect(() => assertClientSource(readFileSync(cache, 'utf8'), cache)).not.toThrow();
   });
   it('rejects old compile-time public flags and server imports before bundling', () => {

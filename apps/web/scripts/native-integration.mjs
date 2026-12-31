@@ -64,7 +64,9 @@ async function test() {
   const {
     rows: [server],
   } = await transaction(service, (db) =>
-    db.query("select current_database() as name,current_user as role,current_setting('TimeZone') as zone"),
+    db.query(
+      "select current_database() as name,current_user as role,current_setting('TimeZone') as zone",
+    ),
   );
   assert.equal(server.name, url.pathname.slice(1));
   assert.equal(server.role, "service_role");
@@ -97,6 +99,26 @@ async function test() {
     .maybeSingle();
   assert.equal(replay.data, null);
   assert.equal(replay.error, null);
+  const historical = await admin
+    .from("creative_batches")
+    .select("*")
+    .eq("user_id", a.id)
+    .eq("session_id", s)
+    .order("created_at", { ascending: false })
+    .limit(30);
+  assert.equal(historical.error, null);
+  assert.deepEqual(historical.data, []);
+  assert.equal(
+    (
+      await admin
+        .from("creative_batches")
+        .select("session_id")
+        .eq("id", randomUUID())
+        .eq("user_id", b.id)
+        .maybeSingle()
+    ).data,
+    null,
+  );
   const profiles = await a.client
     .from("account_profiles")
     .update({ display_name: "用户甲" })

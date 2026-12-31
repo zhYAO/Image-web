@@ -14,6 +14,7 @@ const tables = new Set([
   "generation_batches",
   "reference_uploads",
   "commerce_tasks",
+  "creative_batches",
   "commerce_revisions",
   "commerce_run_items",
 ]);
@@ -55,6 +56,15 @@ const history = ` join public.commerce_tasks c on c.id=t.task_id
 function projection(table: string, columns: string): [string, string] {
   const query = columns.replace(/\s+/g, "");
   switch (`${table}:${query}`) {
+    case "creative_batches:*":
+      // The discontinued batch entry point is read-only. Lease state and
+      // request hashes never participate in a browser's historical view.
+      return [
+        fields(
+          "id,user_id,session_id,request_id,workflow,global_params,items,created_at,updated_at,next_attempt_at",
+        ),
+        "",
+      ];
     case `generation_batches:${batchProjection}`:
       return [`${fields(batchFields)},${assets("t", assetFields)}`, ""];
     case `timeline_items:${timelineFields},batch:generation_batches!timeline_items_batch_session_fk(${batchProjection})`:
