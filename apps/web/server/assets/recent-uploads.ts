@@ -1,4 +1,4 @@
-import { TemporaryImageCache } from '@/lib/temporary-image-cache';
+import { TemporaryImageCache } from '@/gateways/temporary-image-cache';
 import type { Database } from '@/lib/supabase/database.generated';
 
 type Upload = Database['public']['Tables']['reference_uploads']['Row'];

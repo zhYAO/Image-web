@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { renderPublicPage } from '../src/prerender';
@@ -52,6 +54,14 @@ describe('frontend source boundary', () => {
     '/repo/apps/web/tests/fixtures/mock-workspace-gateway.ts',
   ])('rejects server/unmigrated module %s', id => expect(isAllowedClientModule(id)).toBe(false));
   it.each(['/repo/apps/frontend/src/main.tsx', '/repo/packages/domain/src/index.ts', '/repo/apps/web/features/brand/landing/LandingPage.tsx', '/repo/apps/web/features/workspace/workspace-route.ts'])('accepts reviewed client module %s', id => expect(isAllowedClientModule(id)).toBe(true));
+  it('keeps the commerce export cache inside the reviewed browser boundary', () => {
+    const root = resolve(process.cwd(), '../web');
+    const gateway = readFileSync(resolve(root, 'gateways/http-commerce-gateway.ts'), 'utf8');
+    const module = gateway.match(/import \{ TemporaryImageCache \} from ['"]@\/(.+?)['"]/);
+    expect(module).toBeTruthy();
+    const cache = resolve(root, module![1] + '.ts');
+    expect(() => assertClientSource(readFileSync(cache, 'utf8'), cache)).not.toThrow();
+  });
   it('rejects old compile-time public flags and server imports before bundling', () => {
     expect(() => assertClientSource('const x = process.env.NEXT_PUBLIC_DATA_MODE;', '/repo/apps/frontend/src/test.ts')).toThrow();
     expect(() => assertClientSource('import x from "node:fs";', '/repo/apps/frontend/src/test.ts')).toThrow();

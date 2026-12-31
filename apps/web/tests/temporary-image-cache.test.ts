@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { TemporaryImageCache } from '@/lib/temporary-image-cache';
+import { TemporaryImageCache } from '@/gateways/temporary-image-cache';
 
 afterEach(() => vi.useRealTimers());
 it('limits both total bytes and entry count, drops oversized replacements and clears all timers', () => {

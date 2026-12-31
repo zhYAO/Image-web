@@ -1,4 +1,4 @@
-import { TemporaryImageCache } from '@/lib/temporary-image-cache';
+import { TemporaryImageCache } from '@/gateways/temporary-image-cache';
 import { assetUrlBatcher } from './asset-url-batcher';
 import { HttpApparelGateway } from './http-apparel-gateway';
 import { normalizeReferenceUploadFile } from './reference-upload-file';
