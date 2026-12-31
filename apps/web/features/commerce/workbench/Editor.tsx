@@ -35,7 +35,7 @@ import { ProductGroups, groupQuote, Siblings } from './ProductGroups';
 import { needsSplit, splitProducts, groupProblem } from './groups';
 import { useSampleReports } from './useSampleReports';
 import { RetouchOptions } from './RetouchOptions';
-import { hasUnconfirmedView } from './retouch-order';
+import { hasUnconfirmedView, needsGarmentComparison } from './retouch-order';
 import { useRetouch } from './useRetouch';
 import { DirectionReview } from './DirectionReview';
 import { useDraft } from './useDraft';
@@ -140,7 +140,7 @@ export function Editor({
   // A new draft, edit or reload needs a fresh look at the actual photograph.
   const [checkedSource, setCheckedSource] = useState<CommercePlan>();
   const checkSource =
-    hasUnconfirmedView(preview.plan) &&
+    (hasUnconfirmedView(preview.plan) || (preview.plan && needsGarmentComparison(preview.plan))) &&
     !preview.plan?.retouch?.approvedOriginalIds &&
     !split &&
     !savingOnly &&

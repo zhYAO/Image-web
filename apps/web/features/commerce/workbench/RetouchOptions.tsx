@@ -12,7 +12,7 @@ import { PhotoCorrection } from './PhotoCorrection';
 import { garmentProofCheck, hasUnconfirmedView } from './retouch-order';
 import { quote } from './billing';
 import { originalGarments, garmentGroupKey, primaries } from './groups';
-import { type Change, type Form } from './draft';
+import { cameraUpgradeForProof, type Change, type Form } from './draft';
 import { outputCount } from './plans';
 import s from './workbench.module.css';
 import v from './retouch.module.css';
@@ -125,6 +125,8 @@ export function RetouchOptions({
     // The user can still be filling out an incomplete draft. Check the real
     // plan as soon as it is available without making mode changes a dead end.
     if (!source || form.backgroundOnly || special || noWhole) return;
+    const upgrade = cameraUpgradeForProof(form);
+    if (upgrade) return { issue: upgrade };
     try {
       return {
         route: retouchRoute(source, mode, proof?.mode === mode ? form.previousPlan?.retouch : undefined),

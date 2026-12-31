@@ -1,0 +1,319 @@
+import { describe, it, expect } from 'vitest';
+import {
+  commercePlanSchema,
+  garmentPresentationSchema,
+  garmentSlotFrame,
+  garmentCoverId,
+  retouchPreview,
+  type GarmentView,
+} from '@zimage/domain';
+import { formSchema, fromTask, garmentInputs, withSubjectUpdate } from '@/features/commerce/workbench/draft';
+import { buildPlan } from '@/features/commerce/workbench/plans';
+import { guardGarmentPreview } from '@/server/commerce/retouch';
+import { completed, draft, id } from './workbench-fixtures';
+
+function worn(view: GarmentView = 'side') {
+  const d = draft('apparel-catalog');
+  d.description = '';
+  d.apparel.productName = '印花夹克';
+  d.apparel.selected = ['hero', 'angles'];
+  d.photos[0]!.garmentView = view;
+  if (view === 'side') d.photos[0]!.sideFacing = 'back';
+  if (view === 'side' || view === 'front' || view === 'back') d.photos[0]!.onBody = true;
+  d.photos[0]!.detailState = 'print';
+  return d;
+}
+
+describe('garment photo evidence', () => {
+  it('records a worn side-back view independently of a print and restores both by upload ID', () => {
+    const form = worn();
+    form.retouchMode = 'first';
+    const proof = completed(formSchema.parse(form));
+    const p = proof.retouch!.goal.apparel!.presentation!;
+    expect(p.version).toBe(18);
+    expect(p.inputs).toEqual([
+      { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
+    ]);
+    expect(garmentInputs(fromTask(proof, 'adjust'))).toEqual(p.inputs);
+    expect(garmentInputs(fromTask(proof, 'reuse'))).toEqual([]);
+  });
+
+  it('requires a target even if the customer knows which side the outfit shows', () => {
+    const form = worn('back');
+    form.apparel.productName = '';
+    expect(() => buildPlan(form)).toThrow('目标单品');
+  });
+
+  it('allows the new attributes on original photos only and never reads them as v17 settings', () => {
+    const p = buildPlan(worn()).apparel!.presentation!;
+    const parse = (version: number, attrs: object) =>
+      garmentPresentationSchema.safeParse({
+        ...p,
+        version,
+        inputs: [{ id: id(), view: 'front', ...attrs }],
+      }).success;
+    expect(parse(18, { onBody: true, detailState: 'print' })).toBe(true);
+    expect(parse(17, {})).toBe(true);
+    for (const attributes of [{ onBody: true }, { detailState: 'print' }])
+      expect(parse(17, attributes)).toBe(false);
+    for (const attributes of [
+      { view: 'detail', detailState: 'partial-print' },
+      { view: 'auto', onBody: true },
+      { view: 'worn', onBody: true },
+      { view: 'detail', onBody: true },
+      { detailState: 'move buttons' },
+      { view: 'detail', extract: { id: id(), box: { x: 0, y: 0, w: 0.3, h: 0.3 } }, detailState: 'print' },
+    ])
+      expect(parse(18, attributes)).toBe(false);
+  });
+
+  it.each(['partial-print', 'missing'] as const)(
+    'blocks whole shots with %s, not a legitimate detail or background edit',
+    (state) => {
+      const form = worn('front');
+      form.photos[0]!.detailState = state;
+      for (const view of ['auto', 'detail', 'side', 'back', 'front', 'worn'] as const) {
+        form.photos[1] = {
+          ...form.photos[0]!,
+          key: id(),
+          id: id(),
+          garmentView: view,
+          onBody: undefined,
+          detailState: 'print',
+        };
+        if (view === 'detail') form.photos[1].detailState = undefined;
+        expect(() => buildPlan(form)).toThrow(/补拍|替换/);
+        expect(() => buildPlan({ ...form, retouchMode: 'first' })).toThrow(/补拍|替换/);
+      }
+      form.photos.pop();
+      form.apparel.selected = ['fabric'];
+      expect(buildPlan(form).slots).toHaveLength(1);
+      form.apparel.selected = ['hero'];
+      form.backgroundOnly = true;
+      expect(buildPlan(form).slots).toHaveLength(1);
+    },
+  );
+
+  it('keeps evidence on reorder and drops it on replacement, exclusion or conversion to detail', () => {
+    const form = worn();
+    const first = form.photos[0]!;
+    const second = { ...first, key: id(), id: id(), detailState: undefined };
+    form.photos.push(second);
+    const changed = withSubjectUpdate(form, { ...form, photos: [second, first] });
+    expect(garmentInputs(changed)[1]?.detailState).toBe('print');
+    for (const patch of [
+      { id: id() },
+      { purpose: 'excluded' as const },
+      { garmentView: 'detail' as const },
+    ]) {
+      const update = withSubjectUpdate(form, { ...form, photos: [{ ...first, ...patch }, second] });
+      expect(update.photos[0]?.detailState).toBeUndefined();
+      expect(update.photos[0]?.onBody).toBeUndefined();
+    }
+  });
+
+  it('binds an explicitly obscured print to clear full evidence rather than auto or unrelated views', () => {
+    const d = worn('worn');
+    d.description = '胸前印花被墨镜遮住';
+    d.photos[0]!.detailState = undefined;
+    d.retouchMode = 'first';
+    d.photos[1] = { ...d.photos[0]!, key: id(), id: id(), garmentView: 'front' };
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    expect(() => buildPlan(d)).toThrow(/印花/);
+    d.photos[1].detailState = 'print';
+    d.photos[1].garmentView = 'back';
+    expect(() => buildPlan(d)).toThrow(/印花/);
+    d.photos[1].garmentView = 'front';
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+    d.description = '请不要遮住胸前印花';
+    d.photos[1].detailState = undefined;
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+  });
+  it.each([
+    '背后绣字下半部分未拍全',
+    '印花被裁切了一半',
+    '袖子上的贴花无法辨认',
+    'the back lettering is cropped out',
+  ])('does not treat an incomplete design as a short garment or a clean original (%s)', (description) => {
+    const d = worn('worn');
+    d.apparel.productName = '绣字卫衣';
+    d.description = description;
+    d.retouchMode = 'first';
+    expect(() => buildPlan(d)).toThrow(/印花|补同款/);
+    d.description = '保留短款版型，不要裁切印花，背后绣字没有被遮挡。Cropped jacket, do not crop the print.';
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+  });
+  it.each([
+    '胸前印花不完整',
+    '后背印花被挡',
+    '印花未拍全且被挡',
+    '图案没有拍全还被袖子挡住',
+    '图案被头发遮去一半',
+    '前胸字样没拍完整',
+    '印花看不到',
+    '贴花只剩半边',
+    '印花未完全入镜',
+    '胸前图案未完全展示',
+    'the print is partially hidden',
+    'the logo cannot be seen',
+    'chest logo can’t be seen',
+    '袖子上的贴花不清晰',
+    '图案有一半被手挡了',
+    '背面刺绣只露出一半',
+    '印花被剪掉',
+    '背面印花被截掉',
+    '背面字样在照片里缺了一部分',
+    '胸前绣字没拍全，请保留原样',
+    'logo is partially obscured',
+    'the letters are cut off',
+    'only part of the print is visible',
+    'the back graphic is incomplete',
+  ])('asks for evidence when a print is explicitly incomplete (%s)', (description) => {
+    const d = worn('worn');
+    d.description = description;
+    d.retouchMode = 'first';
+    expect(() => buildPlan(d)).toThrow(/印花/);
+  });
+  it.each([
+    '图案没被遮挡',
+    '图案没有被挡',
+    '背后印花没有被头发遮住',
+    '请不要让印花被包挡',
+    '不要遮去胸口的字样',
+    'the print is not partially hidden',
+    "the logo isn't hidden",
+    'do not partially hide the print',
+    '印花没被裁掉',
+    '保持原有的残缺风格印花',
+    '保留做旧印花设计，不能遮盖图案',
+    '请勿裁切印花',
+    '原图印花未被截断',
+    '印花没有被剪掉',
+    'the print is not obscured by accessories',
+    'the lettering is not cropped out',
+    'do not obscure the graphic',
+    'cropped top with graphic print',
+  ])('permits clear prints, design choices and requests to keep them visible (%s)', (description) => {
+    const d = worn('worn');
+    d.description = description;
+    d.retouchMode = 'first';
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+  });
+  it('does not clear a stated two-sided print gap with a front-only second photo', () => {
+    const d = worn('worn');
+    d.photos[0]!.detailState = undefined;
+    d.description = '正反面印花都没拍全';
+    d.retouchMode = 'first';
+    d.photos.push(worn('front').photos[0]!);
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    expect(() => buildPlan(d)).toThrow(/背面印花/);
+    d.photos.push(worn('back').photos[0]!);
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+  });
+  it.each([
+    ['正面和侧后方的印花都没拍全', '正面印花'],
+    ['后背与斜后方的印花均未拍全', '背面印花'],
+    ['侧前和侧后的印花都不完整', '侧前方印花'],
+    ['side front and side back graphics are cut off', '侧前方印花'],
+  ])('checks each missing print face in the same clause (%s)', (description, missing) => {
+    const d = worn('worn');
+    d.retouchMode = 'first';
+    d.photos[0]!.detailState = undefined;
+    d.description = description;
+    d.photos.push(worn('side').photos[0]!);
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    expect(() => buildPlan(d)).toThrow(missing);
+    const other = worn(missing === '正面印花' ? 'front' : missing === '背面印花' ? 'back' : 'side')
+      .photos[0]!;
+    if (other.garmentView === 'side') other.sideFacing = 'front';
+    d.photos.push(other);
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+  });
+  it('requires a side-back print on the same face, not a differently labelled side or a square front', () => {
+    const d = worn('worn');
+    d.retouchMode = 'first';
+    d.photos[0]!.detailState = undefined;
+    d.description = '侧后方的印花被裁掉';
+    d.photos.push({ ...worn('front').photos[0]!, key: id(), id: id() });
+    expect(() => buildPlan(d)).toThrow(/侧后方/);
+    d.photos[1]!.garmentView = 'side';
+    d.photos[1]!.sideFacing = 'front';
+    expect(() => buildPlan(d)).toThrow(/侧后方/);
+    d.photos[1]!.sideFacing = 'back';
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    expect(buildPlan(d).retouch?.stage).toBe('preview');
+  });
+  it('uses a checked same-face original ahead of an obstructed view without reordering provider references', () => {
+    const d = worn('front');
+    const checked = d.photos[0]!;
+    d.photos.unshift({ ...checked, key: id(), id: id(), detailState: undefined });
+    d.description = '正面印花被眼镜挡住';
+    d.retouchMode = 'first';
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    const proof = buildPlan(d);
+    expect(garmentCoverId(garmentInputs(d))).toBe(checked.id);
+    expect(garmentSlotFrame(proof.apparel, proof.slots[0], d.description)?.index).toBe(1);
+    expect(proof.slots[0]!.referenceIds).toEqual(d.approvedOriginalIds);
+  });
+  it('does not force an unlabelled worn or auto photo into a requested frontal view', () => {
+    for (const face of ['auto', 'worn'] as const) {
+      const d = worn(face);
+      d.apparel.selected = ['hero'];
+      d.description = '只拍正面';
+      expect(() => buildPlan(d)).toThrow(/正面/);
+      d.photos[0]!.garmentView = 'front';
+      expect(buildPlan(d).slots).toHaveLength(1);
+    }
+  });
+  it('requires an actual side-back source even if the entire set has no facing labels', () => {
+    const d = worn('side');
+    d.photos[0]!.sideFacing = undefined;
+    d.apparel.edits.hero = '只拍侧后方';
+    expect(() => buildPlan(d)).toThrow(/侧面|侧后方/);
+  });
+  it('respects an explicit angle and selects a clear secondary print without dropping the source order', () => {
+    const d = worn('front');
+    const rear = { ...d.photos[0]!, key: id(), id: id(), garmentView: 'back' as const };
+    d.photos.push({ ...rear, key: id(), id: id(), detailState: undefined }, rear);
+    const plan = buildPlan(d);
+    expect(garmentSlotFrame(plan.apparel, plan.slots[1])?.index).toBe(2);
+    expect(plan.slots[1]!.referenceIds).toEqual(d.photos.map((p) => p.id));
+    d.apparel.edits.angles = '仅拍正面';
+    const front = buildPlan(d);
+    expect(garmentSlotFrame(front.apparel, front.slots[1])?.index).toBe(0);
+  });
+  it('keeps a worn original as outfit evidence even when its side is no longer unknown', () => {
+    const d = worn('side');
+    d.photos.unshift({
+      ...d.photos[0]!,
+      key: id(),
+      id: id(),
+      garmentView: 'front',
+      onBody: undefined,
+      sideFacing: undefined,
+    });
+    d.apparel.selected = ['hero', 'outfit'];
+    const p = buildPlan(d);
+    expect(garmentSlotFrame(p.apparel, p.slots[0])?.index).toBe(0);
+    expect(garmentSlotFrame(p.apparel, p.slots[1])?.index).toBe(1);
+    d.description = '只拍正面';
+    const q = buildPlan(d);
+    expect(garmentSlotFrame(q.apparel, q.slots[1], d.description)?.index).toBe(0);
+  });
+  it('rejects a new v17 preview and a downgrade but permits a matching archived revision', () => {
+    const form = worn('worn');
+    form.photos[0]!.detailState = undefined;
+    const current = completed(form);
+    const goal = commercePlanSchema.parse(current);
+    goal.apparel!.presentation!.version = 17;
+    const proof = retouchPreview(goal, 'first');
+    const old = { ...current, ...proof };
+    const hash = current.slotHashes[proof.slots[0]!.id]!;
+    expect(() => guardGarmentPreview(proof)).toThrow();
+    expect(() => guardGarmentPreview(proof, old, hash)).not.toThrow();
+    form.retouchMode = 'first';
+    expect(() => guardGarmentPreview(proof, completed(form), hash)).toThrow();
+  });
+});

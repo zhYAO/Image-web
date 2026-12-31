@@ -22,9 +22,11 @@ export function inspectionOffset(width: number, height: number, aspect: number, 
 // its export framing should change when inspecting a seam.
 export function GarmentZoom({
   label,
+  onInspect,
   children,
 }: {
   label?: '实拍' | '成图' | '美化图' | '成品';
+  onInspect?: () => void;
   children: ReactNode;
 }) {
   const surface = useRef<HTMLDivElement>(null);
@@ -96,6 +98,7 @@ export function GarmentZoom({
                     y: factor * (r.top + r.height / 2 - e.clientY),
                   }
                 : { x: 0, y: 0 };
+            if (!offset) onInspect?.();
             setOffset(offset ? undefined : clamp(point));
           }}
           onPointerDown={(e) => {

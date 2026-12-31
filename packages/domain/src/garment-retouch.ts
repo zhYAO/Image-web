@@ -5,7 +5,7 @@ type Frame = ReturnType<typeof garmentFrame>;
 
 const ornament =
   /[项項颈頸挂掛][链鏈鍊圈]|胸[针針]|吊[坠墜饰飾]|[坠墜][饰飾]|[挂掛]件|配[饰飾]|首[饰飾]|\b(?:necklaces?|pendants?|jewell?ery|brooch(?:es)?|chokers?|charms?|accessor(?:y|ies))\b/iu;
-const design =
+export const design =
   /卫衣|帽衫|印花|图案|绣花|刺绣|不对称|镂空|挖空|露腰|hoodie|sweatshirt|print|graphic|embroider|asymmetr|cut.?out/iu;
 
 // A shot has its own orientation. Never use the art director's styling
@@ -18,7 +18,7 @@ export function garmentFinish(frame: Frame, id: GarmentShot, facts: string) {
     frame.oblique &&
     frame.kind !== 'bottom' &&
     frame.hem !== 'natural';
-  const worn = frame.support !== 'model' && (frame.view === 'worn' || frame.view === 'auto');
+  const worn = frame.support !== 'model' && (frame.worn || frame.view === 'auto');
   const decorated = worn && frame.kind === 'top' && !frame.coat && design.test(facts);
   const separate = worn && (frame.coat || frame.kind === 'top');
   if (!turn && !decorated && !(separate && (frame.coat || ornament.test(facts)))) return;
@@ -55,7 +55,7 @@ function accessoryChoice(text: string) {
   return choices.values().next().value;
 }
 
-function accessories(facts: string, decorated: boolean) {
+export function accessories(facts: string, decorated: boolean) {
   const choice = accessoryChoice(facts);
   if (choice === 'keep') return '保留指定配饰，按实拍的固定点或悬挂关系呈现，仍与衣片分层。';
   if (choice === 'remove') return '指定移除的独立配饰与相应投影一起去除。缝在衣片上的装饰原样保留。';

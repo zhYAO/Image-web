@@ -26,6 +26,7 @@ import {
 } from '@zimage/domain';
 import {
   assignSlotIds,
+  cameraUpgradeForProof,
   garmentInputs,
   garmentVersion,
   idsFor,
@@ -576,6 +577,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
   if (!parsed.success) throw Error(parsed.error.issues[0]?.message ?? '请检查方案。');
   validateCommercePlan(brief, plan.scene, plan.slots, plan.templateId, plan.apparel);
   if (!draft.retouchMode) return parsed.data;
+  const upgrade = cameraUpgradeForProof(draft);
+  if (upgrade) throw Error(upgrade);
   const last = draft.previousPlan?.retouch;
   const separateId =
     last?.mode === 'reference'

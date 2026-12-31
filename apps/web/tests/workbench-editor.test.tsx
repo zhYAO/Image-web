@@ -177,6 +177,17 @@ describe('V2.1 editor', () => {
       expect(evidence()).not.toBeChecked();
       expect(button('确认美化 1 张')).toBeDisabled();
       set('第 1 张服装照片的视图', 'back');
+      // Switching to the back of a worn item does not make it a clean product photo.
+      if (view === 'auto') {
+        expect(evidence()).not.toBeChecked();
+        expect(button('确认美化 1 张')).toBeDisabled();
+        fireEvent.click(screen.getByRole('checkbox', { name: '第 1 张是穿搭照' }));
+      }
+      set('第 1 张的印花与结构', 'print');
+      expect(evidence()).not.toBeChecked();
+      fireEvent.click(evidence());
+      expect(button('确认美化 1 张')).toBeEnabled();
+      set('第 1 张的印花与结构', '');
       expect(screen.queryByRole('checkbox', { name: /已核对可见面/ })).toBeNull();
       expect(button('确认美化 1 张')).toBeEnabled();
       set('第 1 张服装照片的视图', view);
@@ -531,6 +542,33 @@ describe('V2.1 editor', () => {
     expect(await screen.findByText(/两张都.*挂拍/)).toBeVisible();
     set('首屏展示方式', 'flat');
     await waitFor(() => expect(screen.queryByText(/两张都.*挂拍/)).toBeNull());
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('keeps a worn angle separate from uncertain print evidence and prevents paying for a missing motif', async () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '印花卫衣';
+    initial.apparel.selected = ['hero'];
+    initial.photos[0]!.garmentView = 'worn';
+    render(<Editor {...data} />);
+    const worn = () => screen.getByRole('checkbox', { name: '第 1 张是穿搭照' });
+    const view = '第 1 张服装照片的视图';
+    const coverage = '第 1 张的印花与结构';
+    expect(worn()).toBeChecked();
+    set(view, 'side-back');
+    expect(worn()).toBeChecked();
+    set(coverage, 'partial-print');
+    expect((await screen.findAllByText(/印花被挡住或未拍全.*补拍/)).length).toBeGreaterThan(0);
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.click(worn());
+    expect(screen.getByLabelText(view)).toHaveValue('side-back');
+    expect(screen.getByLabelText(coverage)).toHaveValue('partial-print');
+    set(coverage, 'print');
+    expect(screen.queryByText(/印花被挡住或未拍全.*补拍/)).toBeNull();
+    set(view, 'detail');
+    expect(screen.queryByLabelText(coverage)).toBeNull();
+    set(view, 'front');
+    expect(screen.getByLabelText(coverage)).toHaveValue('');
     expect(submit).not.toHaveBeenCalled();
   });
   it('labels the visible side without carrying a direction to a front photo or charging', async () => {
@@ -974,7 +1012,8 @@ describe('V2.1 editor', () => {
     expect(screen.queryByLabelText('第1行肩线')).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: '尺码与面料信息' }));
     click('上移尺码与面料信息');
-    expect(screen.getAllByRole('checkbox')[3]).toHaveAccessibleName('尺码与面料信息');
+    const modules = within(screen.getByRole('group', { name: '详情模块顺序' })).getAllByRole('checkbox');
+    expect(modules[3]).toHaveAccessibleName('尺码与面料信息');
     fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!);
     set('本张要求', '保留刺绣');
     click('保存要求');
@@ -1183,7 +1222,7 @@ describe('V2.1 editor', () => {
       .mockResolvedValue(photo);
     vi.spyOn(sizing, 'saveFile').mockImplementation(() => {});
     render(<Editor {...data} />);
-    const modules = screen.getAllByRole('checkbox');
+    const modules = within(screen.getByRole('group', { name: '详情模块顺序' })).getAllByRole('checkbox');
     expect(modules).toHaveLength(5);
     for (const box of modules.slice(0, 4)) fireEvent.click(box);
     expect(button('确认生成')).toBeDisabled();

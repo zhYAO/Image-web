@@ -77,27 +77,73 @@ export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema
 // 15 frames separate hems on side flat lays and preserves the visible width of the detail field.
 // 16 sends only a bound extract and the optional logo to its focused macro.
 // 17 disambiguates button placement and fastening on patterned outfits.
-export const GARMENT_PHOTO_VERSION = 17;
-export const garmentPresentationSchema = z.strictObject({
-  version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, GARMENT_PHOTO_VERSION]),
-  fabricFocus: garmentFocusSchema.optional(),
-  garment: garmentKindSchema,
-  heroStyle: garmentHeroSchema,
-  inputs: z
-    .array(
-      z.strictObject({
-        id: z.uuid(),
-        view: garmentViewSchema,
-        sideFacing: sideFacingSchema.optional(),
-        extract: garmentFocusSchema.optional(),
-      }),
-    )
-    .min(1)
-    .max(10),
-});
+// 18 keeps the observed face independent of how the garment was photographed.
+export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing']);
+export const GARMENT_PHOTO_VERSION = 18;
+export const garmentPresentationSchema = z
+  .strictObject({
+    version: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, GARMENT_PHOTO_VERSION]),
+    fabricFocus: garmentFocusSchema.optional(),
+    garment: garmentKindSchema,
+    heroStyle: garmentHeroSchema,
+    inputs: z
+      .array(
+        z.strictObject({
+          id: z.uuid(),
+          view: garmentViewSchema,
+          sideFacing: sideFacingSchema.optional(),
+          onBody: z.literal(true).optional(),
+          detailState: garmentDetailStateSchema.optional(),
+          extract: garmentFocusSchema.optional(),
+        }),
+      )
+      .min(1)
+      .max(10),
+  })
+  .superRefine(({ version, inputs }, ctx) => {
+    inputs.forEach((photo, i) => {
+      if (!photo.onBody && !photo.detailState) return;
+      if (
+        version < 18 ||
+        photo.extract ||
+        photo.view === 'detail' ||
+        (photo.onBody && (photo.view === 'auto' || photo.view === 'worn'))
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['inputs', i],
+          message: '请在新版服装原片上核对穿搭、可见面与印花。实拍局部不能替代全貌。',
+        });
+    });
+  });
 export type GarmentPresentation = z.infer<typeof garmentPresentationSchema>;
 export type GarmentView = z.infer<typeof garmentViewSchema>;
 export type GarmentShot = (typeof APPAREL_AI)[number];
+
+type SourcePhoto = GarmentPresentation['inputs'][number];
+export function wornPhoto(photo: SourcePhoto) {
+  return photo.view === 'worn' || !!photo.onBody;
+}
+
+// Evidence and human review use the same vocabulary. This does not
+// identify a motif from pixels or change an archived shot.
+export function mentionsGarmentPrint(text: string) {
+  return /印花|图案|绣字|绣花|刺绣|贴花|花纹|织标|字样|字母|绣标|印字|徽标|纹样|lettering|graphics?|embroid|\b(?:letters?|emblems?|logos?|prints?|printed|printing)\b/iu.test(
+    text,
+  );
+}
+
+// Keep a reported gap out of the full-shot prompt, including when another
+// upload looks usable. A new upload ID cannot establish a matching print.
+export function garmentGap(p: GarmentPresentation) {
+  if (p.version < 18) return;
+  const i = p.inputs.findIndex(
+    (photo) => photo.detailState === 'partial-print' || photo.detailState === 'missing',
+  );
+  if (i < 0) return;
+  const part = p.inputs[i]!.detailState === 'partial-print' ? '印花被挡住或未拍全' : '关键部位看不清';
+  return '图 ' + (i + 1) + ' 的' + part + '。请补拍同款同色同面的清晰全貌，替换或移除这张图。';
+}
 
 // The full brief stays ordered for ownership, re-editing and comparison.
 // Only a matching, explicitly uploaded detail changes the provider input.

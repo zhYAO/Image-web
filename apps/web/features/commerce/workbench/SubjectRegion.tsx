@@ -18,6 +18,7 @@ export function SubjectRegion({
   canSplit,
   fabric = false,
   detailOnly = false,
+  inspectOnly = false,
   ratio,
   actions,
   hasDetail,
@@ -29,6 +30,7 @@ export function SubjectRegion({
   canSplit: boolean;
   fabric?: boolean;
   detailOnly?: boolean;
+  inspectOnly?: boolean;
   ratio?: string;
   actions?: (box: ProductRegion, size?: { width: number; height: number }) => React.ReactNode;
   hasDetail?: (box: ProductRegion) => boolean;
@@ -59,14 +61,23 @@ export function SubjectRegion({
     return { x: clip((e.clientX - rect.left) / rect.width), y: clip((e.clientY - rect.top) / rect.height) };
   };
   return (
-    <Modal title={detailOnly ? '补充实拍细节' : fabric ? '框选微距位置' : '选择商品位置'} onClose={close}>
+    <Modal
+      title={
+        inspectOnly ? '核对实拍局部' : detailOnly ? '补充实拍细节' : fabric ? '框选微距位置' : '选择商品位置'
+      }
+      onClose={close}
+    >
       <p>
-        {detailOnly
-          ? '框住一处关键工艺，如扣位、袖口或裤脚。选区与原图一起供拍摄参考。'
-          : fabric
-            ? '标记只影响面料与工艺微距，原图完整保留。' +
-              (actions ? '仅标位置可能拍到框外。添加局部后，其他镜头也会参考该图。' : '拖动框选或用滑块调整。')
-            : '拖动框选，或使用滑块调整。选区用于定位主体，原图会完整保留。请同时核对件数和朝向。'}
+        {inspectOnly
+          ? '框住要核对的图案、扣位或缝线。可在本机免费查看和下载原片选区，不改变订单或生成结果。'
+          : detailOnly
+            ? '框住一处关键工艺，如扣位、袖口或裤脚。选区与原图一起供拍摄参考。'
+            : fabric
+              ? '标记只影响面料与工艺微距，原图完整保留。' +
+                (actions
+                  ? '仅标位置可能拍到框外。添加局部后，其他镜头也会参考该图。'
+                  : '拖动框选或用滑块调整。')
+              : '拖动框选，或使用滑块调整。选区用于定位主体，原图会完整保留。请同时核对件数和朝向。'}
       </p>
       <div className={actions ? s.regionPair : undefined}>
         <div className={s.regionOuter}>
@@ -202,7 +213,7 @@ export function SubjectRegion({
           </label>
         ))}
       </div>
-      {!detailOnly && (
+      {!detailOnly && !inspectOnly && (
         <div className={s.inline}>
           <button type="button" className={s.secondary} onClick={() => save()}>
             使用整张

@@ -17,11 +17,14 @@ import { type Output } from './delivery';
 import { fromTask } from './draft';
 import { type Navigate } from './Editor';
 import { Reference } from './Fields';
+import { ProofDetail } from './ProofDetail';
 import { GarmentZoom } from './GarmentZoom';
 import {
   adoptionInput,
   garmentProofCheck,
   hasUnconfirmedView,
+  needsGarmentComparison,
+  checkGarmentPrint,
   proofSelection,
   retouchRemainder,
 } from './retouch-order';
@@ -64,6 +67,8 @@ export function RetouchDecision({
   const credit = useCredits();
   const [identity, checkIdentity] = useState(false);
   const [view, checkView] = useState(false);
+  const [seenSource, inspectSource] = useState(false);
+  const [seenSample, inspectSample] = useState(false);
   const [original, loadOriginal] = useState('');
   const [decoded, decode] = useState(false);
   const [index, setIndex] = useState(0);
@@ -121,10 +126,14 @@ export function RetouchDecision({
   const comparable = validSample && !deadlinePassed(task.referenceExpiresAt?.[ref]);
   const supporting = ref !== originals[0];
   const ready = !held && !!choice && !supporting && original === ref && decoded && !missing && !approved;
-  const inspected = ready && identity && view;
+  const closeCheck = needsGarmentComparison(task);
+  const canConfirm = ready && (!closeCheck || (seenSource && seenSample));
+  const inspected = canConfirm && identity && view;
   const resetChecks = () => {
     checkIdentity(false);
     checkView(false);
+    inspectSource(false);
+    inspectSample(false);
   };
   const remaining = retouchRemainder(task);
   const prices = task.slots
@@ -253,10 +262,13 @@ export function RetouchDecision({
                 resetChecks();
               }}
             >
-              <GarmentZoom label="实拍">
+              <GarmentZoom label="实拍" onInspect={() => inspectSource(true)}>
                 <Reference gateway={gateway} id={ref} name="美化前的实拍原片" className={v.image} />
               </GarmentZoom>
             </div>
+            {source.apparel && original === ref && (
+              <ProofDetail key={'detail-' + ref} gateway={gateway} id={ref} />
+            )}
           </figure>
           <figure>
             <figcaption>美化原画</figcaption>
@@ -267,7 +279,7 @@ export function RetouchDecision({
                 resetChecks();
               }}
             >
-              <GarmentZoom label="美化图">
+              <GarmentZoom label="美化图" onInspect={() => inspectSample(true)}>
                 <PhotoView
                   raw
                   gateway={gateway}
@@ -337,11 +349,21 @@ export function RetouchDecision({
                 : '请等实拍和美化原画都显示后再核对。'}
             </small>
           )}
+          {closeCheck && ready && (
+            <p role="status">
+              {canConfirm
+                ? '已查看两张大图。'
+                : '请分别放大实拍和美化图后核对。' +
+                  (seenSource ? '还需查看美化图。' : seenSample ? '还需查看实拍。' : '')}
+              {checkGarmentPrint(task) && '逐块核对图案的轮廓、字形、留白与条纹色序。'}
+              看不清时请补拍。
+            </p>
+          )}
           <label className={v.confirmation}>
             <input
               type="checkbox"
               checked={identity}
-              disabled={!ready || !still}
+              disabled={!canConfirm || !still}
               onChange={(e) => checkIdentity(e.currentTarget.checked)}
             />
             款式、颜色、件数和关键部件与原片一致
@@ -350,17 +372,19 @@ export function RetouchDecision({
             <input
               type="checkbox"
               checked={view}
-              disabled={!ready || !still}
+              disabled={!canConfirm || !still}
               onChange={(e) => checkView(e.currentTarget.checked)}
             />
             方向与可见面正确，未补画遮挡处的结构或纹样
           </label>
-          <p>
-            {source.apparel
-              ? '放大核对扣位、带尾、口袋和接缝。穿搭照的临时褶缝不能证明开衩。'
-              : '放大核对原有文字、材质、标识、磨损与接触面。'}
-            有疑问请补照片。
-          </p>
+          {!closeCheck && (
+            <p>
+              {source.apparel
+                ? '放大核对原有剪裁、扣位、口袋和接缝。'
+                : '放大核对原有文字、材质、标识、磨损与接触面。'}
+              有疑问请补照片。
+            </p>
+          )}
           <div className={s.row}>
             <button type="button" className={s.primary} disabled={!inspected || !still} onClick={approve}>
               采用美化图

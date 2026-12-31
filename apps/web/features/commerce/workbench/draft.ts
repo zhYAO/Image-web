@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   directionSchema,
   garmentViewSchema,
+  garmentDetailStateSchema,
   sideFacingSchema,
   garmentFocusSchema,
   GARMENT_PHOTO_VERSION,
@@ -41,6 +42,8 @@ export const photoSchema = z.object({
   view: photoViewSchema.optional(),
   garmentView: garmentViewSchema.optional(),
   sideFacing: sideFacingSchema.optional(),
+  onBody: z.literal(true).optional(),
+  detailState: garmentDetailStateSchema.optional(),
   extract: garmentFocusSchema.optional(),
   report: sampleReportSchema.optional(),
   // Public camera choices only, never the source receipt or its prices.
@@ -168,6 +171,13 @@ export const garmentVersion = (form: Form) =>
   form.apparel.latestCamera
     ? GARMENT_PHOTO_VERSION
     : (form.previousPlan?.apparel?.presentation?.version ?? GARMENT_PHOTO_VERSION);
+// An old direct plan can still be adjusted or bought as-is. Starting a
+// new proof requires explicit adoption of the current camera and quote.
+export function cameraUpgradeForProof(form: Form) {
+  if (form.tool !== 'apparel-catalog' || garmentVersion(form) >= GARMENT_PHOTO_VERSION) return;
+  if (form.previousPlan?.retouch?.stage !== 'preview' || !form.taskId)
+    return '请先升级拍摄方式，再美化新图。原任务和已购图片会保留。';
+}
 export const garmentInputs = (form: Form) =>
   form.photos.flatMap((p) =>
     p.role === 'product' && p.purpose !== 'excluded' && p.id
@@ -178,6 +188,8 @@ export const garmentInputs = (form: Form) =>
             ...(p.garmentView === 'side' &&
               p.sideFacing &&
               garmentVersion(form) >= 12 && { sideFacing: p.sideFacing }),
+            ...(p.onBody && { onBody: p.onBody }),
+            ...(p.detailState && { detailState: p.detailState }),
             ...(p.extract && { extract: p.extract }),
           },
         ]
@@ -207,8 +219,23 @@ export function withSubjectUpdate(before: Form, next: Form): Form {
         )
         .map((p) => p.id),
     );
-    const photos = next.photos.filter((p) => !p.extract || whole.has(p.extract.id));
-    if (photos.length !== next.photos.length) next = { ...next, photos };
+    const photos = next.photos
+      .filter((p) => !p.extract || whole.has(p.extract.id))
+      .map((p) => {
+        if (!p.onBody && !p.detailState) return p;
+        const old = before.photos.find((item) => item.key === p.key);
+        if (
+          (old?.id && old.id !== p.id) ||
+          p.role !== 'product' ||
+          p.purpose === 'excluded' ||
+          p.extract ||
+          p.garmentView === 'detail'
+        )
+          return { ...p, onBody: undefined, detailState: undefined };
+        return p;
+      });
+    if (photos.length !== next.photos.length || photos.some((p, i) => p !== next.photos[i]))
+      next = { ...next, photos };
     if (
       next.approvedOriginalIds &&
       JSON.stringify(garmentInputs(before)) !== JSON.stringify(garmentInputs(next))
@@ -522,6 +549,8 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
         const input = apparel.presentation?.inputs.find((input) => input.id === photo.id);
         photo.garmentView = input?.view;
         photo.sideFacing = input?.sideFacing;
+        if (input?.onBody) photo.onBody = true;
+        if (input?.detailState) photo.detailState = input.detailState;
         if (input?.extract) photo.extract = input.extract;
       }
       Object.assign(draft.apparel, {

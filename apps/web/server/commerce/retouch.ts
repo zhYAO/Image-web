@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  GARMENT_PHOTO_VERSION,
   lastRetouchAttempt,
   retouchEvidenceProblem,
   retouchRoute,
@@ -38,7 +39,12 @@ export function guardGarmentPreview(plan: CommercePlan, current?: CommerceTask, 
   if (r?.stage !== 'preview' || !r.goal.apparel) conflict();
   requireEvidence(r);
   const prior = current?.retouch;
+  const camera = r.goal.apparel.presentation?.version;
+  const sameCamera = !!camera && prior?.goal.apparel?.presentation?.version === camera;
+  // Only a persisted proof on this very task can keep an older camera.
+  if (camera !== GARMENT_PHOTO_VERSION && (!sameCamera || prior?.stage !== 'preview')) conflict();
   const reuse =
+    sameCamera &&
     prior?.stage === 'preview' &&
     prior.goal.apparel &&
     prior.mode === r.mode &&

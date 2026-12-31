@@ -44,7 +44,10 @@ describe('evidence for new garment shots', () => {
     const knit = sample('米色镂空针织开衫');
     const p = buildPlan(knit),
       [cover, turn, detail, look] = prompts(p);
-    expect(p.apparel?.presentation?.version).toBe(17);
+    expect(p.apparel?.presentation?.version).toBe(GARMENT_PHOTO_VERSION);
+    const archived = structuredClone(p);
+    archived.apparel!.presentation!.version = 17;
+    expect(prompts(archived)).toEqual(prompts(p));
     expect(cover).toContain('垂直俯拍');
     for (const shot of [cover, turn]) {
       expect(shot).toContain('组内');
@@ -334,8 +337,15 @@ describe('visible evidence in a layered photo', () => {
     const d = withCrop();
     d.photos[0]!.garmentView = 'back';
     d.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'worn' });
+    const old = buildPlan(d);
+    old.apparel!.presentation!.version = 17;
+    old.slots[2]!.instruction = '只拍正面';
+    expect(prompts(old)[2]).toContain('以第3张');
     d.apparel.edits.fabric = '只拍正面';
+    expect(() => buildPlan(d)).toThrow(/标明正面/);
+    d.photos[2]!.garmentView = 'front';
     expect(shots(d)[2]).toContain('以第3张');
+    d.photos[2]!.garmentView = 'worn';
     d.apparel.edits.fabric = '只拍背面';
     expect(shots(d)[2]).toContain('以第2张');
     d.apparel.edits.fabric = '禁止背面';

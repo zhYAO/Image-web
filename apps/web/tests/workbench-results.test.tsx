@@ -17,6 +17,7 @@ import { comparisons, PhotoView } from '@/features/commerce/workbench/Viewer';
 import { TaskPage } from '@/features/commerce/workbench/TaskPage';
 import { Transfer, canTransfer, type TransferMode } from '@/features/commerce/workbench/Transfer';
 import { completed, draft, id } from './workbench-fixtures';
+import * as detail from '@/features/commerce/workbench/garment-detail';
 import { latestDraft, persistForm, writeRecovery } from '@/features/commerce/workbench/storage';
 import * as delivery from '@/features/commerce/workbench/delivery';
 import * as sizing from '@/features/commerce/workbench/sizing';
@@ -617,12 +618,13 @@ describe('V2.1 handoff', () => {
 });
 
 describe('inspection before purchase', () => {
-  const pair = (view: 'worn' | 'front' = 'front') => {
+  const pair = (view: 'worn' | 'front' | 'back' = 'front') => {
     const d = draft('apparel-catalog');
     d.apparel.selected = ['hero', 'outfit'];
     d.retouchMode = 'first';
     d.apparel.productName = '翻领夹克';
     d.photos[0]!.garmentView = view;
+    if (view === 'back') Object.assign(d.photos[0]!, { onBody: true, detailState: 'print' });
     const t = completed(d);
     t.runs[0]!.items[0]!.assetExpiresAt = new Date(Date.now() + 600_000).toISOString();
     t.referenceExpiresAt = { [d.photos[0]!.id!]: new Date(Date.now() + 600_000).toISOString() };
@@ -630,6 +632,63 @@ describe('inspection before purchase', () => {
     ctx.gateway.retouchAccess = vi.fn().mockResolvedValue({ enabled: true, submit: true });
     return ctx;
   };
+  it('inspects both full resolution photos for an uncertain print and invalidates inspection on image failure', async () => {
+    const errors = vi.spyOn(console, 'error');
+    const { props, submit } = pair('worn');
+    render(<TaskPage {...props} />);
+    const panel = within(await screen.findByRole('region', { name: '对照美化图' }));
+    await waitFor(() => expect(panel.getAllByRole('img')).toHaveLength(2));
+    const [original, proof] = panel.getAllByRole('img');
+    for (const image of [original!, proof!]) {
+      Object.defineProperties(image, { naturalWidth: { value: 1200 }, naturalHeight: { value: 1400 } });
+      fireEvent.load(image);
+    }
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/two children with the same key/);
+    errors.mockRestore();
+    const confirm = () => panel.getByRole('button', { name: '采用美化图' });
+    expect(panel.getByText(/分别放大/)).toBeVisible();
+    expect(panel.queryByText(/临时褶缝不能证明开衩|图案的轮廓、字形/)).toBeNull();
+    expect(panel.getByRole('button', { name: '框选实拍局部' })).toBeEnabled();
+    panel.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
+    expect(confirm()).toBeDisabled();
+    fireEvent.click(panel.getByRole('button', { name: '放大实拍' }));
+    expect(confirm()).toBeDisabled();
+    fireEvent.click(panel.getByRole('button', { name: '放大美化图' }));
+    panel.getAllByRole('checkbox').forEach((box) => {
+      if (!(box as HTMLInputElement).checked) fireEvent.click(box);
+    });
+    expect(confirm()).toBeEnabled();
+    fireEvent.error(proof!);
+    expect(confirm()).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('checks a worn back print against original pixels only, with a read-only fallback if the source expires', async () => {
+    const { props, gateway, submit, task } = pair('back');
+    const sourceId = task.brief.productReferenceIds[0];
+    const extract = vi.spyOn(detail, 'garmentDetail').mockRejectedValue(new Error('实拍原片已过期'));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    render(<TaskPage {...props} />);
+    const panel = within(await screen.findByRole('region', { name: '对照美化图' }));
+    expect(panel.queryByText(/数主襟扣/)).toBeNull();
+    expect(panel.getByText(/后领.*背部/)).toBeVisible();
+    expect(panel.queryByText(/放大核对扣位/)).toBeNull();
+    expect(panel.queryByRole('button', { name: '框选实拍局部' })).toBeNull();
+    fireEvent.load(await panel.findByAltText('美化前的实拍原片'));
+    fireEvent.click(await panel.findByRole('button', { name: '框选实拍局部' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '核对实拍局部' }));
+    const photo = await dialog.findByAltText('选区原图');
+    Object.defineProperties(photo, { naturalWidth: { value: 1000 }, naturalHeight: { value: 1500 } });
+    fireEvent.load(photo);
+    expect(await dialog.findByText(/700 × 1050 px/)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: /确认选区|使用整张|仅标位置/ })).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: '放大实拍选区' }));
+    expect(await dialog.findByText('实拍原片已过期')).toBeVisible();
+    expect(extract).toHaveBeenCalledWith(gateway, sourceId, { x: 0.15, y: 0.15, w: 0.7, h: 0.7 });
+    expect(dialog.queryByRole('link', { name: '下载实拍局部' })).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+    expect(panel.getByRole('button', { name: '采用美化图' })).toBeDisabled();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('calls out accessory transfer and unsupported features on the actual on-body receipt', async () => {
     const { props, submit } = pair('worn');
     render(<TaskPage {...props} />);

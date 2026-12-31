@@ -9,7 +9,7 @@ import {
   sampleReportSchema,
   sampleRequestSchema,
 } from './commerce-direction';
-import { commerceApparelSchema, garmentShotReferences, type CommerceApparel } from './commerce-apparel';
+import { commerceApparelSchema, garmentShotReferences, wornPhoto, type CommerceApparel } from './commerce-apparel';
 import {
   MAX_APPAREL_REFERENCES,
   MAX_PRODUCT_REFERENCES,
@@ -153,10 +153,10 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
         )
           issue('请按原始顺序核对服装视图，Logo 不参与视图选择。', 'apparel');
         const outfitOnly = presentation.inputs.every(
-          (photo) => photo.view === 'worn' || photo.view === 'detail',
+          (photo) => wornPhoto(photo) || photo.view === 'detail',
         );
         if (
-          presentation.inputs.some((photo) => photo.view === 'worn') &&
+          presentation.inputs.some(wornPhoto) &&
           !apparel.productName?.trim() &&
           (presentation.version === 1
             ? presentation.garment === 'auto' && !brief.description?.trim()

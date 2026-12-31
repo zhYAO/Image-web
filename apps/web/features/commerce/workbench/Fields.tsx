@@ -12,7 +12,13 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
-import { garmentViews, garmentViewSchema, type CommerceGateway, type CommercePlan } from '@zimage/domain';
+import {
+  garmentViews,
+  garmentViewSchema,
+  garmentDetailStateSchema,
+  type CommerceGateway,
+  type CommercePlan,
+} from '@zimage/domain';
 import { CreativeTextField } from '../CreativeTextField';
 import { Modal } from './Shell';
 import { countRole, uploadLimit, type Uploads } from './uploads';
@@ -274,6 +280,8 @@ export function Pictures({
   const sideHintId = useId();
   const labelView =
     role === 'product' && form.tool === 'apparel-catalog' && !form.apparel.legacyCamera && !current?.error;
+  const canMark = labelView && garmentVersion(form) >= 18 && !current?.extract;
+  const wearing = canMark && (current?.onBody || current?.garmentView === 'worn');
   const canFace = labelView && garmentVersion(form) >= 12;
   const plainSide = canFace && current?.garmentView === 'side' && !current.sideFacing && !current.extract;
   const multiple = list.length > 1;
@@ -518,9 +526,13 @@ export function Pictures({
                   const value = e.target.value;
                   const sideFacing =
                     value === 'side-back' ? 'back' : value === 'side-front' ? 'front' : undefined;
+                  const view = sideFacing ? 'side' : garmentViewSchema.parse(value);
                   uploads.setPhoto(current.key, {
-                    garmentView: sideFacing ? 'side' : garmentViewSchema.parse(value),
+                    garmentView: view,
                     sideFacing,
+                    onBody:
+                      wearing && (view === 'front' || view === 'back' || view === 'side') ? true : undefined,
+                    detailState: view === 'detail' ? undefined : current.detailState,
                   });
                 }}
               >
@@ -542,6 +554,52 @@ export function Pictures({
             <small id={sideHintId} role="status">
               主要露出前襟或前袋，选“侧前方”。主要露出后片或后袋，选“侧后方”。拿不准时保留“侧面”，出图后核对方向。
             </small>
+          )}
+          {canMark && current.garmentView !== 'detail' && (
+            <>
+              <label className={s.inline}>
+                <input
+                  className={s.check}
+                  type="checkbox"
+                  checked={!!wearing}
+                  aria-label={`第 ${index + 1} 张是穿搭照`}
+                  onChange={(e) => {
+                    const view = current.garmentView ?? 'auto';
+                    const known = view === 'side' || view === 'front' || view === 'back';
+                    uploads.setPhoto(current.key, {
+                      garmentView: known ? view : e.target.checked ? 'worn' : 'auto',
+                      onBody: known && e.target.checked ? true : undefined,
+                    });
+                  }}
+                />
+                穿搭照
+              </label>
+              <label className={s.inlineChoice}>
+                <span>印花与结构</span>
+                <select
+                  aria-label={`第 ${index + 1} 张的印花与结构`}
+                  value={current.detailState ?? ''}
+                  onChange={(e) =>
+                    uploads.setPhoto(current.key, {
+                      detailState: e.target.value
+                        ? garmentDetailStateSchema.parse(e.target.value)
+                        : undefined,
+                    })
+                  }
+                >
+                  <option value="">未标注</option>
+                  <option value="print">印花完整可见</option>
+                  <option value="partial-print">印花被挡或出框</option>
+                  <option value="missing">关键结构看不清</option>
+                </select>
+              </label>
+              {wearing && current.garmentView === 'worn' && (
+                <small>能确定穿搭朝向时，可在视图中选正面、背面或侧向。拿不准时保留上身参考。</small>
+              )}
+              {current.detailState === 'print' && (
+                <small>可框选完整图案补充实拍细节。生成会重绘，印花须与原片逐处比对。</small>
+              )}
+            </>
           )}
           {current.extract && (
             <small>

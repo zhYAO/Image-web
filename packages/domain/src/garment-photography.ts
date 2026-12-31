@@ -1,4 +1,5 @@
 import type { RetouchEdition } from './commerce-retouch';
+import { dressNeck, restorePanels, sourceCamera, wornSetup } from './garment-restoration';
 import { finishFromEvidence } from './garment-retouch';
 import {
   garmentConstruction,
@@ -14,6 +15,8 @@ import { outfitSurface, separateLayers, traceOuterPanel } from './garment-layers
 import type { CommerceBrief, CommerceSlot, CommerceFrame } from './commerce';
 import {
   garmentFocusedDetail,
+  garmentGap,
+  wornPhoto,
   type CommerceApparel,
   type GarmentPresentation,
   type GarmentShot,
@@ -30,7 +33,8 @@ export const garmentViews: Record<GarmentView, string> = {
 };
 type GarmentInput = GarmentPresentation['inputs'][number];
 export const garmentViewLabel = (photo: GarmentInput) =>
-  photo.sideFacing ? (photo.sideFacing === 'back' ? '侧后方' : '侧前方') : garmentViews[photo.view];
+  (photo.onBody ? '穿搭 · ' : '') +
+  (photo.sideFacing ? (photo.sideFacing === 'back' ? '侧后方' : '侧前方') : garmentViews[photo.view]);
 type Kind = GarmentPresentation['garment'];
 type Style = GarmentPresentation['heroStyle'];
 
@@ -163,12 +167,26 @@ const whiteForbidden =
   /(?:不(?:要|用|需要|能)?|禁止|避免|非|拒绝|无|请勿|不得)(?:用|使用|纯)?白(?:色)?(?:底|背景)|(?:no|without) white background/iu;
 const userBackground =
   /(?:底色|布景|背景|白底|黑底|灰底|街拍|室内|室外|庭院|海边|公园|街道|咖啡馆|background|outdoors?|indoors?)/iu;
-const photoIndex = (inputs: GarmentPresentation['inputs'], ...choices: GarmentView[]) =>
-  choices.map((v) => inputs.findIndex((p) => p.view === v)).find((i) => i >= 0);
+// A confirmed clear print can replace the primary view for composition,
+// never its upload position. Unknown or opposing faces cannot vouch for it.
+function clearPrint(inputs: GarmentPresentation['inputs'], index: number) {
+  const first = inputs[index]!;
+  if (first.view !== 'front' && first.view !== 'back' && !(first.view === 'side' && first.sideFacing))
+    return index;
+  const clear = inputs.findIndex(
+    (photo) =>
+      photo.view === first.view && photo.sideFacing === first.sideFacing && photo.detailState === 'print',
+  );
+  return clear < 0 ? index : clear;
+}
 
 export function garmentCoverId(inputs: GarmentPresentation['inputs']) {
-  const main = photoIndex(inputs, 'front', 'auto', 'worn', 'back', 'side') ?? 0;
-  return inputs[main]?.id;
+  if (!inputs.length) return;
+  const main =
+    ['front', 'auto', 'worn', 'back', 'side']
+      .map((view) => inputs.findIndex((photo) => photo.view === view))
+      .find((i) => i >= 0) ?? 0;
+  return inputs[clearPrint(inputs, main)]?.id;
 }
 
 export function garmentSlotFrame(
@@ -238,7 +256,7 @@ function sourceFor(
         const parent = photos.find((p) => p.id === photo.extract?.id);
         return parent && !denies?.(parent.view, parent.sideFacing);
       });
-      if (i >= 0) return i;
+      if (i >= 0) return shot === 'fabric' || locked ? i : clearPrint(photos, i);
     }
   };
   const primary =
@@ -266,7 +284,7 @@ function sourceFor(
     const found = find(face);
     if (found !== undefined) return { index: found, change: false };
     // A requested rear or profile shot is not evidence of what is hidden.
-    if (face !== 'front' || find('auto', 'worn') === undefined)
+    if (p.version >= 18 || face !== 'front' || find('auto', 'worn') === undefined)
       return {
         index: primary,
         change: false,
@@ -275,7 +293,12 @@ function sourceFor(
   }
   if (shot === 'fabric')
     return { index: p.version >= 9 && face ? primary : (find('detail') ?? primary), change: false };
-  if (shot === 'outfit' && !face && !locked) return { index: find('worn') ?? primary, change: false };
+  if (shot === 'outfit' && !face && !locked) {
+    // A worn photo with a labelled face still describes the fit. Keep all
+    // references in their original order, including supplemental close-ups.
+    const wearer = photos.findIndex((photo) => wornPhoto(photo) && !denies?.(photo.view, photo.sideFacing));
+    return { index: wearer >= 0 ? wearer : primary, change: false };
+  }
   if (shot === 'angles' && !locked && !face) {
     const extra = photos.findIndex(
       (p, i) =>
@@ -287,7 +310,7 @@ function sourceFor(
         !denies?.(p.view, p.sideFacing) &&
         (p.view === 'side' || (!omitBack && p.view === 'back')),
     );
-    if (extra >= 0) return { index: extra, change: false };
+    if (extra >= 0) return { index: clearPrint(photos, extra), change: false };
     return { index: primary, change: photos[primary]!.view !== 'side' && !denies?.('side') };
   }
   return { index: primary, change: false };
@@ -570,7 +593,7 @@ export function garmentFrame(
     requestedFace(precise ? text.replace(/一侧拍(?=到|出)/gu, '一边拍') : text, current);
   const localFace = faceOf(local);
   const requested =
-    p.version >= 12 && p.inputs.some((photo) => photo.sideFacing)
+    p.version >= 18 || (p.version >= 12 && p.inputs.some((photo) => photo.sideFacing))
       ? (requestedProfile(local) ?? (!localFace ? requestedProfile(common) : undefined))
       : undefined;
   const face = requested ? 'side' : (localFace ?? faceOf(common));
@@ -614,6 +637,10 @@ export function garmentFrame(
         : hero;
   const modern = rules && preferredStyle(kind, hero, rules.blockedStyles);
   const forced = specified;
+  const setup =
+    !locked && rules
+      ? wornSetup(p, index, id, kind, subject, edition, specified, rules.blockedStyles, name)
+      : undefined;
   // The same material can be shown on a table without changing its visible
   // face. A requested viewing height, support or retained pose takes priority.
   const tableAllowed =
@@ -633,7 +660,7 @@ export function garmentFrame(
     !forced &&
     !(p.version >= 15 ? preserveLegs : keepLegOverlap(requests)) &&
     !apparel.modules.some((m) => m.id === 'hero');
-  let problem = rules?.problem ?? ref.problem;
+  let problem = rules?.problem ?? ref.problem ?? (!cutout && id !== 'fabric' ? garmentGap(p) : undefined);
   if (
     requested &&
     !p.inputs.some((input) => input.sideFacing === requested && !excluded(input.view, input.sideFacing))
@@ -676,6 +703,8 @@ export function garmentFrame(
         '锁定原图可见面和机位，用真实褶皱、侧光与暗部层次展现立体裁片，不改变拍摄方向。' +
         (current && id === 'angles' ? '强调可见侧缝、层叠边缘和厚度，以掠射柔光展示松量。' : ''),
     };
+  } else if (setup) {
+    frame = sourceCamera(setup, id === 'angles');
   } else if (id === 'hero') {
     if (rules && kind === 'auto' && hero === 'auto' && !rules.blockedStyles.length) {
       frame = {
@@ -733,7 +762,7 @@ export function garmentFrame(
     (selected < 0 || cutout || excluded(effectiveView, sideFacing) || (face && effectiveView !== face))
   )
     problem = '请核对微距选区与拍摄方向，或清除选区后再按要求取景。';
-  if (p.version >= 3 && !cutout && id !== 'fabric') {
+  if (!setup && p.version >= 3 && !cutout && id !== 'fabric') {
     const profile =
       view === 'side' && !sideFacing
         ? '先看清侧面朝向。原图是侧后方就保留侧后方和后片，侧前方就保留侧前方和前片，不能绕到另一侧。'
@@ -778,6 +807,8 @@ export function garmentFrame(
   return {
     ...frame,
     sideCover,
+    setup,
+    worn: wornPhoto(source),
     namedCoat,
     title:
       sideFacing && !cutout
@@ -902,7 +933,7 @@ function arrangeEdges(frame: ReturnType<typeof garmentFrame>, rest: boolean, sep
     if (frame.view === 'back' && !frame.unrolled)
       return '若实物裤口外翻，重点拍清翻折的布层。折边上沿与下折线之间保持原有宽度，微侧光照出布厚。没有翻折的裤口维持平边。';
   }
-  if (frame.kind !== 'top' || (frame.view !== 'worn' && frame.view !== 'auto')) return;
+  if (frame.kind !== 'top' || (!frame.worn && frame.view !== 'auto')) return;
   return '先沿收边追踪每片衣身的起止。若可从外缘看到皮肤或别的衣物，分开后只保留有实拍依据的本款衣片。透空处露出背景，原有内层照实保留。原有口袋按实拍保留，无缝制证据处不增加横线、贴片或袋布。单侧可见的装饰不复制到另一面。';
 }
 
@@ -915,7 +946,7 @@ function separateWornPhoto(
   item: string,
   edition: RetouchEdition,
 ) {
-  if (frame.motion || frame.support === 'model' || (frame.view !== 'worn' && frame.view !== 'auto')) return;
+  if (frame.motion || frame.support === 'model' || (!frame.worn && frame.view !== 'auto')) return;
   const upper = frame.kind !== 'bottom';
   const trim = edition === 9 && frame.kind === 'top' && !frame.coat;
   const declared =
@@ -1033,21 +1064,32 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   if (frame.problem) throw Error(frame.problem);
   const current = p.version >= 2;
   const flat = p.version >= 4 && frame.support === 'flat';
+  const restoration =
+    frame.setup &&
+    restorePanels(
+      frame.setup,
+      p,
+      [apparel.productName, brief.facts, description, edit].join('。'),
+      frame.unrolled,
+      frame.preserveLegs,
+    );
   const evidence =
-    slot.retouch?.version === 10
+    !restoration && slot.retouch?.version === 10
       ? finishFromEvidence(frame, mod.id, [apparel.productName, brief.facts, description, edit].join('。'))
       : undefined;
-  const styling = evidence
-    ? { directions: evidence, rest: false }
-    : slot.retouch?.version && !frame.locked && !frame.macro
-      ? restyle(
-          frame,
-          mod.id,
-          slot.retouch.version,
-          [description, edit, brief.visualStrategy].join('。'),
-          [apparel.productName, brief.facts, description, edit, brief.visualStrategy].join('。'),
-        )
-      : undefined;
+  const styling = restoration
+    ? { directions: restoration, rest: true }
+    : evidence
+      ? { directions: evidence, rest: false }
+      : slot.retouch?.version && !frame.locked && !frame.macro
+        ? restyle(
+            frame,
+            mod.id,
+            slot.retouch.version,
+            [description, edit, brief.visualStrategy].join('。'),
+            [apparel.productName, brief.facts, description, edit, brief.visualStrategy].join('。'),
+          )
+        : undefined;
   const separateScarf =
     (mod.id === 'outfit' || slot.retouch?.kind === 'sample') &&
     !frame.locked &&
@@ -1071,9 +1113,17 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   const outerPanel =
     p.version >= 14 &&
     surface &&
-    (frame.view === 'worn' || frame.view === 'auto') &&
+    (frame.worn || frame.view === 'auto') &&
     traceOuterPanel(apparel.productName ?? '', description + '。' + edit);
-  const sources = p.inputs.map((photo, i) => '第' + (i + 1) + '张' + garmentViews[photo.view]).join('，');
+  const sources = p.inputs
+    .map(
+      (photo, i) =>
+        '第' +
+        (i + 1) +
+        '张' +
+        (p.version >= 18 && photo.onBody ? garmentViewLabel(photo) : garmentViews[photo.view]),
+    )
+    .join('，');
   const facts = [apparel.productName, apparel.color, apparel.fabric].map((v) => v?.trim()).filter(Boolean);
   const face =
     frame.sideFacing === 'back'
@@ -1153,6 +1203,15 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   }
   return [
     styling?.directions,
+    p.version >= 18 &&
+      frame.worn &&
+      !frame.motion &&
+      !frame.locked &&
+      !frame.setup?.wrap &&
+      frame.kind === 'dress' &&
+      !frame.coat &&
+      (mod.id === 'hero' || mod.id === 'angles') &&
+      dressNeck(apparel.productName ?? '', frame.view === 'back' || frame.sideFacing === 'back'),
     '单幅服装商品摄影，' + slot.aspectRatio + '，' + slot.resolution + '。' + frame.photo,
     '以第' +
       (frame.index + 1) +
@@ -1207,13 +1266,15 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       '只重拍清楚的局部，保持纹理方向、比例与原来的磨损痕迹。不把被挡住或失焦的缝线、扣件和标识补全。',
     current &&
       !frame.cutout &&
-      (frame.view === 'worn' || frame.view === 'auto') &&
+      (frame.worn || frame.view === 'auto') &&
       (frame.motion || styling?.rest
         ? '仅按能看清的一面拍摄，不推定为正面。分清单品与独立配饰，不复制人物身份和街景。'
         : '若为穿搭实拍，先区分目标单品和配饰，勿复制人物身份、姿势、街景及风吹造成的瞬时变形。只按能看清的那一面取景，不能推定为正面。'),
-    evidence
-      ? '保持实物的色泽、面料、版型比例和原有磨损。逐处核对可见口袋、接缝与衣物自带标识，禁止镜像、改款、补字或续画被挡住的结构。'
-      : '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
+    restoration
+      ? '保持色泽、厚薄、版型比例、原有磨损和标识。按实拍逐一核对可见扣件、开合方向、口袋、接缝和图案位置。禁止镜像、改款或补字。'
+      : evidence
+        ? '保持实物的色泽、面料、版型比例和原有磨损。逐处核对可见口袋、接缝与衣物自带标识，禁止镜像、改款、补字或续画被挡住的结构。'
+        : '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
     safety,
   ]
     .filter(Boolean)

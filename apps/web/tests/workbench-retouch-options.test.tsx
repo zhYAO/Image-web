@@ -25,6 +25,21 @@ function show(form: ReturnType<typeof draft>, active = true, ready = true) {
 }
 
 describe('proof options before any purchase', () => {
+  it('asks for a camera upgrade before making a new proof from a direct archive', () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['hero'];
+    d.apparel.productName = '衬衣';
+    d.previousPlan = buildPlan(d);
+    d.previousPlan.apparel!.presentation!.version = 17;
+    const { submit } = show(d);
+    expect(screen.getByText(/先升级拍摄方式/)).toBeVisible();
+    expect(screen.getByRole('radio', { name: /美化首图/ })).toBeDisabled();
+    d.retouchMode = 'first';
+    expect(() => buildPlan(d)).toThrow(/升级拍摄方式/);
+    d.apparel.latestCamera = true;
+    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(18);
+    expect(submit).not.toHaveBeenCalled();
+  });
   it.each(['detail', 'clone', 'product-set'] as const)(
     'never offers a delivered first frame for %s with a separate scene',
     (tool) => {
@@ -71,15 +86,20 @@ describe('proof options before any purchase', () => {
     ['菱纹短外套', /主襟.*袖口/],
     ['长款连衣裙', /开衩.*拖尾/],
     ['印花连帽卫衣', /吊坠.*印花/],
+    ['普通纯色短袖上衣', /领边.*下摆/],
+    ['吊带连衣裙', /肩带.*调节扣/],
+    ['金边纱丽', /绕披.*包边/],
   ] as const)('uses visible clues for %s before authorizing a proof', (name, hint) => {
     const form = draft('apparel-catalog');
     form.apparel.selected = ['hero'];
     form.apparel.productName = name;
+    if (name === '金边纱丽') form.apparel.garment = 'dress';
     form.description = '';
     form.photos[0]!.garmentView = 'worn';
     form.retouchMode = 'first';
     const { submit } = show(form);
     expect(screen.getByText(hint)).toBeVisible();
+    if (name === '普通纯色短袖上衣' || name === '金边纱丽') expect(screen.queryByText(/吊坠/)).toBeNull();
     expect(submit).not.toHaveBeenCalled();
   });
   it('makes an unavailable mode reversible and purchasing independent from choosing a mode', () => {

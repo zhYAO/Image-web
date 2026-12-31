@@ -1,6 +1,8 @@
 import {
   lastRetouchAttempt,
   garmentSlotFrame,
+  wornPhoto,
+  mentionsGarmentPrint,
   applyRetouch,
   commerceSaveSchema,
   type CommerceGateway,
@@ -14,6 +16,30 @@ export function hasUnconfirmedView(plan?: CommercePlan) {
   );
 }
 
+export function checkGarmentPrint(plan: CommercePlan) {
+  const goal = plan.retouch?.goal;
+  return (
+    goal?.apparel?.presentation?.inputs.some((photo) => photo.detailState === 'print') ||
+    mentionsGarmentPrint(
+      [
+        goal?.apparel?.productName,
+        goal?.brief.facts,
+        goal?.brief.description,
+        plan.slots[0]?.instruction,
+      ].join('。'),
+    )
+  );
+}
+
+export function needsGarmentComparison(plan: CommercePlan) {
+  const p = plan.retouch?.goal.apparel?.presentation;
+  return (
+    !!p &&
+    p.version >= 18 &&
+    (p.inputs.some((photo) => wornPhoto(photo) || photo.view === 'auto') || checkGarmentPrint(plan))
+  );
+}
+
 // The reference-only proof drops out of the delivered slots. Its target
 // angle still needs a check even when the original was labelled "front".
 export function garmentProofCheck(plan: CommercePlan) {
@@ -22,14 +48,38 @@ export function garmentProofCheck(plan: CommercePlan) {
   const { goal } = r;
   const angle = goal.apparel?.modules.find((m) => m.id === 'angles' && m.kind === 'ai');
   const notes: string[] = [];
-  if (r.stage === 'preview' && hasUnconfirmedView(plan)) {
+  if (r.stage === 'preview' && (hasUnconfirmedView(plan) || needsGarmentComparison(plan))) {
     const slot = plan.slots.find((s) => s.id === r.sampleId);
-    const frame = garmentSlotFrame(plan.apparel, slot, plan.brief.description);
-    if (frame?.trousers) notes.push('先核对后袋或前门襟，防止裤子翻面。裤脚逐只检查卷边和长短。');
+    const frame = garmentSlotFrame(plan.apparel, slot, plan.brief.description, slot?.retouch?.version);
+    const back = frame?.view === 'back' || frame?.sideFacing === 'back';
+    if (frame?.trousers)
+      notes.push(
+        back
+          ? '核对后腰标、后袋、侧缝与两只裤脚的遮挡和翻边，防止翻到正面。'
+          : '先核对后袋或前门襟，防止裤子翻面。裤脚逐只检查卷边和长短。',
+      );
+    else if (frame?.kind === 'bottom')
+      notes.push('核对腰头、侧缝与下摆的走向和长度，检查前后遮挡与真实开衩。');
+    else if (frame?.kind === 'set') notes.push('对照实拍逐件核对套装的件数、边界和层次。');
+    else if (frame?.setup?.wrap) notes.push('顺着绕披方向核对包边与叠褶，垂下的披布不能变成袖口。');
+    else if (back) notes.push('核对后领、肩线、背部图案和下摆。侧后方只核对露出的部分，不能展开成整背。');
+    else if (frame?.view === 'side')
+      notes.push('核对近侧衣片、袖口与侧缝，不能添加被挡住的扣件或另一侧的装饰。');
     else if (frame?.coat) notes.push('从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。');
+    else if (
+      frame?.kind === 'dress' &&
+      /吊带|肩带|slip dress|straps?\b/iu.test(plan.apparel?.productName ?? '') &&
+      !/无肩带|无吊带|抹胸|strapless/iu.test(plan.apparel?.productName ?? '')
+    )
+      notes.push('核对肩带宽度与接点，不应新添调节扣。垂领处不能多出后领，开衩要有真实收边。');
     else if (frame?.hem === 'natural' || frame?.hem === 'designed')
       notes.push('沿真实裙边核对开衩和拖尾，风吹或手提造成的空隙不能证明剪裁。');
-    else if (frame?.kind === 'top') notes.push('先看吊坠末端与印花的边界，单侧装饰不要复制到另一面。');
+    else if (frame?.kind === 'top')
+      notes.push(
+        checkGarmentPrint(plan)
+          ? '若有配饰，先看眼镜、吊坠与印花的边界，再核对单侧装饰。'
+          : '检查领边、肩线、袖口与下摆的位置，单侧装饰不要复制到另一面。',
+      );
   }
   if (angle?.kind === 'ai' && (angle.slotId === r.sampleId || r.guideSlotIds.includes(angle.slotId))) {
     const slot = goal.slots.find((s) => s.id === angle.slotId);
