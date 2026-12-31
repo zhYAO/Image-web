@@ -541,7 +541,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     // A mode change on an existing direct order is not a new shoot.
     // Unversioned direct orders may still opt into the established V5 proof.
     const first = draft.retouchMode === 'first';
-    const initialStudio = automaticSet ? (freshStudio(draft) ? 10 : 5) : 3;
+    const initialStudio = automaticSet ? (freshStudio(draft) ? 11 : 5) : 3;
     const archivedStudio =
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)
@@ -573,8 +573,10 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         tool === 'product-set' && cameraVersion === 4
           ? previous
             ? previous.perspective
-            : initialStudio === 10
-              ? 3
+            : initialStudio === 11
+              ? inputs.length === 1 && inputs[0]?.profile?.upperArc && !inputs[0]?.region
+                ? 3
+                : 2
               : 1
           : undefined,
       arrangement,

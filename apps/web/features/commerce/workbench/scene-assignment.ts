@@ -1,7 +1,7 @@
 import { sceneFamilies, sequenceOf } from '@zimage/domain';
 
 // All lists run from newest to oldest. Across five slots the secondary
-// costs are below 3*16*5 for recency and 4*512+16*15+4*15+10 for style.
+// costs are below 3*16*5 for recency and 4*512+16*15+4*15+10+1344 for style.
 const layoutWeight = 4096;
 const recencyWeight = 36 * layoutWeight;
 const conflictWeight = 256 * recencyWeight;
@@ -33,6 +33,10 @@ export function matchScenes(
   const old = new Set(earlier.flat());
   const preferred = sequenceOf(choices[0]!, avoid, count, series);
   const rank = Array.from(new Set([...choices, ...sceneFamilies.keys()]));
+  // Keep the exact-scene conflict and recency rules first. A different
+  // setting number alone can still put both products on outdoor stone.
+  const held = new Set(planned.map((row) => sceneFamilies[row[0]!]));
+  const recent = [positions, earlier, others].map((rows) => sceneFamilies[rows[0]?.[0] ?? -1]);
   const penalty = (n: number, i: number) => {
     // One conflict at a higher priority costs more than five at the
     // next. Composition affinity breaks ties, never overrides a lock.
@@ -46,7 +50,11 @@ export function matchScenes(
     const affinity = (i === 0 ? 16 : 1) * rank.indexOf(n) + (preferred[i] === n ? 0 : 2);
     const age = recency(positions[i], n) + recency(earlier[i], n) + recency(others[i], n);
     const crossPosition = (avoid.includes(n) ? 6 : 0) + (old.has(n) ? 1 : 0);
-    return conflict * conflictWeight + age * recencyWeight + crossPosition * layoutWeight + affinity;
+    const cover =
+      series && i === 0
+        ? (held.has(sceneFamilies[n]) ? 1024 : 0) + (recent.includes(sceneFamilies[n]) ? 320 : 0)
+        : 0;
+    return conflict * conflictWeight + age * recencyWeight + crossPosition * layoutWeight + affinity + cover;
   };
   const size = 1 << count;
   const best = Array<Option | undefined>(size);

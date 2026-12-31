@@ -277,7 +277,7 @@ describe('free product observation', () => {
     expect(read).toHaveBeenCalledTimes(2);
     expect(read.mock.calls[0]).toEqual(read.mock.calls[1]);
     expect(read.mock.calls[0]?.[0]).toBe('/api/creative-tasks/observe');
-    expect(JSON.parse(read.mock.calls[0]?.[2].body)).toEqual({ ...input, cameraVersion: 4 });
+    expect(JSON.parse(read.mock.calls[0]?.[2].body)).toEqual({ ...input, cameraVersion: 4, readUpperArc: true });
     expect(owner).toHaveBeenCalledTimes(3);
   });
   it('stops after one retry and never reads another account, an expired reference or a rate-limited request', async () => {

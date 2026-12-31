@@ -37,6 +37,8 @@ export const sampleProfileSchema = z
       .max(3),
     angle: z.enum(['left', 'right', 'even']),
     geometry: geometrySchema.optional(),
+    // A measured upper contour, never a claim about the product type.
+    upperArc: z.literal(true).optional(),
     // Photo measurements only. Old paid references omit both.
     emphasis: emphasis.optional(),
     edgeColors: edgeColors.optional(),
@@ -51,6 +53,7 @@ export const sampleRequestSchema = z
     id: z.uuid(),
     role: z.enum(['product', 'background', 'style']),
     cameraVersion: z.literal(4).optional(),
+    readUpperArc: z.literal(true).optional(),
     region: productRegionSchema.optional(),
   })
   .strict();
@@ -92,10 +95,14 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
-export function usesRoomSeries(version?: number): version is 9 | 10 {
-  return version === 9 || version === 10;
+export function usesStagedCover(version?: number): version is 10 | 11 {
+  return version === 10 || version === 11;
+}
+
+export function usesRoomSeries(version?: number): version is 9 | 10 | 11 {
+  return version === 9 || usesStagedCover(version);
 }
 
 // v1 is the shell used by the library. Its optional, separately versioned
@@ -196,7 +203,7 @@ export type ShotDesign = z.infer<typeof shotDesignSchema>;
 export function usesCoverProjection(shot: ShotDesign | undefined, cover: ShotDesign | undefined) {
   return (
     cover?.perspective === 3 &&
-    cover.styling?.version === 10 &&
+    usesStagedCover(cover.styling?.version) &&
     cover.source === 'sample' &&
     cover.staging?.kind === 'signature' &&
     shot?.perspective === 3 &&

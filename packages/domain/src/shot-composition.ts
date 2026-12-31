@@ -1,5 +1,5 @@
 import type { CommerceSlot } from './commerce';
-import { usesRoomSeries, type ShotDesign } from './commerce-direction';
+import { usesRoomSeries, usesStagedCover, type ShotDesign } from './commerce-direction';
 
 type Stage = NonNullable<ShotDesign['staging']>;
 type Kind = Stage['kind'];
@@ -416,7 +416,7 @@ export function composeFrame(
     { kind } = stage;
   const { text, positive, specific, preserve, explicit, cue } = options;
   const series = usesRoomSeries(shot.styling?.version);
-  const stagedCover = shot.styling?.version === 10 && kind === 'signature';
+  const stagedCover = usesStagedCover(shot.styling?.version) && kind === 'signature';
   const lock = cameraConstraints(text);
   // Four roles recur every fourth clone. Advance one camera when the
   // reference list crosses sixteen without renumbering retained slots.

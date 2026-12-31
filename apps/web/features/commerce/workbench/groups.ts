@@ -183,7 +183,11 @@ export function allocateScenes(
   if (!Number.isInteger(count) || count < 1 || count > 5 || !choices.length) {
     throw Error('每组可策划 1 至 5 张，请检查张数和拍摄方向。');
   }
-  if (earlier.some((r) => r.length) || others.some((r) => r.length))
+  if (
+    (series && (planned.length || positions[0]?.length)) ||
+    earlier.some((r) => r.length) ||
+    others.some((r) => r.length)
+  )
     return matchScenes(choices, count, avoid, positions, planned, earlier, others, series);
   const used = new Set(planned.flat());
   const orders = [avoid];

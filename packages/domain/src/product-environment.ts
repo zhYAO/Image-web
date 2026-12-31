@@ -1,4 +1,4 @@
-import { usesRoomSeries, type ShotDesign } from './commerce-direction';
+import { usesRoomSeries, usesStagedCover, type ShotDesign } from './commerce-direction';
 
 type Look = NonNullable<ShotDesign['styling']>['look'];
 
@@ -277,6 +277,15 @@ const sets: readonly [family: string, pieces: SetPieces, alternate: string, land
 ];
 export const sceneFamilies = sets.map(([group]) => group);
 
+const coverSurfaces: Partial<Record<number, string>> = {
+  4: '透光磨砂玻璃平面，下方能看见淡淡窗框线条',
+  5: '深色细木纹长板',
+  9: '与栈道连为一体的浅色木板，木纹和板缝清晰，不设石台',
+  10: '临水处的浅青釉面条砖',
+  11: '低光泽清水混凝土地面',
+  14: '水庭边缘的深色陶瓷面',
+};
+
 const negativeLights = [
   '侧逆光勾出实物一侧，留白处渐暗，正面柔和补光，不能形成剪影',
   '窄幅顶光只照亮肩部轮廓，暗部保留细节，净空侧只有均匀底色',
@@ -296,10 +305,18 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
   const look = shot.styling!.look;
   const i = shot.environment;
   const series = usesRoomSeries(shot.styling!.version);
-  const stagedCover = shot.styling!.version === 10 && shot.staging?.kind === 'signature';
+  const stagedCover = usesStagedCover(shot.styling!.version) && shot.staging?.kind === 'signature';
   const [, pieces, alternate, landmark] = sets[i]!;
   const [name, close, wide, base] = series ? pieces : rooms[i]!;
-  const surface = series && (shot.surface + lightShift[look]) % 3 === 1 ? alternate : base;
+  // In practice unrelated locations converged on a grey stone plinth.
+  // Ground a new cover on its own set. Keep the earlier material rotation
+  // for secondary views and receipts already sold.
+  const surface =
+    stagedCover && shot.styling!.version === 11
+      ? (coverSurfaces[i] ?? base)
+      : series && (shot.surface + lightShift[look]) % 3 === 1
+        ? alternate
+        : base;
   const axis = shot.staging?.axis;
   const clearance =
     axis === 'horizontal'

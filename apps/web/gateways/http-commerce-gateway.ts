@@ -105,7 +105,8 @@ export class HttpCommerceGateway implements CommerceGateway {
     return blob;
   }
   async observeSample(input: z.infer<typeof sampleRequestSchema>) {
-    const body = JSON.stringify(sampleRequestSchema.parse({ ...input, cameraVersion: 4 }));
+    const readUpperArc = input.role === 'product' && !input.region ? true : undefined;
+    const body = JSON.stringify(sampleRequestSchema.parse({ ...input, cameraVersion: 4, readUpperArc }));
     const read = () => {
       this.assertOwnerCurrent();
       return this.json('/api/creative-tasks/observe', sampleReportSchema, { method: 'POST', body });

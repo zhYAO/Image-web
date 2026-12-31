@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommerceGateway } from '@zimage/domain';
-import { splitProducts } from '@/features/commerce/workbench/groups';
+import { allocateScenes, splitProducts } from '@/features/commerce/workbench/groups';
 import { retouchAssets } from '@/server/commerce/retouch';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useSampleReports } from '@/features/commerce/workbench/useSampleReports';
@@ -59,22 +59,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('concurrent first-time product plans', () => {
-  it('uses studio ten on new first frames and can reopen a paid trial close-up without re-planning it', () => {
+  it('uses different studio families on simultaneous covers when the historical constraints allow it', () => {
+    const held = [[9, 14, 4]];
+    const next = allocateScenes([3, 7, 5], 3, held.flat(), [], held, [], [], true);
+    expect(next.variant).toBe(5);
+    expect(next.sequence.some((n) => held[0]!.includes(n))).toBe(false);
+    expect(allocateScenes([3, 7, 5], 3, held.flat(), [[5]], held, [], [], true).variant).not.toBe(5);
+    expect(allocateScenes([3], 3, held.flat(), [], held, [], [], true).variant).toBe(3);
+    expect(allocateScenes([9, 3, 6], 3, [], [[9]], [], [], [], true).variant).toBe(6);
+  });
+  it('uses studio eleven on new first frames and can reopen a paid trial close-up without re-planning it', () => {
     const form = product();
     form.description = '';
     form.photos[0]!.report!.profile.geometry = { axis: 'vertical', busy: false };
     expect(buildPlan(form).editor?.direction?.styling).toBeUndefined();
     form.retouchMode = 'first';
+    const plain = completed(form);
+    expect(plain.retouch?.goal.editor?.direction?.perspective).toBe(2);
+    expect(plain.retouch?.guideSlotIds).not.toContain(plain.retouch!.goal.slots[2]!.id);
+    form.photos[0]!.report!.profile.upperArc = true;
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(10);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(11);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
-    expect(task.slots[0]?.shoot?.styling?.version).toBe(10);
+    expect(task.slots[0]?.shoot?.styling?.version).toBe(11);
     expect(task.retouch?.goal.editor?.direction?.perspective).toBe(3);
     expect(task.slots[0]?.shoot?.perspective).toBe(3);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Restore the actual saved edition, including the short-lived trial.
-    for (const version of [3, 4, 5, 6, 7, 8, 9] as const) {
+    for (const version of [3, 4, 5, 6, 7, 8, 9, 10] as const) {
       restored.previousPlan!.retouch!.goal.editor!.direction!.styling = version;
       const old = completed(restored);
       const adjusted = formSchema.parse(fromTask(old, 'adjust'));

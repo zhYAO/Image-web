@@ -71,3 +71,54 @@ export function photoGeometry(
   }
   return { axis, busy };
 }
+
+// A tall, rounded upper boundary on a plain field is evidence for checking
+// projection. It cannot identify an object or prove a particular camera angle.
+// Use the same upright 80 square observation as photoGeometry, never a crop.
+export function hasUpperArc(
+  luma: Float32Array,
+  w: number,
+  h: number,
+  geometry = photoGeometry(luma, w, h),
+): boolean {
+  if (geometry.busy || geometry.axis !== 'vertical' || Math.min(w, h) < 160) return false;
+  const background = luma.slice(0, 80).sort()[40]!;
+  if (background < 140) return false;
+  const rows: { span: number; center: number; filled: number }[] = [];
+  for (let y = 0; y < 80; y++) {
+    let left = 80,
+      right = -1,
+      filled = 0;
+    for (let x = 0; x < 80; x++) {
+      const delta = background - luma[80 * y + x]!;
+      // Reject clipped silhouettes, strong shadows on a border and patterns.
+      if ((!y || y === 79 || x < 2 || x >= 78) && Math.abs(delta) > 32) return false;
+      if (delta < 42) continue;
+      left = Math.min(left, x);
+      right = x;
+      filled++;
+    }
+    rows.push({ span: Math.max(0, right - left + 1), center: (left + right) / 2, filled });
+  }
+  const top = rows.findIndex((row) => row.filled >= 3);
+  let bottom = rows.length - 1;
+  while (bottom >= 0 && rows[bottom]!.filled < 3) bottom--;
+  if (top < 1 || top > 30 || bottom - top < 32) return false;
+  const body = rows.slice(top, bottom + 1);
+  const width = Math.max(...body.map((row) => row.span));
+  if (width < 18 || body.length * h < 1.35 * width * w) return false;
+  // A thin neck followed by wider shoulders, a wedge or a one-sided
+  // slope are all poor evidence. Require an early, symmetric rise that
+  // flattens out, and broad support below it.
+  const peak = body.findIndex((row) => row.span >= width * 0.92);
+  const rise = (peak * h) / (width * w);
+  if (peak < 3 || peak > body.length * 0.29 || rise < 0.1 || rise > 0.36) return false;
+  if (body[0]!.span > width * 0.62 || body[Math.ceil(peak / 2)]!.span < width * 0.65) return false;
+  const center = body[peak]!.center;
+  for (const [i, row] of body.entries()) {
+    if (row.filled < row.span * 0.78 || Math.abs(row.center - center) > width * 0.13) return false;
+    if (i > 0 && i <= peak && row.span + 2 < body[i - 1]!.span) return false;
+    if (i > peak && i < body.length * 0.85 && row.span < width * 0.56) return false;
+  }
+  return true;
+}

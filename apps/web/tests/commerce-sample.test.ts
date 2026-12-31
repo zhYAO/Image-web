@@ -10,6 +10,75 @@ const owner = crypto.randomUUID(),
 const input = { sessionId, id, role: 'product', cameraVersion: 4 } as const;
 
 describe('source-driven observation without another provider call', () => {
+  // The top spans an obvious arc. A wide shoulder below a narrow neck, a
+  // rectangle, an off-axis cut and a featureless background do not.
+  function raisedTop(depth: number, body = true, width = 260, height = 480, tilt = 0) {
+    const marks: Array<[number, number, number, number, string]> = [];
+    const rx = Math.floor(width * 0.35);
+    for (let dx = -rx; dx <= rx; dx++) {
+      const dy = depth * (1 - Math.sqrt(1 - (dx / rx) ** 2));
+      const top = Math.floor(30 + dy + tilt * dx);
+      const bottom = body ? height - 30 : 30 + 2 * depth - dy;
+      marks.push([width / 2 + dx, top, 1, Math.floor(bottom - top), '#23172d']);
+    }
+    return solid(width, height, '#eeeeee', marks);
+  }
+  it('measures a prominent curved top only on a clear complete upright subject', async () => {
+    const good = await raisedTop(43);
+    expect((await measureSample(owner, good)).upperArc).toBe(true);
+    for (const bytes of [
+      await raisedTop(8),
+      await raisedTop(0),
+      await raisedTop(42, false),
+      await raisedTop(35, true, 460, 270),
+      await raisedTop(0, true, 260, 480, 0.28),
+      await solid(240, 460, '#eeeeee', [
+        [60, 40, 120, 12, '#22112a'],
+        [95, 52, 50, 110, '#392353'],
+        [48, 162, 144, 270, '#222243'],
+      ]),
+      await solid(220, 460, '#333333', [[48, 16, 110, 420, '#eeeeee']]),
+    ])
+      expect((await measureSample(owner, bytes)).upperArc).toBeUndefined();
+    expect((await measureSample(owner, good, { x: 0, y: 0, w: 1, h: 0.9 })).upperArc).toBeUndefined();
+  });
+  it('never adds a new arc field to legacy observations, including cached v4 reports', async () => {
+    const bytes = await raisedTop(45),
+      photoId = crypto.randomUUID();
+    const row = {
+      id: photoId,
+      user_id: owner,
+      session_id: sessionId,
+      status: 'active',
+      write_state: 'ready',
+      upload_expires_at: '2099-01-01',
+      storage_bucket: 'uploads',
+      storage_path: owner + '/' + sessionId + '/references/' + photoId + '/test.png',
+      size_bytes: bytes.length,
+      mime_type: 'image/png',
+    };
+    const download = vi.fn(async () => ({ data: new Blob([new Uint8Array(bytes)]) }));
+    const client = {
+      from: (name: string) => {
+        const q = {
+          select: () => q,
+          eq: () => q,
+          in: () => ({ data: [row] }),
+          maybeSingle: () => ({ data: name === 'sessions' ? { id: sessionId } : null }),
+        };
+        return q;
+      },
+      storage: { from: () => ({ download }) },
+    } as unknown as SupabaseClient;
+    const request = { ...input, id: photoId };
+    const enabled = { ...request, readUpperArc: true };
+    const read = (req: unknown) => observeOwnedSample(client, owner, req);
+    expect((await read(enabled)).profile.upperArc).toBe(true);
+    for (const legacy of [request, { ...enabled, cameraVersion: undefined }])
+      expect((await read(legacy)).profile).not.toHaveProperty('upperArc');
+    expect((await read(enabled)).profile.upperArc).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
   it('uses visually upright pixels, not filenames, and only records known properties', async () => {
     const bytes = await solid(320, 480, '#ffffff', [[75, 20, 170, 440, '#c42327']]);
     const warm = await measureSample(owner, bytes);

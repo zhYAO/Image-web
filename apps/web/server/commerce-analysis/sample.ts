@@ -2,7 +2,7 @@ import { recentlyUploaded } from '../assets/recent-uploads';
 import { alignedMarks } from '../images/aligned-marks';
 import { isolatedRaster, runImageTool } from '../native/image-tool';
 import { inspectRaster } from '../images/raster-header';
-import { photoGeometry } from '../images/photo-geometry';
+import { hasUpperArc, photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -199,12 +199,16 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
       .match(/.{4}/g)!
       .map((s) => Number.parseInt(s, 2).toString(16))
       .join('');
+    const geometry = photoGeometry(map, sw, sh);
+    const complete = !region.x && !region.y && region.w === 1 && region.h === 1;
+    const upperArc = complete && contrast >= 12 && hasUpperArc(map, sw, sh, geometry);
     return sampleProfileSchema.parse({
       version: 1,
       fingerprint,
       structure,
       palette,
-      geometry: photoGeometry(map, sw, sh),
+      geometry,
+      ...(upperArc && { upperArc: true as const }),
       marks,
       emphasis: emphasis(map),
       edgeColors: [...perimeter.entries()]
@@ -380,7 +384,7 @@ export async function observeOwnedSample(
   raw: unknown,
   userClient?: SupabaseClient,
 ): Promise<SampleReport> {
-  const { sessionId, id, role, region, cameraVersion } = sampleRequestSchema.parse(raw);
+  const { sessionId, id, role, region, cameraVersion, readUpperArc } = sampleRequestSchema.parse(raw);
   const [entry] = await ownedReferenceMetadata(admin, userId, {
     sessionId,
     references: [{ id, role: role === 'product' ? 'product' : 'style' }],
@@ -402,6 +406,7 @@ export async function observeOwnedSample(
       : { historyAvailable: role !== 'product', recent: [] };
   // A page opened before the rollout still parses strict v1 objects.
   const report = sampleReportSchema.parse({ profile, ...history });
+  if (!readUpperArc || role !== 'product' || region || cameraVersion !== 4) delete report.profile.upperArc;
   if (cameraVersion !== 4) {
     delete report.framing;
     delete report.adjacentFraming;

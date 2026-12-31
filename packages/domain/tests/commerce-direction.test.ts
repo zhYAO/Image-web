@@ -481,6 +481,37 @@ describe('product staging after the seller opts into a new shoot', () => {
     tampered.retouch!.guideSlotIds.unshift(p.slots[1]!.id);
     expect(commercePlanSchema.safeParse(tampered).success).toBe(false);
   });
+  it('separates a level scene from a high projection and keeps the cover on its own surface', () => {
+    const options = { styling: 11, perspective: 3, variant: 9, avoidScenes: [] } as const;
+    const plan = (photo: SampleProfile) => stage('', photo, { ...options, avoidScenes: [] });
+    const level = plan(warm);
+    expect(retouchRoute(level, 'first').guided).toEqual([]);
+    const angled = plan({ ...warm, upperArc: true });
+    const preview = retouchPreview(angled, 'first');
+    const accepted = applyRetouch(preview, {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      referenceId: crypto.randomUUID(),
+    });
+    expect(prompt(preview, 0)).toContain('浅色木板');
+    expect(prompt(preview, 0)).not.toContain('磨平的石板');
+    const wide = prompt(accepted, 2);
+    expect(wide).toContain('实物轮廓等比缩小');
+    expect(wide).toContain(shotCamera(accepted.brief, accepted.slots[2]!, accepted.slots).art.name);
+    expect(prompt(accepted, 3)).not.toContain('实物轮廓等比缩小');
+    expect(prompt(accepted, 2)).not.toBe(prompt(level, 2));
+    const surfaces = new Set<string>();
+    for (let variant = 0; variant < 16; variant++) {
+      const trial = stage('', warm, { styling: 11, perspective: 2, variant, avoidScenes: [] });
+      surfaces.add(shotCamera(trial.brief, trial.slots[0]!, trial.slots).art.surface);
+      expect(retouchRoute(trial, 'first').guided).toEqual([]);
+      expect(prompt(trial, 0)).toContain('实景结构');
+      expect(prompt(trial, 0)).not.toContain('undefined');
+    }
+    expect(surfaces.size).toBe(16);
+  });
   it('avoids camera transfer on locked, incomplete, non-upright, different or legacy shots', () => {
     const modern = { styling: 10, perspective: 3 } as const;
     for (const order of [

@@ -117,6 +117,7 @@ export async function authorizeCommercePlan(
     const comparable = {
       ...measured,
       geometry: input.profile.geometry && measured.geometry,
+      upperArc: input.profile.upperArc && measured.upperArc,
       marks: input.profile.marks && measured.marks,
       emphasis: input.profile.emphasis && measured.emphasis,
       edgeColors: input.profile.edgeColors && measured.edgeColors,

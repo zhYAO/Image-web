@@ -655,6 +655,7 @@ describe('inspection before purchase', () => {
       historyAvailable: true,
       recent: [],
       profile: {
+        upperArc: true,
         version: 1, fingerprint: '1'.repeat(32), structure: 'e'.repeat(16),
         tone: 'warm', ground: 'mixed', light: 'mid', contrast: 'high', clarity: 'usable',
         angle: 'even', palette: ['ba3a43'], geometry: { axis: 'vertical', busy: false },

@@ -2,6 +2,7 @@ import { sceneFamilies } from './product-environment';
 import type { CommercePlan, CommerceSlot } from './commerce';
 import {
   usesRoomSeries,
+  usesStagedCover,
   type DirectionPlan,
   type SampleProfile,
   type ShotDesign,
@@ -655,9 +656,9 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     const lock = cameraConstraints(text);
     const handleOnly = handle && !lock.angle && !lock.frame && !lock.position && !lock.size;
     if (!frame.macro && (!frame.userFrame || handleOnly) && !frame.view?.graphic && !frame.view?.keepLight) {
-      // V10 changes only the cover. A close-up, context or balance frame
+      // Staging changes only the cover. A close-up, context or balance frame
       // keeps the same scale and prompt as the previously approved set.
-      styling.version = d.styling === 10 && kind === 'signature' ? 10 : series ? 9 : 7;
+      styling.version = usesStagedCover(d.styling) && kind === 'signature' ? d.styling : series ? 9 : 7;
       // A shared horizon is a camera decision. Never infer a hidden face,
       // rotate a flat object or inherit the accepted cover's room.
       if (series) {
