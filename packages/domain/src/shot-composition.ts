@@ -222,6 +222,23 @@ export function requestedBackdrop(positive: string) {
   );
 }
 
+// New set suggestions are opt-in. Check both facts and instructions, even
+// for exclusions. A product name can contain what looks like a command.
+export function freeLocation(text: string) {
+  const words = text.replace(
+    /不锈钢|不[沾粘]锅|[一单1]只|(?:台灯|吊灯|壁灯|落地灯|阅读灯)(?=[，,。；;\s]|$)/gu,
+    '',
+  );
+  if (requestedBackdrop(words) || locationGroups.some((place) => place.test(words))) return false;
+  const direction =
+    /不|无须|禁|避免|只|保持|保留|锁|指定|角度|机位|正面|背面|朝向|平视|[俯仰]|居中|[横竖]放|方向|[上下左右]方|摆拍|[放摆置]在|取景|拍摄|[靠朝]向?|配色|色调|风格|复古|海报|留白|构图|极简|纯色|[白黑灰]底|[逆顶柔侧]光|光影|投影|[窗墙幕景灯]|摄影/u;
+  const place =
+    /台面|地面|厨房|浴室|卧室|阳台|咖啡[馆店]|户外|桌|日落|黄昏|晨曦|雪地|草地|水面|在.{1,24}[中上里下]/u;
+  const specified =
+    /\b(?:no|without|not|keep|avoid|only|angle|view|cen(?:ter|tre)\w*|above|below|on|in|at|against|table|surface|floor|wall|windows?|lighting|light|flat|horizontal|vertical|position|style|background|sunset|kitchen|countertop|vintage|sepia|backdrop|pastel|monochrome|minimalist)\b/iu;
+  return !direction.test(words) && !place.test(words) && !specified.test(words);
+}
+
 export function compositionProblem(positive: string, shot: ShotDesign) {
   if (closeUp.test(positive)) {
     if (shot.limited) return '样品细节不够清楚，请补充清晰照片或取消局部特写。';
@@ -458,7 +475,7 @@ export function composeFrame(
     if (!fixed) {
       if (detail) {
         add(closeFrames[Math.floor(shot.environment / 4)]!);
-      } else if (shot.styling?.version === 5 && kind === 'study') {
+      } else if ((shot.styling?.version === 5 || shot.styling?.version === 8) && kind === 'study') {
         add(detailFrames[Math.floor(shot.environment / 4)]!);
       } else {
         add(layout('study', n));
@@ -521,7 +538,7 @@ export function composeFrame(
               ? layout('graphic', n)
               : lock.position && n % 4 === 0
                 ? '轮廓与虚化背景清晰分离'
-                : shot.styling?.version === 5
+                : shot.styling?.version === 5 || shot.styling?.version === 7
                   ? '焦点落在实物，保留清晰的接触关系与可辨认的背景结构'
                   : layout(kind, n),
         );
@@ -540,21 +557,23 @@ export function composeFrame(
                 : '环境占画面三分之二以上',
           );
         size(
-          (shot.styling?.version ?? 0) >= 3 && !chosen && !exactAngle
-            ? '实物最长边占画幅约五成'
-            : shot.styling
-              ? n & 4
-                ? '实物最长边占画幅接近一半'
-                : '实物最长边占画幅约四成'
-              : exactAngle
-                ? '商品最长边约四成'
-                : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
+          shot.styling?.version === 7 && !chosen && !exactAngle
+            ? '实物最长边占画幅约三分之一'
+            : (shot.styling?.version ?? 0) >= 3 && !chosen && !exactAngle
+              ? '实物最长边占画幅约五成'
+              : shot.styling
+                ? n & 4
+                  ? '实物最长边占画幅接近一半'
+                  : '实物最长边占画幅约四成'
+                : exactAngle
+                  ? '商品最长边约四成'
+                  : '实物仅占画幅约' + (location?.farSize ?? (n & 4 ? '三成' : '四分之一')),
         );
         place('完整实物落在' + side + (n & 8 ? '上方' : '下方') + '的三分交点');
         add(
           plane
             ? '用四周留空表现实物的大小和比例'
-            : shot.styling?.version === 5
+            : shot.styling?.version === 5 || shot.styling?.version === 7
               ? '拉开商品与远景的距离，保留承托面和后景的自然尺度差'
               : layout(kind, n),
         );
@@ -593,7 +612,11 @@ export function composeFrame(
         else view(n & 8 ? '轻微侧俯，保持有照片依据的面朝向镜头' : '低视点贴近有照片依据的一侧');
         place('主体完整落在' + side + '半幅');
         size(cue ? '放大到能看清指定部位，完整轮廓约占画面七成' : n & 4 ? '约占画面五成' : '约占画面六成');
-        add(lock.position || plane ? '视觉平衡。明暗面分开，利用层次突出实物' : layout(kind, n));
+        add(
+          lock.position || plane || shot.styling?.version === 7
+            ? '视觉平衡。明暗面分开，利用层次突出实物'
+            : layout(kind, n),
+        );
         focus ||= '轮廓转折和明暗反差';
         break;
     }

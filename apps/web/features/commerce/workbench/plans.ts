@@ -525,12 +525,16 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         : undefined;
     const manual = !!draft.manual || inputs.some((i) => !i.profile);
     const automaticSet = plan.scene === 'product-set' && !manual && draft.keepMood !== false;
-    // Edition 6 changed close-up framing but lost detail in the sample review.
-    // Keep it readable on saved orders without offering it for new work.
-    const newStudio = automaticSet ? 5 : 3;
-    // A separate proof has no set backdrop. Restore issued editions on
-    // reopen, but never move a first-shot close-up recipe into that mode.
-    const savedStudio = previous?.styling === 6 && draft.retouchMode === 'reference' ? 5 : previous?.styling;
+    // A mode change on an existing direct order is not a new shoot.
+    // Unversioned direct orders may still opt into the established V5 proof.
+    const first = draft.retouchMode === 'first';
+    const fresh = !draft.previousPlan && !draft.taskId;
+    const initialStudio = automaticSet ? (fresh && first ? 7 : 5) : 3;
+    const archivedStudio =
+      (!first && (previous?.styling ?? 0) >= 7) ||
+      (draft.retouchMode === 'reference' && previous?.styling === 6)
+        ? 5
+        : previous?.styling;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,
@@ -549,9 +553,9 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       cameraVersion,
       styling:
         cameraVersion === 4 && (plan.scene === 'product-set' || sampleScene)
-          ? draft.retouchMode && !draft.previousPlan?.retouch
-            ? newStudio
-            : savedStudio
+          ? draft.retouchMode && !draft.previousPlan?.retouch && !previous?.styling
+            ? initialStudio
+            : archivedStudio
           : undefined,
       perspective:
         tool === 'product-set' && cameraVersion === 4 ? (previous ? previous.perspective : 1) : undefined,

@@ -69,6 +69,10 @@ export function retouchAssets(
   rows: { id: string; source_generation_id?: string | null }[],
 ) {
   const r = plan.retouch;
+  const original = r?.goal ?? plan;
+  // Studio 7 and 8 are set recipes that include a paid cover. A copied
+  // goal is a valid draft, but cannot be saved as a stand-alone direct order.
+  if ((original.editor?.direction?.styling ?? 0) >= 7 && r?.mode !== 'first') conflict();
   if (!r) return;
   requireEvidence(r);
   const originals = [...r.goal.brief.productReferenceIds, ...r.goal.brief.styleReferenceIds];

@@ -331,6 +331,8 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
     ['detail', 'packaging'].includes(d.inputs[0]?.view ?? '')
   )
     throw Error('请用当前版商品全貌方案。高度复刻或只有局部时沿用原流程。');
+  if ((d.styling ?? 0) >= 7 && mode !== 'first')
+    throw Error('自动分景只适用于首张计入套图，请重新选择预拍方式。');
   if (d.styling === 6 && mode !== 'first')
     throw Error('此组近摄方案只适用于首张计入套图，请重新选择预拍方式。');
   const main = goal.slots[0]!;
@@ -344,6 +346,10 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       if (s.id === first || s.shoot?.camera?.angle) return false;
       const camera = viewFor(s);
       if (!camera || camera.macro) return false;
+      // The accepted cover is already part of this set. Its backdrop
+      // otherwise dominates a new wide shot even at a different scale.
+      if (mode === 'first' && s.shoot?.styling?.version === 7 && s.shoot.staging?.kind === 'context')
+        return false;
       if (d.styling && (camera.view?.graphic || camera.view?.fixed || s.shoot?.source === 'custom'))
         return false;
       return !/(?:特写|细节|工艺|材质|微距|背面|反面|俯拍|鸟瞰|仰拍|close[- ]?up|macro|overhead|rear view)/iu.test(

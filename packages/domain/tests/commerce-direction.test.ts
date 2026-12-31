@@ -20,6 +20,8 @@ import {
   sampleReportSchema,
   sequenceOf,
   shotCamera,
+  describeShot,
+  settingLabel,
   shootConflict,
   type CommerceBrief,
   type DirectionPlan,
@@ -619,6 +621,218 @@ describe('product staging after the seller opts into a new shoot', () => {
       expect(prompt(next, 3)).toBe(prompt(old, 3));
     }
   });
+  it('projects light in the existing background only, keeping the fifth-edition close-up and its main light', () => {
+    const scenes = new Set<string>();
+    const names = new Set<string>();
+    const colors: string[] = [];
+    for (let e = 0; e < 16; e++) {
+      const arrangement = Array.from({ length: 5 }, (_, i) => (e + i + 13) % 16);
+      const order = { variant: arrangement[0], arrangement };
+      const old = stage('', warm, { ...order, styling: 5 });
+      const rooms = stage('', warm, { ...order, styling: 7 });
+      const current = stage('', warm, { ...order, styling: 8 });
+      const detail = current.slots[3]!;
+      expect(current.slots.map((s) => s.shoot?.styling?.version)).toEqual([7, 3, 7, 8, 7]);
+      expect(detail.shoot!.environment).toBe(e);
+      const v5 = shotCamera(old.brief, old.slots[3]!, old.slots);
+      const v8 = shotCamera(current.brief, detail, current.slots);
+      expect(v8.macro).toBe(true);
+      expect(v8.art.detail).toBe(v5.art.detail);
+      expect(v8.art.frame).toBe(v5.art.frame);
+      expect(v8.art.lighting).toBe(v5.art.lighting);
+      expect(v8.art.scene).toContain('已有的背景');
+      expect(v8.art.name).toMatch(/^局部/);
+      expect(settingLabel(e, detail.shoot)).toBe(v8.art.name);
+      expect(describeShot(detail.shoot!).scene).toBe(v8.art.scene);
+      const strip = (s: string) => s.replace(/^风格方向：.*$/mu, '');
+      expect(strip(prompt(current, 3))).toEqual(strip(prompt(old, 3)));
+      expect(prompt(current, 3)).not.toBe(prompt(rooms, 3));
+      for (const j of [0, 1, 2, 4]) expect(prompt(current, j)).toBe(prompt(rooms, j));
+      const preview = retouchPreview(current, 'first');
+      expect(preview.retouch?.guideSlotIds).toEqual([current.slots[4]!.id]);
+      expect(commercePlanSchema.safeParse(preview).success).toBe(true);
+      expect(() => retouchPreview(current, 'reference')).toThrow(/首张/);
+      scenes.add(v8.art.scene);
+      names.add(v8.art.name);
+      colors.push(v8.art.scene.match(/背景明暗层次参考([^，]+)/u)![1]!);
+    }
+    expect(scenes.size).toBe(16);
+    expect(names.size).toBe(16);
+    expect(colors[0]).not.toBe(colors[12]);
+    expect(colors[2]).not.toBe(colors[14]);
+  });
+  it('leaves locked, manually directed, grouped and uncertain close-ups untouched', () => {
+    const recipe = (mutate: (p: ReturnType<typeof listing>, d: DirectionPlan) => void) => {
+      const p = stage('', warm, { styling: 7 });
+      const d = p.editor!.direction!;
+      mutate(p, d);
+      const s = p.slots[3]!;
+      const before = planShot(p, s, 3);
+      d.styling = 8;
+      expect(planShot(p, s, 3)).toEqual(before);
+    };
+    recipe((p) => {
+      p.brief.facts = '禁止窗影';
+    });
+    recipe((p) => {
+      p.brief.description = '指定原有光线';
+    });
+    recipe((p) => {
+      p.brief.visualStrategy = '近摄保留原构图';
+    });
+    recipe((p) => {
+      p.slots[3]!.instruction = '特写盖沿';
+    });
+    recipe((p, d) => {
+      d.override = { [p.slots[3]!.id]: 13 };
+    });
+    recipe((p, d) => {
+      d.edited = [p.slots[3]!.id];
+    });
+    recipe((p, d) => {
+      d.inputs.push({ ...d.inputs[0]!, id: crypto.randomUUID(), role: 'supplement' });
+    });
+    recipe((_, d) => {
+      d.inputs[0]!.view = 'back';
+    });
+    recipe((_, d) => {
+      d.inputs[0]!.region = { x: 0, y: 0, w: 0.5, h: 0.5 };
+    });
+    recipe((_, d) => {
+      d.inputs[0]!.profile = { ...warm, geometry: undefined };
+    });
+    recipe((_, d) => {
+      d.inputs[0]!.profile = { ...warm, geometry: { ...warm.geometry!, busy: true } };
+    });
+    recipe((_, d) => {
+      d.inputs[0]!.profile = dark;
+    });
+    recipe((_, d) => {
+      d.inputs[0]!.profile = { ...warm, clarity: 'limited' };
+    });
+    recipe((_, d) => {
+      d.pieces = 2;
+    });
+    recipe((_, d) => {
+      d.keepMood = false;
+    });
+    recipe((_, d) => {
+      d.creativeMain = false;
+    });
+    recipe((_, d) => {
+      d.manual = true;
+    });
+    recipe((_, d) => {
+      d.orientation = 'handle-left';
+    });
+    const p = stage('', warm, { styling: 8 });
+    p.slots[0]!.shoot!.styling!.version = 8;
+    expect(commercePlanSchema.safeParse(p).success).toBe(false);
+  });
+  it('separates an automatic long shot from the approved first frame while keeping original detail evidence', () => {
+    const rooms = new Set<string>();
+    const covers = new Set<string>();
+    const lights = new Set<string>();
+    for (let i = 0; i < 16; i++) {
+      const arrangement = Array.from({ length: 5 }, (_, j) => (i + j) % 16);
+      const prev = stage('', warm, { styling: 5, variant: i, arrangement });
+      const next = stage('', warm, { styling: 7, variant: i, arrangement });
+      const preview = retouchPreview(next, 'first');
+      expect(commercePlanSchema.safeParse(preview).success).toBe(true);
+      expect(next.slots.map((s) => s.shoot?.styling?.version)).toEqual([7, 3, 7, 5, 7]);
+      const [cover, , wide, , balance] = next.slots.map((s) => shotCamera(next.brief, s, next.slots));
+      expect(prompt(preview, 0)).toContain('上缘只呈一条窄边');
+      expect(prompt(preview, 0)).toContain('完整实物占可用画幅');
+      expect(prompt(next, 2)).toContain('实物最长边占画幅约三分之一');
+      expect(prompt(next, 2)).toContain('光轴水平');
+      expect(prompt(next, 2)).toContain('接触阴影');
+      expect(wide!.art.lighting).not.toBe(cover!.art.lighting);
+      expect(balance!.art.scene).not.toBe(wide!.art.scene);
+      expect(wide!.art.scene).not.toBe(cover!.art.scene);
+      expect(preview.retouch?.guideSlotIds).toEqual([next.slots[4]!.id]);
+      expect(retouchPreview(prev, 'first').retouch?.guideSlotIds).toContain(prev.slots[2]!.id);
+      expect(prompt(next, 1)).toBe(prompt(prev, 1));
+      expect(prompt(next, 3)).toBe(prompt(prev, 3));
+      expect(() => retouchPreview(next, 'reference')).toThrow(/首张/);
+      covers.add(cover!.art.scene);
+      rooms.add(wide!.art.scene);
+      lights.add(wide!.art.lighting);
+    }
+    expect(covers.size).toBe(16);
+    expect(rooms.size).toBe(16);
+    expect(lights.size).toBeGreaterThanOrEqual(4);
+  });
+  it('does not merge distinct history reservations when a different sample calls for different lighting', () => {
+    const names = new Map<number, string>();
+    for (let i = 0; i < 16; i++) {
+      const arrangement = Array.from({ length: 5 }, (_, j) => (i + j) % 16);
+      const p = stage('', i % 2 ? warm : bright, { styling: 7, variant: i, arrangement });
+      for (const index of [0, 2, 4]) {
+        const s = p.slots[index]!;
+        const name = shotCamera(p.brief, s, p.slots).art.name;
+        const key = s.shoot!.environment;
+        if (names.has(key)) expect(name).toBe(names.get(key));
+        names.set(key, name);
+      }
+    }
+    expect(new Set(names.values()).size).toBe(16);
+  });
+  it('uses photograph-specific geometry and lighting without guessing a use or accepting a forged location', () => {
+    const shots = [warm, bright, { ...warm, geometry: { axis: 'horizontal' as const, busy: false } }].map(
+      (photo) => {
+        const p = stage('', photo, { styling: 7 });
+        const s = p.slots[2]!;
+        expect(s.shoot?.styling?.subject).toBe('unknown');
+        const art = shotCamera(p.brief, s, p.slots).art;
+        s.shoot!.styling!.version = 5;
+        expect(commercePlanSchema.safeParse(p).success).toBe(false);
+        return art;
+      },
+    );
+    expect(new Set(shots.map((x) => x.scene)).size).toBe(3);
+    expect(new Set(shots.map((x) => x.lighting)).size).toBeGreaterThan(1);
+    expect(prompt(stage('随行杯', warm, { styling: 7 }), 2)).toContain('口沿和底缘');
+  });
+  it.each(['不锈钢随行杯', '一只棕色徒步鞋', '红色台灯', '不粘锅', '一只不锈钢保温杯'])(
+    'recognizes an ordinary product name without treating it as a constraint (%s)',
+    (name) => {
+      const p = stage(name, warm, { styling: 7 });
+      expect(p.slots[0]!.shoot!.styling?.version).toBe(7);
+      expect(p.slots[2]!.shoot!.styling?.version).toBe(7);
+    },
+  );
+  it('keeps studio seven off a prescribed location, light, orientation, scale or framing', () => {
+    for (const words of [
+      '请保留原姿态',
+      '商品横放',
+      '微俯视',
+      '不改光线',
+      '在森林中',
+      '不要弧墙',
+      '保留原有台面',
+      '只取鞋头向右的棕色旧徒步鞋，保留磨损',
+      'on the beach',
+      'natural light only',
+      'no windows',
+      'subject centered',
+      '一只鞋只用窗光',
+      '不锈钢杯不要出现水面',
+      '沙滩日落，橙色太阳',
+      '摆在咖啡店',
+      '厨房水槽边',
+      '纯黑底',
+      '复古海报',
+      '红色台灯下摆拍',
+      'beach at sunset',
+      'marble countertop',
+      'vintage sepia',
+    ]) {
+      const next = stage(words, warm, { styling: 7 });
+      const prev = stage(words, warm, { styling: 5 });
+      expect(next.slots.map((s) => s.shoot?.styling)).toEqual(prev.slots.map((s) => s.shoot?.styling));
+      for (let i = 0; i < 5; i++) expect(prompt(next, i)).toBe(prompt(prev, i));
+    }
+  });
   it('leaves seller constraints, limited, angled and night scenes intact in the new set', () => {
     for (const [words, photo, opts] of [
       ['', dark, {}],
@@ -634,9 +848,11 @@ describe('product staging after the seller opts into a new shoot', () => {
       const previous = stage(words, photo, { styling: 4, ...opts });
       const next = stage(words, photo, { styling: 5, ...opts });
       const fresh = stage(words, photo, { styling: 6, ...opts });
+      const latest = stage(words, photo, { styling: 7, ...opts });
       for (let n = 0; n < 5; n++) {
         expect(prompt(next, n)).toBe(prompt(previous, n));
         expect(prompt(fresh, n)).toBe(prompt(next, n));
+        expect(prompt(latest, n)).toBe(prompt(next, n));
       }
     }
   });

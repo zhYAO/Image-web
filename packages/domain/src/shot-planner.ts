@@ -15,6 +15,7 @@ import {
   adaptLighting,
   projectedScene,
   excludesLocation,
+  freeLocation,
 } from './shot-composition';
 
 // The columns are independent. A scene family is a suggestion for the
@@ -454,6 +455,7 @@ const restrictedView =
   /(?:不是|不含|没有|非本品|侧面|仅拍|取正面|上方|平拍|锁定|不变|[背侧]视|保持原|只换|\b(?:not|without|side view|unchanged|same angle)\b)/iu;
 const preservePose =
   /平放|横放|横躺|放倒|躺放|倒放|平铺|按原角度|原姿态|保持原图|只换底|只换背景|flat[- ]?lay|lying (?:flat|down)|horizontal(?:ly)?|on its side/iu;
+
 const reprojection =
   '以新机位重新投影商品立面，原照片只提供实物身份和部件位置，舍弃原片的俯拍透视，禁止平面贴图。让实物与背景共用同一透视，立轴竖直，底部贴合承托面，高光和接触阴影跟随现场光线。若为直立圆形容器，顶面透视压缩为一道窄边，几乎看不到顶面，底缘浅弧与机位一致；保持侧壁曲线和原有部件的左右位置，不为露出顶部细节升高机位。';
 
@@ -541,18 +543,16 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
         sample?.clarity !== 'limited'
       ? { revision: d.cameraVersion === 3 ? d.cameraVersion : undefined, kind, axis: sample?.geometry?.axis }
       : undefined;
-  // The V6 direction starts with the same cameras as V5. Upgrade only
-  // a resolved automatic close-up, never its cover or a locked view.
-  const studio = d.styling === 6 ? 5 : d.styling;
-  const eligibleSet =
-    (kind === 'signature' ||
-      (studio === 5 &&
-        (kind === 'context' || kind === 'study') &&
-        !slot.instruction.trim() &&
-        !camera?.whole &&
-        d.orientation === 'auto' &&
-        !preservePose.test(text) &&
-        !cameraConstraints(text).frame)) &&
+  // Later editions start at V5. Each change applies only to its own
+  // resolved shot. Fallback frames retain their original camera.
+  const studio = (d.styling ?? 0) >= 6 ? 5 : d.styling;
+  const freeFrame =
+    !slot.instruction.trim() &&
+    !camera?.whole &&
+    d.orientation === 'auto' &&
+    !preservePose.test(text) &&
+    !cameraConstraints(text).frame;
+  const singleSample =
     source === 'sample' &&
     plan.scene === 'product-set' &&
     !d.manual &&
@@ -566,8 +566,11 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (d.pieces ?? 1) === 1 &&
     !camera?.angle &&
     !cameraLock.test(text);
-  const permitsStudio = (request: string) =>
-    eligibleSet &&
+  const eligibleSet =
+    singleSample &&
+    (kind === 'signature' || (studio === 5 && (kind === 'context' || kind === 'study') && freeFrame));
+  const permitsStudio = (request: string, eligible = eligibleSet) =>
+    eligible &&
     (kind === 'signature' || !restrictedView.test(request)) &&
     !/(背景|布景|场景|底色|白底|纯色|原图|保持原|光线|光影|阴影|投影|灯光|俯拍|仰拍|平铺|照明|\b(?:original|studio|light(?:ing)?|background|scene|shadow|backdrop|flat[- ]?lay)\b)/iu.test(
       request,
@@ -630,6 +633,45 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     staging,
     limited: sample?.clarity === 'limited',
   };
+  if (
+    (d.styling === 7 || d.styling === 8) &&
+    styling &&
+    singleSample &&
+    freeFrame &&
+    (kind === 'signature' || kind === 'context' || kind === 'balance') &&
+    !ref &&
+    !camera &&
+    !plan.brief.visualStrategy?.trim() &&
+    !productOrientation(text) &&
+    permitsStudio(text, true) &&
+    freeLocation([text, plan.brief.facts].join('。'))
+  ) {
+    const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
+    if (!frame.macro && !frame.userFrame && !frame.view?.graphic && !frame.view?.keepLight)
+      styling.version = 7;
+  }
+  // An independent product in a split upload can have a family id. Only
+  // the actual inputs, not sibling drafts, determine what is in this shot.
+  if (
+    d.styling === 8 &&
+    kind === 'study' &&
+    styling?.version === 5 &&
+    singleSample &&
+    (plan.editor?.mode === 'listing' || plan.editor?.mode === 'compact') &&
+    d.creativeMain &&
+    d.inputs.length === 1 &&
+    !product[0]?.view &&
+    sample?.geometry?.busy === false &&
+    !d.edited.includes(slot.id) &&
+    d.override?.[slot.id] === undefined &&
+    ![plan.brief.facts, plan.brief.description, plan.brief.visualStrategy, slot.instruction].some((field) =>
+      field?.trim(),
+    )
+  ) {
+    const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
+    if (frame.macro && !frame.userFrame && !frame.view?.keepLight && !frame.view?.graphic)
+      styling.version = 8;
+  }
   if (d.styling === 6 && styling && kind === 'study') {
     const request = automaticDetailFrame(text);
     if (request !== undefined && permitsStudio(request)) {
@@ -1144,7 +1186,7 @@ function compileComposition(
         '底图连续铺满，不分栏，不画文字框。',
     cue && (macro ? '局部焦点是「' : '对应可见结构「') + cue + '」，只作为取景依据。',
     (automatic || background || style) &&
-      !(shot.styling?.version === 6 && view?.keepLight) &&
+      !((shot.styling?.version === 6 || shot.styling?.version === 8) && view?.keepLight) &&
       photoDirection(shot),
     night &&
       (automatic || style) &&

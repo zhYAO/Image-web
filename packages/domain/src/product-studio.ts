@@ -1,3 +1,4 @@
+import { roomArt, roomName } from './product-environment';
 import type { SampleProfile, ShotDesign } from './commerce-direction';
 
 type Styling = NonNullable<ShotDesign['styling']>;
@@ -154,6 +155,8 @@ const purposes: Record<Subject, string> = {
   packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
 };
 export function studioName(environment: number, style: Styling) {
+  if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
+  if (style.version === 7) return roomName(environment);
   return looks[style.look][0] + ' · ' + spaces[environment]![0];
 }
 // Use the photograph's existing color family in the environment only.
@@ -239,18 +242,47 @@ const closeSets = [
   ['背景两条宽弧错开，内亮外暗', '左右柔光一强一弱，沿真实曲面过渡，避免过曝'],
 ] as const;
 
+// Read by the preview label and the renderer. Each column keeps one V5
+// key light, each row keeps one V5 focus treatment. The remaining space
+// may show a different falloff without making the photograph wider.
+const detailBackdrops = [
+  ['暗底弧光', '低亮暗底只露一段柔和的弧形亮边'],
+  ['亮底留白', '浅亮底从上缘向下缓慢过渡到乳白'],
+  ['斜影切面', '宽影斜切中灰底，影子两端虚化'],
+  ['明暗对角', '明暗对角分布，近角明亮，另一角逐渐沉入暗部'],
+  ['暗底细缝', '深色底有一条纤细纵向亮缝，两侧迅速变暗'],
+  ['高调扇光', '亮底在画角展开扇形柔光，越往外越明亮'],
+  ['窄影交错', '中灰底上两条错开的窄影随远近由实转虚'],
+  ['竖向渐暗', '明亮窄边沿画边纵向延伸，朝画面内侧柔和变暗'],
+  ['暗底柔斑', '深暗底一角微亮，留出虚焦光斑的一小段圆弧'],
+  ['浅底横光', '浅底中央透出一线横向柔光，上下保持高调'],
+  ['横影分层', '中灰底有两道横向软影，上细下宽'],
+  ['上暗下明', '上缘深暗，底部透入一道向上渐淡的柔光'],
+  ['暗底横线', '暗底压低，画角掠过一束短而窄的水平侧光'],
+  ['亮底柔边', '明亮净底靠一边渐成浅灰，留一圈柔和暗边'],
+  ['竖影分区', '中灰底两道纵向明暗区宽窄不同，边界柔和'],
+  ['边角聚光', '角落局部亮起，亮度向四周平缓衰减，边缘暗下来'],
+] as const;
+
 export function studioDetail(shot: ShotDesign, keepLight = false) {
   const current = shot.styling?.version === 6;
-  if (current && keepLight)
+  const backdropOnly = shot.styling?.version === 8;
+  if ((current || backdropOnly) && keepLight)
     return {
       scene: '遵守指定照明，仅呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
       lighting: '',
     };
-  const [backdrop, lighting] = current
+  const [base, lighting] = current
     ? closeSets[shot.environment]!
     : closeLights[shot.environment % closeLights.length]!;
+  const backdrop = backdropOnly
+    ? '仅在实物轮廓外已有的背景中，' +
+      detailBackdrops[shot.environment]![1] +
+      '。光影不投到实物，不加道具。没有空隙时省略背景，不拉远镜头'
+    : base;
   const palette = shot.photo && coverColors[shot.photo.tone];
-  const index = current ? shot.environment + Math.floor(shot.environment / 4) : shot.environment;
+  const index =
+    current || backdropOnly ? shot.environment + Math.floor(shot.environment / 4) : shot.environment;
   const accent = palette ? '。背景明暗层次参考' + palette[index % palette.length] + '，实物保持原色' : '';
   return {
     scene: backdrop + accent + '。只呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
@@ -279,6 +311,10 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
     style.version >= 2 && style.subject === 'footwear'
       ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
       : purposes[style.subject];
+  if (style.version === 8)
+    return { name: studioName(shot.environment, style), surface, ...studioDetail(shot) };
+  if (style.version === 7 && shot.photo && !graphic)
+    return roomArt(shot, coverColors[shot.photo.tone], subject, looks[style.look][1]);
   const set = coverScene(shot, graphic);
   const foreground =
     !set && style.version >= 2 && (graphic || shot.staging?.kind !== 'graphic')

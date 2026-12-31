@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommerceGateway } from '@zimage/domain';
+import { splitProducts } from '@/features/commerce/workbench/groups';
+import { retouchAssets } from '@/server/commerce/retouch';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useSampleReports } from '@/features/commerce/workbench/useSampleReports';
 import { useDraft } from '@/features/commerce/workbench/useDraft';
@@ -57,34 +59,80 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('concurrent first-time product plans', () => {
-  it('keeps new proofs on studio five and can reopen a paid trial close-up without re-planning it', () => {
+  it('uses studio seven on new first frames and can reopen a paid trial close-up without re-planning it', () => {
     const form = product();
+    form.description = '';
+    form.photos[0]!.report!.profile.geometry = { axis: 'vertical', busy: false };
     expect(buildPlan(form).editor?.direction?.styling).toBeUndefined();
     form.retouchMode = 'first';
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(5);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(7);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
-    expect(task.slots[0]?.shoot?.styling?.version).toBe(5);
+    expect(task.slots[0]?.shoot?.styling?.version).toBe(7);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Restore the actual saved edition, including the short-lived trial.
-    for (const version of [3, 4, 5, 6] as const) {
+    for (const version of [3, 4, 5, 6, 7, 8] as const) {
       restored.previousPlan!.retouch!.goal.editor!.direction!.styling = version;
       const old = completed(restored);
       const adjusted = formSchema.parse(fromTask(old, 'adjust'));
       const reopened = buildPlan(adjusted);
       expect(reopened.retouch?.goal.editor?.direction?.styling).toBe(version);
-      expect(reopened.slots[0]?.shoot?.styling?.version).toBe(version === 6 ? 5 : version);
+      expect(reopened.slots[0]?.shoot?.styling?.version).toBe(
+        version === 6 ? 5 : version === 8 ? 7 : version,
+      );
       expect(reopened.slots).toEqual(old.slots);
       expect(reopened.retouch?.goal.slots).toEqual(old.retouch?.goal.slots);
-      if (version === 6) {
-        expect(old.retouch?.goal.slots.some((s) => s.shoot?.styling?.version === 6)).toBe(true);
+      if (version >= 6) {
+        expect(old.retouch?.goal.slots.some((s) => s.shoot?.styling?.version === version)).toBe(true);
+        const direct = buildPlan({ ...adjusted, retouchMode: undefined });
+        expect(direct.editor?.direction?.styling).toBe(version === 6 ? 6 : 5);
         const separate = buildPlan({ ...adjusted, retouchMode: 'reference' });
         expect(separate.retouch?.goal.editor?.direction?.styling).toBe(5);
-        expect(separate.retouch?.goal.slots.some((s) => s.shoot?.styling?.version === 6)).toBe(false);
+        expect(separate.retouch?.goal.slots.some((s) => (s.shoot?.styling?.version ?? 0) >= 6)).toBe(false);
       }
     }
   });
+  it('never promotes a saved direct order to a different experimental camera when starting a proof', () => {
+    const form = product();
+    const old = fromTask(completed(form), 'adjust');
+    old.retouchMode = 'first';
+    expect(buildPlan(old).retouch?.goal.editor?.direction?.styling).toBe(5);
+    for (const v of [3, 4, 5, 7] as const) {
+      old.previousPlan!.editor!.direction!.styling = v;
+      expect(buildPlan(old).retouch?.goal.editor?.direction?.styling).toBe(v);
+    }
+  });
+  it.each(['compact', 'listing'] as const)(
+    'preserves reservations for separate same-batch products in %s',
+    (mode) => {
+      const a = product(),
+        b = product();
+      a.description = '';
+      a.set.mode = mode;
+      a.photos.push(b.photos[0]!);
+      for (const x of a.photos) x.report!.profile.geometry = { axis: 'vertical', busy: false };
+      const baseline = splitProducts({ ...a, retouchMode: 'reference' });
+      const updated = splitProducts({ ...a, retouchMode: 'first' });
+      for (const [i, child] of updated.entries()) {
+        const before = buildPlan(baseline[i]!).retouch!.goal;
+        const plan = buildPlan(child);
+        const goal = plan.retouch!.goal;
+        const study = mode === 'listing' ? 3 : 1;
+        expect(child.family).toBe(a.id);
+        expect(child.arrangement).toEqual(baseline[i]!.arrangement);
+        expect(child.reservedScenes).toEqual(baseline[i]!.reservedScenes);
+        expect(goal.slots.map((s) => s.shoot!.environment)).toEqual(
+          before.slots.map((s) => s.shoot!.environment),
+        );
+        expect(goal.slots[study]!.shoot?.styling?.version).toBe(5);
+        expect(plan.retouch?.guideSlotIds).not.toContain(goal.slots[study]!.id);
+        const rows = goal.brief.productReferenceIds.map((id) => ({ id, source_generation_id: null }));
+        expect(() => retouchAssets(goal, rows)).toThrow();
+        expect(() => retouchAssets(plan, rows)).not.toThrow();
+      }
+    },
+  );
   it('keeps different first drafts apart before any purchase without inventing history', async () => {
     const { held } = tabs();
     const scope = new AbortController(),
