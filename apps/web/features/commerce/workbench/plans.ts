@@ -529,7 +529,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     // Unversioned direct orders may still opt into the established V5 proof.
     const first = draft.retouchMode === 'first';
     const fresh = !draft.previousPlan && !draft.taskId;
-    const initialStudio = automaticSet ? (fresh && first ? 7 : 5) : 3;
+    const initialStudio = automaticSet ? (fresh && first ? 8 : 5) : 3;
     const archivedStudio =
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)
