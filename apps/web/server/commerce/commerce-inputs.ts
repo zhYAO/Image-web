@@ -131,7 +131,10 @@ export async function authorizeCommercePlan(
   const local = recentlyUploaded(row);
   const { data, error } = local ? { data: local, error: null } : await admin.storage.from('uploads').download(row.storage_path);
   if (error || !data || !isReferenceSize(data.size)) throw expired();
-  if (!(await checkTransparentLogo(new Uint8Array(await data.arrayBuffer())).catch(() => false)))
+  if (!(await checkTransparentLogo(new Uint8Array(await data.arrayBuffer())).catch((error: unknown) => {
+    if (error instanceof ApiRouteError && error.retryable) throw error;
+    return false;
+  })))
     throw invalid('Logo 需要可见图案与透明背景，请检查 PNG。');
 }
 

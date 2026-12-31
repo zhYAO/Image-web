@@ -183,6 +183,10 @@ describe('V2.1 apparel storage boundary', () => {
     await expect(check()).rejects.toMatchObject({ status: 400 });
     await expect(check()).resolves.toBeUndefined();
     expect(download).toHaveBeenCalledWith(rows[1]!.storage_path);
+    // Capacity errors must not tell the user to replace a valid transparent logo.
+    vi.stubEnv('ZIMAGE_BACKEND', 'native');
+    vi.stubEnv('ZIMAGE_NATIVE_PYTHON', '/missing/isolated-decoder');
+    await expect(check()).rejects.toMatchObject({ status: 503, retryable: true });
   });
   it('T22 maps only opted-in drafts and restores the saved module order and review status', async () => {
     const task = completed(draft('apparel-catalog'));

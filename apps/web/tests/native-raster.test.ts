@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  imageWorkMiB,
-  canDecode,
-  withDecoderSlot,
-} from "@/server/native/image-tool";
+import { imageWorkMiB, canDecode } from "@/server/native/image-tool";
+import { withRasterWork } from "@/server/images/raster-engine";
 import { validateReferenceUpload } from "@/server/assets/reference-upload-service";
 import { measureSample } from "@/server/commerce-analysis/sample";
 import { checkTransparentLogo } from "@/server/commerce/commerce-inputs";
@@ -61,17 +58,17 @@ it("serializes native decoders under a memory limit and releases the slot on err
   const blocked = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const first = withDecoderSlot(async () => {
+  const first = withRasterWork(async () => {
     order.push("start");
     await blocked;
     order.push("fail");
     throw new Error("bad image");
   });
-  const second = withDecoderSlot(async () => {
+  const second = withRasterWork(async () => {
     order.push("next");
     return 42;
   });
-  await expect(withDecoderSlot(async () => 0)).rejects.toMatchObject({
+  await expect(withRasterWork(async () => 0)).rejects.toMatchObject({
     status: 503,
     retryable: true,
   });
@@ -80,7 +77,7 @@ it("serializes native decoders under a memory limit and releases the slot on err
   await expect(first).rejects.toThrow("bad image");
   expect(await second).toBe(42);
   expect(order).toEqual(["start", "fail", "next"]);
-  expect(await withDecoderSlot(async () => 9)).toBe(9);
+  expect(await withRasterWork(async () => 9)).toBe(9);
 });
 
 describe.runIf(python)("isolated native image tool", () => {

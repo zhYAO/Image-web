@@ -1,3 +1,4 @@
+import { imageCapacityError, isolatedRaster } from '../native/image-tool';
 import { crc32, deflateSync } from 'node:zlib';
 import { inspectRaster, InvalidRaster, type RasterLimits } from './raster-header.ts';
 import { decodeRasterPixels, encodeRasterPixels, type RasterPixels } from './raster-codecs.mjs';
@@ -14,6 +15,7 @@ const gate = shared.__zimageRaster ??= { active:false, waiters:[] };
 export async function withRasterWork<T>(work: () => Promise<T>): Promise<T> {
   const {waiters} = gate;
   if (gate.active) {
+    if (isolatedRaster() && process.env.ZIMAGE_NATIVE_API_MIB && waiters.length >= 1) throw imageCapacityError();
     if (waiters.length >= 2) throw new Error('image_worker_busy');
     await new Promise<void>(resolve => waiters.push(resolve));
   } else gate.active = true;

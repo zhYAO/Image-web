@@ -1,0 +1,46 @@
+# 阿里云独立后端
+
+本目录用于全新部署。现有站点、域名和 Supabase 仍由原发布流程管理。这里的命令不会导入旧账户、积分、订单或历史图片。切换网站需要单独确认。
+
+| 环境 | 单元前缀 | 监听 | 数据库 |
+|---|---|---|---|
+| 隔离验收 | `zimage-native-qa` | `127.0.0.1:17982` | `zimage_native_qa` |
+| 空库预发布 | `zimage-native` | `127.0.0.1:17981` | `zimage_native` |
+
+每个环境有各自的 Linux 用户、PostgreSQL 容器、Unix 套接字、签名密钥和私有对象目录。系统服务分别运行 API 和 `-worker`。单个 worker 从 PostgreSQL 持久队列获取任务，处理生图、回收和过期清理。通知仅用于减少延迟。沿用仓库中的业务 SQL 和供应商请求代码，不需要托管 Supabase 运行时、Edge 定时器或远端 Storage。
+
+## 构建
+
+从不带任何 `.env*`、开发缓存和测试素材的干净工作树构建。使用仓库指定的 Node 与 pnpm 版本，先通过类型检查、契约和业务测试。只把发行包放到服务器。
+
+```bash
+pnpm install --frozen-lockfile
+export ZIMAGE_BUILD_SHA="$(git rev-parse HEAD)"
+export ZIMAGE_BACKEND=native ZIMAGE_BUILD_SLIM=1 ZIMAGE_BUILD_CPUS=1
+export NEXT_PUBLIC_DATA_MODE=http NEXT_PUBLIC_PHASE2_AUTH=true
+pnpm --filter @zimage/web exec next build --webpack
+bash ops/aliyun/native/package.sh /private/tmp/zimage-native.tar.gz
+```
+
+默认包可用于两个环境。需要在隔离库内创建一次性账号、验证邮件验证码逻辑和对象权限时，在另一份包的命令末尾加 `--qa`。该包不能部署到预发布。`native-integration.mjs` 需要 `ZIMAGE_NATIVE_TESTS=1`，并会拒绝真实 SMTP 配置。内存中的测试信箱只能验证验证码流程，不能证明邮件可实际送达。
+
+## 安装和验证
+
+1. 核对主机身份、可用内存、磁盘余量、现有 ZImage 和同机 UAT 健康状态。检查本机可信 Node 工具链、Docker 本地 `postgres:18` 镜像和 `python3 -IB apps/web/scripts/native-raster.py --check`。在小内存共享主机上交替运行验收和预发布，切换前先确认没有进行中的订单。
+2. 使用 root 在目标主机运行 `python3 -B ops/aliyun/native/prepare-host.py qa` 或 `stage`。脚本为该环境建立数据库和配置。保留 `/etc/<单元前缀>` 下的私有文件。`bootstrap.env` 仅供迁移使用，应用进程只加载运行配置。
+3. 将包存为 `/opt/<单元前缀>/releases/<SHA256 前 16 位>.tar.gz`，归 root 所有。运行 `bash ops/aliyun/native/install.sh qa <完整 SHA256>` 或 `stage`。校验包摘要、目标库、历史迁移校验和及 API 版本。已有数据但缺少迁移记录、历史 SQL 被改写、数据库版本超前或包不适用时，先排查差异。
+4. 核对 API 和 worker 的 `systemctl is-active`、`NRestarts`、`memory.events`、监听地址，以及 `/api/health/ready`、`/api/meta` 和 `/api/public-config`。在对应环境调用 `scripts/native-admin.mjs check`，预发布首次部署应返回零账号、零生成和零对象。
+5. 建立仅本机可见的 QA 转发 `ssh -N -L 127.0.0.1:17982:127.0.0.1:17982 aliyun-lian`。从仓库根目录运行 `ZIMAGE_NATIVE_TESTS=1 node apps/web/scripts/native-http-check.mjs 17982`。这覆盖匿名请求、参数错误和退役路由。另行验证登录后的所有权、上传、样品选区、预览、提交、导出、签名撤销和余额变化。
+
+## 外部服务和扣费
+
+- 使用主机已维护的出站网络。若需显式代理，使用私有的 `network.env` 配置 `HTTPS_PROXY`、`NODE_USE_ENV_PROXY=1` 和回环地址的 `NO_PROXY`。域名和证书校验保持启用。禁止把 VPN 订阅、供应商密钥、会话令牌或签名链接写入仓库、前端、命令参数和日志。
+- 在主机上交互执行 `configure-openai.py`。已有配置时先输入 `REPLACE`，然后在隐藏提示下输入新密钥。使用独立服务运行身份、`network.env` 和 `provider.env` 运行 `probe.mjs`。此探针只查询模型目录。无密钥 HTTP 401 可证明 TLS 连通。带密钥的 `expired_secret_key` 需要替换密钥。状态 200 后仍要核对目录内的聊天模型、图像模型和实际调用权限。
+- 保持 `ZIMAGE_OPENAI_ENABLED=false` 直到接口、模型、费用授权和测试账号都确认。真实验收只对 QA 启用供应商、数据库中相应的 `provider_runtime_config` 和 `generation_enabled`，按需配置服装预览白名单。重启同一环境的 API 和 worker 后核验生效范围。完成后先核对队列、供应商回执和账本，再恢复原开关并移除临时凭据挂载。
+- 供应商结果未知时保留原请求号、订单和冻结记录，按[积分操作](../../../doc/credits-operations.md)核对。禁止自动重试生成或退款。开通注册或找回密码前配置真实的 `ZIMAGE_SMTP_URL`、`ZIMAGE_SMTP_FROM` 和验证码防护，再实测送达及过期流程。
+
+## 回退和备份
+
+部署失败时检查当前发布指针和两个单元的状态。安装脚本会尝试重新激活上个可用包。程序回退不会回退已提交的数据库事务。若存在不兼容的迁移，保留现场并在隔离环境验证恢复。
+
+在需要保留真实数据前，准备一致性备份和恢复演练。先暂停写入并等待正在执行的订单完成，再同步保存目标库的数据库转储、角色、`/var/lib/<单元前缀>/objects`、对应配置和构建摘要。私有配置单独加密保存。恢复到隔离的同版本 PostgreSQL 后复查账号数、账本余额、未决任务、对象摘要和未授权访问。未通过恢复验证、公开入口安全检查或并发容量验收时保持回环访问。

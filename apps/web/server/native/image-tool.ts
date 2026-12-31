@@ -8,7 +8,7 @@ export const isolatedRaster = () =>
   process.env.ZIMAGE_BACKEND === "native" && !!process.env.ZIMAGE_NATIVE_PYTHON;
 const MiB = 1024 * 1024;
 
-function busy() {
+export function imageCapacityError() {
   return new ApiRouteError({
     code: "service_not_ready",
     status: 503,
@@ -65,7 +65,7 @@ export function requireImageCapacity(extraMiB: number) {
   } catch {
     /* refuse large allocations if accounting is unavailable */
   }
-  throw busy();
+  throw imageCapacityError();
 }
 
 type Tool = "validate" | "logo" | "analysis" | "sample";
@@ -93,36 +93,6 @@ export function imageWorkMiB(
   );
 }
 
-const shared = globalThis as typeof globalThis & {
-  __nativeDecoder?: { tail: Promise<void>; pending: number };
-};
-const queue = (shared.__nativeDecoder ??= {
-  tail: Promise.resolve(),
-  pending: 0,
-});
-
-// A second child can otherwise pass admission before the kernel has charged
-// the first one's raster. Bound the wait list as it retains source buffers.
-export async function withDecoderSlot<T>(run: () => Promise<T>): Promise<T> {
-  if (
-    !process.env.ZIMAGE_NATIVE_API_MIB ||
-    process.env.ZIMAGE_BACKEND !== "native"
-  )
-    return run();
-  if (queue.pending >= 2) throw busy();
-  queue.pending++;
-  const next = queue.tail.then(run);
-  queue.tail = next.then(
-    () => {},
-    () => {},
-  );
-  try {
-    return await next;
-  } finally {
-    queue.pending--;
-  }
-}
-
 export async function runImageTool(
   action: Tool,
   input: Uint8Array,
@@ -131,56 +101,57 @@ export async function runImageTool(
   options: { seed?: string; grids?: number[][][]; side?: number } = {},
 ) {
   const binary = process.env.ZIMAGE_NATIVE_PYTHON;
-  if (!isolatedRaster() || !binary || !isAbsolute(binary)) throw busy();
+  if (!isolatedRaster() || !binary || !isAbsolute(binary))
+    throw imageCapacityError();
   const work = imageWorkMiB(action, header, input.byteLength, maximum);
   const msg =
     JSON.stringify({ ...header, action, size: input.byteLength, ...options }) +
     "\n";
-  if (Buffer.byteLength(msg) > 32767 || maximum > 4 * MiB) throw busy();
-  return withDecoderSlot(() => {
-    requireImageCapacity(work);
-    return new Promise<Buffer>((resolve, reject) => {
-      const child = spawn(
-        binary,
-        ["-I", "-B", join(process.cwd(), "scripts", "native-raster.py")],
-        {
-          // Do not pass DB, provider, proxy, SMTP or application secrets to codecs.
-          env: { NODE_ENV: "production", LC_ALL: "C", MALLOC_ARENA_MAX: "1" },
-          stdio: ["pipe", "pipe", "ignore"],
-          timeout: 18000,
-          killSignal: "SIGKILL",
-        },
-      );
-      const chunks: Buffer[] = [];
-      let bytes = 0,
-        writeError = false;
-      child.stdin.on("error", () => {
-        writeError = true;
-      });
-      child.on("error", () => reject(busy()));
-      child.stdout.on("error", () => {
-        child.kill("SIGKILL");
-        reject(busy());
-      });
-      child.stdout.on("data", (chunk: Buffer) => {
-        bytes += chunk.length;
-        if (bytes > maximum) {
-          child.kill("SIGKILL");
-          return;
-        }
-        chunks.push(chunk);
-      });
-      child.once("close", (code) => {
-        if (bytes > maximum) reject(new Error("analysis_image_too_large"));
-        else if (code === 65) reject(new InvalidRaster("invalid"));
-        else if (code !== 0 || !bytes || writeError) reject(busy());
-        else
-          resolve(
-            chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, bytes),
-          );
-      });
-      child.stdin.write(msg);
-      child.stdin.end(input);
+  if (Buffer.byteLength(msg) > 32767 || maximum > 4 * MiB)
+    throw imageCapacityError();
+  // Called inside the process-wide withRasterWork slot. Check at dispatch.
+  requireImageCapacity(work);
+  return new Promise<Buffer>((resolve, reject) => {
+    const child = spawn(
+      binary,
+      ["-I", "-B", join(process.cwd(), "scripts", "native-raster.py")],
+      {
+        // Do not pass DB, provider, proxy, SMTP or application secrets to codecs.
+        env: { NODE_ENV: "production", LC_ALL: "C", MALLOC_ARENA_MAX: "1" },
+        stdio: ["pipe", "pipe", "ignore"],
+        timeout: 18000,
+        killSignal: "SIGKILL",
+      },
+    );
+    const chunks: Buffer[] = [];
+    let bytes = 0,
+      writeError = false;
+    child.stdin.on("error", () => {
+      writeError = true;
     });
+    child.on("error", () => reject(imageCapacityError()));
+    child.stdout.on("error", () => {
+      child.kill("SIGKILL");
+      reject(imageCapacityError());
+    });
+    child.stdout.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes > maximum) {
+        child.kill("SIGKILL");
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.once("close", (code) => {
+      if (bytes > maximum) reject(new Error("analysis_image_too_large"));
+      else if (code === 65) reject(new InvalidRaster("invalid"));
+      else if (code !== 0 || !bytes || writeError) reject(imageCapacityError());
+      else
+        resolve(
+          chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, bytes),
+        );
+    });
+    child.stdin.write(msg);
+    child.stdin.end(input);
   });
 }
