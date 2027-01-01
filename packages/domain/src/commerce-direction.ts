@@ -157,6 +157,7 @@ export const directionSchema = z
     perspective: z.literal([1, 2, 3]).optional(),
     // Only the new opt-in route can select a purpose-compatible studio.
     styling: studioEdition.optional(),
+    footwearPose: z.literal(1).optional(),
     // Only the selected adjustment travels with a purchase, not mutable history.
     studyShift: z.literal([1, 2, 3]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
@@ -202,6 +203,7 @@ export const shotDesignSchema = z
     mood: z.enum(['night', 'luminous', 'natural', 'neutral']),
     pieces: z.number().int().min(1).max(100).optional(),
     orientation: directionSchema.shape.orientation,
+    sideRest: z.boolean().optional(),
     views: z.array(photoEvidenceSchema.omit({ id: true, profile: true })).max(10),
     // Measured palette is an observation about the photograph, not an assertion
     // about the material, function, or identity of the object.

@@ -165,7 +165,8 @@ const purposes: Record<Subject, string> = {
 export function studioName(environment: number, style: Styling, shot?: ShotDesign) {
   if (isFramedStudy(style.version)) return detailSet(shot, environment).name;
   if (isNightEdition(style.version)) return nightSet(environment).name;
-  if (style.version === 13) return environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
+  if (style.version === 13)
+    return !shot?.sideRest && environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
   if (style.version === 7 || usesRoomSeries(style.version))
     return roomName(environment, usesRoomSeries(style.version), style.version === 12);
@@ -374,8 +375,9 @@ function coverScene(shot: ShotDesign, graphic: boolean) {
 export function studioArt(shot: ShotDesign, graphic: boolean) {
   const style = shot.styling!;
   const [, space, projection, surface] = spaces[shot.environment]!;
-  const subject =
-    style.version >= 2 && style.subject === 'footwear'
+  const subject = shot.sideRest
+    ? '按原片中鞋侧的着地关系陈列，方向和数量遵循选品'
+    : style.version >= 2 && style.subject === 'footwear'
       ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
       : purposes[style.subject];
   if (isNightEdition(style.version)) {
@@ -384,9 +386,9 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
   }
   if (style.version === 13 && shot.photo) {
     const colors = coverColors[shot.photo.tone];
-    const arc = shot.environment % 2;
+    const arc = !shot.sideRest && shot.environment % 2;
     return {
-      name: studioName(shot.environment, style),
+      name: studioName(shot.environment, style, shot),
       scene:
         (arc ? '一整片无缝背景形成宽弧形亮区，渐暗到远端' : '斜向明暗分界横贯整片背景，实物完整落在亮区') +
         '。用' +

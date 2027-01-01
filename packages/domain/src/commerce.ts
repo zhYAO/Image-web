@@ -196,6 +196,7 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
     } else if (apparel) issue('仅服装商品图使用服装模块。', 'apparel');
     if (editor?.direction) {
       const direction = editor.direction;
+      if (direction.footwearPose && !direction.styling) issue('请核对商品分镜的摆放设置。', 'editor');
       if (direction.styling && (direction.cameraVersion !== 4 || (scene !== 'product-set' && !direction.sampleScene)))
         issue('仅当前版自动商品分镜支持按样品选景。', 'editor');
       if ((direction.styling ?? 0) >= 7 && scene !== 'product-set')

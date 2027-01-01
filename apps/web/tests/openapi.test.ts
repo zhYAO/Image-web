@@ -47,6 +47,7 @@ describe('OpenAPI document', () => {
     const {paths} = buildOpenApiDocument();
     const task = paths['/api/creative-tasks']?.post?.description;
     expect(task).toContain('Styling 12');
+    expect(task).toMatch(/footwearPose 1.*sideRest/);
     expect(paths['/api/creative-tasks/observe']?.post?.description).toContain('rimAboveColumn');
     expect(paths['/api/creative-tasks/observe']?.post?.description).toContain('X-ZImage-Rim-Observation');
     expect(task).toContain('complete to confirm both');

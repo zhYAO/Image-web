@@ -633,6 +633,19 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       override: Object.keys(override).length ? override : undefined,
     };
     const direction = plan.editor.direction;
+    // Preserve the pose rules chosen when the proof was created. Never
+    // reinterpret an older order based on its current description.
+    if (direction.styling) {
+      const fresh = !previous?.styling && !draft.previousPlan?.retouch;
+      const evidence = [
+        plan.brief.description,
+        plan.brief.visualStrategy,
+        plan.brief.facts,
+        ...plan.slots.map((s) => s.instruction),
+      ].join('。');
+      if (previous?.footwearPose || (fresh && /鞋|靴|\b(?:shoe|boot|sneaker)s?\b/iu.test(evidence)))
+        direction.footwearPose = 1;
+    }
     plan.slots.forEach((slot, i) => {
       slot.shoot = planShot(plan, slot, i);
     });

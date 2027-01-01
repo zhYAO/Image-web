@@ -272,6 +272,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       if (!camera || camera.macro) return false;
       // A styled guide can make even a wide shot repeat the first set.
       // Only reuse a verified level view of this exact same single input.
+      if (mode === 'first' && s.shoot?.sideRest) return false;
       const kind = s.shoot?.staging?.kind;
       if (mode === 'first' && s.shoot?.styling?.version === 7 && kind === 'context') return false;
       if (

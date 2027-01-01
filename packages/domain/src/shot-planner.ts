@@ -563,6 +563,23 @@ const reprojection =
 
 // The same module uses one semantic slot for both sizes. Assignment by
 // stable module name means moving a module cannot reshuffle another plan.
+const sidePhrase = /横躺|侧躺|侧放|侧卧|鞋侧着地|躺在侧面|\blying on (?:its|the) side\b/iu;
+function confirmedShoeSide(description: string, orientation: ShotDesign['orientation']) {
+  const raw = description.normalize('NFKC');
+  const toe =
+    orientation === 'auto'
+      ? productOrientation(description).includes('鞋头在画面')
+      : orientation === 'toe-left' || orientation === 'toe-right';
+  if (!toe || !sidePhrase.test(raw) || !/(?:鞋|靴|\b(?:shoe|boot|sneaker)\b)/iu.test(raw)) return false;
+  // Avoid attributing a neighbor's pose to the selected shoe, inferring
+  // a pair, or turning a rejected example into a physical instruction.
+  const excluded =
+    /不|没|别|非|勿|禁|避免|除|无|拒绝|取消|放弃|忽略|去掉|忌|错误|改成|改为|扶正|摆正|立放|立起|直立|站|正放|正常摆|鞋底朝下|鞋底着地|背面|反面|后视|侧后|底面|底纹|展示鞋底|上脚|一双|两只|两双|一对|成双|成对|另一|另外|旁|后排|背景|道具|图案|鞋盒|鞋架|鞋垫|配饰|搭配|杯|瓶|手表|书|其他|白底|原照片|原角度|只换|特写|局部/u;
+  const contrary =
+    /\b(?:not|never|no|dont|avoid|without|except|upright|standing|stand|pair|both|two|back|rear|bottom|other|another|background|prop|box|socks?|shoes|boots|sneakers|instead|outsole|beside|wrong|macro|close[- ]?up)\b|n['’]t\b/iu;
+  return !excluded.test(raw) && !contrary.test(raw);
+}
+
 export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): ShotDesign {
   const d = plan.editor!.direction!;
   const edition = studioBase(d.styling);
@@ -657,14 +674,12 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (d.orientation === 'auto' || handle) &&
     !preservePose.test(text) &&
     !cameraConstraints(text).frame;
-  const singleSample =
+  const singleSubjectSample =
     source === 'sample' &&
     plan.scene === 'product-set' &&
     !d.manual &&
     !lockedNight &&
     photo?.clarity === 'usable' &&
-    (photo.geometry?.axis !== 'diagonal' ||
-      (edition === 12 && !photo.geometry.busy && !product[0]?.view && d.orientation === 'auto')) &&
     product.length === 1 &&
     !product[0]?.region &&
     product[0]?.role === 'primary' &&
@@ -672,6 +687,10 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (d.pieces ?? 1) === 1 &&
     !camera?.angle &&
     !cameraLock.test(text);
+  const singleSample =
+    singleSubjectSample &&
+    (photo.geometry?.axis !== 'diagonal' ||
+      (edition === 12 && !photo.geometry.busy && !product[0]?.view && d.orientation === 'auto'));
   const eligibleSet =
     singleSample &&
     (kind === 'signature' || (studio === 5 && (kind === 'context' || kind === 'study') && freeFrame));
@@ -890,6 +909,32 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
       const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
       if (frame.macro && !frame.userFrame) styling.version = 6;
     }
+  }
+  // Preserve a confirmed load-bearing side independently of the camera
+  // distance. A false result supersedes the older keyword-only inference.
+  // Evaluate raw text, including negatives, before dropping any clauses.
+  if (d.footwearPose && styling && sidePhrase.test(text.normalize('NFKC'))) {
+    const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
+    shot.sideRest =
+      d.styling === 13 &&
+      singleSubjectSample &&
+      !camera &&
+      !ref &&
+      d.creativeMain &&
+      d.keepMood &&
+      d.inputs.length === 1 &&
+      !product[0]?.view &&
+      !d.edited.includes(slot.id) &&
+      !slot.instruction.trim() &&
+      !plan.brief.visualStrategy?.trim() &&
+      !plan.brief.facts?.trim() &&
+      !plan.brief.sellingPoints?.trim() &&
+      (styling.subject === 'footwear' || styling.subject === 'unknown') &&
+      !frame.macro &&
+      !frame.explicit &&
+      !frame.view?.fixed &&
+      !frame.view?.keepLight &&
+      confirmedShoeSide(plan.brief.description ?? '', d.orientation);
   }
   return shot;
 }
@@ -1313,6 +1358,8 @@ function compileComposition(
   const label = slot.module ? '电商横幅' : '电商商品';
   const example = background ? '背景参考' : style ? '风格参考' : '商品原图';
   return [
+    shot.sideRest &&
+      '鞋侧承重，整只鞋按原片的角度侧躺。鞋底侧立，鞋面和后跟随鞋底一起倾斜。只沿鞋侧原来的着地点落接触影，远处投影依本张灯光。不要扶正、翻面或在鞋下再加一层平底。保留可见结构与磨损，看不见的底纹、系带和配件不补画。',
     levelNight &&
       '水平重拍直立主体的可见立面。镜头降到主体中段，视平线穿过中点，竖轴与画面侧边平行。重新推算透视，原片俯视才看得到的水平顶面只留一条窄边，可见高度不超过宽的十分之一。上、下沿同轴，底弧浅而贴地。圆顶、凸起和提手照实保留。若为平放物或看不出直立侧壁，保留原来的承托面与角度。',
     '单幅' +
@@ -1401,6 +1448,7 @@ function compileComposition(
         : '若实物是直立容器，从器身中段高度重新拍摄，顶缘为低矮椭圆，底缘贴合水平承托面，盖体与主体同轴。其他形态仅按实物可见面调整光线。'),
     shot.styling &&
       shot.styling.version >= 2 &&
+      shot.sideRest === undefined &&
       shot.styling.subject === 'footwear' &&
       /横躺|侧躺|侧放|lying on (?:its|the) side/iu.test(positiveClauses(constraints)) &&
       (shot.styling.version === 13
@@ -1430,7 +1478,8 @@ function compileComposition(
           (view?.userFrame ? '服从指定取景。' : '舍弃参考的主体位置、大小与机位，以本张构图为准。') +
           (shot.views.length ? '参考中的主物及其配件都不得出现。' : '')),
     shot.styling?.version === 13 &&
-      '保留拍摄方向和原来的承重面，只拉远拍摄距离。主体四周必须看见连续地面，按实物比例缩小整件，原图和参考图均不锁定主体大小。',
+      '保留拍摄方向和原来的承重面，只拉远拍摄距离。主体四周必须看见连续地面，按实物比例缩小整件，' +
+        (shot.sideRest ? '原图不锁定主体大小。' : '原图和参考图均不锁定主体大小。'),
     framedStudy &&
       '原图不锁定取景距离，只拍这个局部。替换原背景和台面，不拉远拍全貌。保留真实起伏、浅压印与磨损，不把模糊痕迹改写成文字。',
     !framedStudy &&

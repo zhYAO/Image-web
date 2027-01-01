@@ -24,9 +24,10 @@ import { allocateScenes, splitProducts } from '@/features/commerce/workbench/gro
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
 import { chargeableSlots } from '@/features/commerce/workbench/billing';
 
-function savedStudio(d: ReturnType<typeof sample>, version: 12 | 14 | 15 | 16) {
+function savedStudio(d: ReturnType<typeof sample>, version: 12 | 13 | 14 | 15 | 16 | 17 | 18) {
   const goal = buildPlan(d).retouch!.goal;
   goal.editor!.direction!.styling = version;
+  delete goal.editor!.direction!.footwearPose;
   goal.slots.forEach((slot, i) => (slot.shoot = planShot(goal, slot, i)));
   const parsed = commercePlanSchema.parse(goal);
   return retouchPreview(parsed, 'first');
@@ -1543,12 +1544,130 @@ describe('direction-sensitive full studies', () => {
     d.photos[0]!.report!.profile.geometry = { busy: true, axis: 'horizontal' };
     return d;
   }
+  it('keeps the prior selected shoe camera and adopted guide unchanged', () => {
+    expect(studioDigest(savedStudio(anchored(), 13))).toBe(
+      'c4946e85af2bc9caf47f73b5f27e2a91c0ac5f3edc2e3610bb893d1dd3cabdb8',
+    );
+  });
+  it.each(['listing', 'compact'] as const)(
+    'uses only the original on every new side-resting shoe in %s',
+    (mode) => {
+      const order = buildPlan(anchored(mode)),
+        g = order.retouch!.goal;
+      expect(g.editor!.direction!.footwearPose).toBe(1);
+      expect(g.slots.map((s) => s.shoot?.styling?.version)).toEqual(
+        mode === 'listing' ? [5, 3, 3, 13, 3] : [5, 13, 3],
+      );
+      expect(g.slots.every((s) => s.shoot?.sideRest === true)).toBe(true);
+      expect(order.retouch!.guideSlotIds).toEqual([]);
+      expect(rendered(order)[0]).not.toContain('重新布置实物');
+      const a = applyRetouch(order, { taskId: id(), revision: 1, generationId: id(), selectionVersion: 1 });
+      expect(commercePlanSchema.safeParse(a).success).toBe(true);
+      for (const text of rendered(a)) {
+        expect(text).toMatch(/^鞋侧承重/);
+        expect(text).toContain('鞋头在画面右侧');
+        expect(text).not.toMatch(/原图和参考图|侧滚角|重新布置实物/);
+      }
+      const pos = mode === 'listing' ? 3 : 1;
+      expect(rendered(a)[pos]).toMatch(/不到一半.*长投影/s);
+      expect(rendered(a)[pos]).toContain('斜向明暗分界');
+      expect(rendered(a)[pos]).not.toMatch(/弧形亮区|波浪浮雕墙/);
+      expect(shootText(g, pos)).toContain('不到一半');
+      const stale = structuredClone(order);
+      stale.retouch!.goal.slots[pos]!.shoot!.sideRest = false;
+      expect(commercePlanSchema.safeParse(stale).success).toBe(false);
+    },
+  );
+  it('keeps the paid cover while changing the study or moving the background', () => {
+    const bought = completed(anchored()),
+      p = bought.retouch!.goal;
+    const d = fromTask(bought, 'adjust');
+    const kept = buildPlan(d);
+    expect(kept.retouch?.goal.slots).toEqual(p.slots);
+    expect(chargeableSlots(d, kept)).toEqual([]);
+    d.set.edits.compact[1] = '在窗台旁自然站立';
+    const changed = buildPlan(d);
+    expect(rendered(changed)[0]).toEqual(rendered(kept)[0]);
+    expect(changed.retouch?.goal.slots[1]?.shoot?.sideRest).not.toBe(true);
+    expect(rendered(changed.retouch!.goal)[1]).not.toMatch(/鞋侧承重|侧滚角/);
+    expect(chargeableSlots(d, changed)).toEqual([]);
+    const s = p.slots[1]!;
+    p.editor!.direction!.override = { [s.id]: 3 };
+    expect(planShot(p, s, 1).sideRest).toBe(true);
+  });
+  it('distinguishes selected orientation from a camera angle and keeps each side of the frame', () => {
+    for (const way of ['toe-left', 'toe-right'] as const) {
+      const d = anchored();
+      d.orientation = way;
+      d.description = '一只棕色徒步鞋侧躺。';
+      for (const axis of ['horizontal', 'diagonal'] as const) {
+        d.photos[0]!.report!.profile.geometry = { busy: false, axis };
+        const p = buildPlan(d);
+        expect(p.slots[0]!.shoot!.sideRest).toBe(true);
+        expect(rendered(p)[0]).toContain(way === 'toe-left' ? '画面左侧' : '画面右侧');
+      }
+    }
+  });
+  it('does not force the side of a neighbor, an upright pose or an unverified angle', () => {
+    const cues = [
+      '不要横躺',
+      '不是侧躺',
+      '别侧放',
+      '非横躺款',
+      '侧躺不合适',
+      '没必要横躺',
+      '把横躺的鞋扶正',
+      '取消横躺',
+      '横躺改成鞋底着地',
+      '拒绝横躺',
+      '切忌侧躺',
+      '横躺在旁的是样鞋',
+      '原图横躺，改为立放',
+      '一双鞋侧躺',
+      '横躺是错误示例',
+      '左边横躺的是鞋盒',
+      '横躺，后视图',
+      '展示侧躺鞋的底纹',
+      '背景中横躺的杯子',
+      '旁边横躺的旧鞋，只取前排中间这只',
+      '前排鞋横躺，只拍后排的鞋',
+      'never lying on its side',
+      "don't show a shoe lying on its side",
+    ];
+    for (const cue of cues) {
+      const d = anchored();
+      d.description = '棕色徒步鞋，鞋头向右。' + cue;
+      const p = buildPlan(d);
+      expect(
+        p.retouch!.goal.slots.some((s) => s.shoot?.sideRest),
+        cue,
+      ).toBe(false);
+      expect([...rendered(p), ...rendered(p.retouch!.goal)].join(''), cue).not.toMatch(
+        /鞋侧承重|侧躺静物|侧滚角/,
+      );
+    }
+  });
+  it('suppresses the former side instruction on other new studio paths without touching older orders', () => {
+    for (const mode of ['auto', 'white', 'reference', 'single']) {
+      const d = anchored();
+      d.description = '徒步鞋，不是侧躺，放稳。';
+      if (mode === 'white') d.creativeMain = false;
+      if (mode === 'reference' || mode === 'single') d.retouchMode = 'reference';
+      if (mode === 'single') {
+        d.set.mode = 'custom';
+        d.set.source = 'recommended';
+        d.set.sceneIndex = -1;
+      }
+      const p = buildPlan(d);
+      expect(rendered(p.retouch!.goal).join(''), mode).not.toMatch(/侧滚角|侧躺静物|鞋侧承重/);
+    }
+  });
   it.each(['listing', 'compact'] as const)(
     'keeps the selected item and reserves the low horizon study for the correct position in %s',
     (mode) => {
       const d = anchored(mode),
         pos = mode === 'listing' ? 3 : 1;
-      const order = buildPlan(d);
+      const order = savedStudio(d, 13);
       const g = order.retouch!.goal;
       const study = g.slots[pos]!.shoot!;
       expect(g.editor!.direction!.styling).toBe(13);
