@@ -309,7 +309,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
   const table = useRef<HTMLDetailsElement>(null);
   const update: Update = (patch) => change((d) => ({ ...d, apparel: { ...d.apparel, ...patch } }));
   const selected = selectedApparel(form);
-  const cover = frameOf('hero').frame;
+  const { frame: cover, input: coverInput } = frameOf('hero');
   const angle = frameOf('angles').frame;
   const caution = cover?.caution ?? angle?.caution;
   const excluded = [...new Set(selected.flatMap((id) => frameOf(id).frame?.layers?.labels ?? []))];
@@ -322,6 +322,23 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
     (cover.support === 'hanger' || cover.support === 'flat' || cover.support === 'volume');
   const version = garmentVersion(form);
   const previousVersion = form.previousPlan?.apparel?.presentation?.version;
+  const sleevePhoto =
+    version >= 27 &&
+    !form.previousPlan &&
+    !form.taskId &&
+    form.retouchMode === 'first' &&
+    selected.includes('hero') &&
+    plan?.apparel?.presentation?.inputs.length === 1 &&
+    form.photos.filter((p) => p.role === 'product').length === 1 &&
+    ((cover?.pose === 'front' &&
+      (coverInput?.detailState === 'print' || coverInput?.detailState === 'complete')) ||
+      (cover?.pose === 'rear' &&
+        cover.support === 'volume' &&
+        cover.kind !== 'bottom' &&
+        !cover.sleeve &&
+        coverInput?.detailState === 'print'))
+      ? coverInput.id
+      : undefined;
   const removeDetails = !!previousVersion && previousVersion < 8 && form.photos.some((p) => p.extract);
   const marked =
     !!previousVersion &&
@@ -360,6 +377,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
           hint={'必填 · 还可上传 ' + room + ' 张'}
           focusFabric={canFocus || canExtract ? selectFocus : undefined}
           detailOnly={!canFocus}
+          sleevePhoto={sleevePhoto}
           compact
         />
         {canFocus && area && (

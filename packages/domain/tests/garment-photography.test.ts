@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(26);
+    expect(proof.apparel?.presentation?.version).toBe(27);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1928,5 +1928,105 @@ describe('v26 front fastening evidence', () => {
       p.apparel!.presentation!.heroStyle = style;
       expect(render(p)[0]).not.toContain(cue);
     }
+  });
+});
+
+describe('v27 visible sleeve surfaces', () => {
+  it('traces each folded edge once without guessing its material or repeating the other sleeve', () => {
+    for (const inputs of [
+      [face],
+      [face, detail(face)],
+      [{ ...face, wornDetails: { placket: 'open' as const } }],
+    ]) {
+      const p = catalog(coat, inputs, ['hero', 'outfit']);
+      for (const t of [...render(p), ...render(retouchPreview(p, 'first'))]) {
+        expect(t.split('各自的折线')).toHaveLength(2);
+        expect(t).toContain('未翻折');
+        expect(t).toContain('单侧一列');
+        expect(t).toContain('禁止镜像、替字、改色或跨缝续花');
+        expect(t).not.toMatch(/翻折仍露出|有几层翻几层|纹样随布面转折/);
+      }
+    }
+  });
+  it('does not overwrite visible, explicitly directed or uncertain sleeves', () => {
+    for (const inputs of [
+      [marked],
+      [{ ...face, wornDetails: { rightCuff: 'inner' as const } }],
+      [rear],
+      [face, back],
+      [{ ...face, onBody: undefined }],
+    ]) {
+      const p = catalog(coat, inputs, ['hero', 'outfit']);
+      expect(render(p).join('')).not.toContain('各自的折线');
+    }
+    for (const name of ['短袖外套', '长袖衬衣', '连衣裙']) {
+      const p = catalog(name, [face], ['hero', 'outfit']);
+      expect(render(p).join('')).not.toContain('各自的折线');
+    }
+  });
+  const face: Photo = { ...front, onBody: true, detailState: 'print' };
+  const rear: Photo = { ...back, onBody: true, detailState: 'print' };
+  const marked: Photo = { ...face, wornDetails: { placket: 'open', leftCuff: 'outer', rightCuff: 'inner' } };
+  const coat = '蓝色菱纹短外套';
+  it('checks the actual sleeve endpoints on each back view without imposing an arm shape or a hem height', () => {
+    for (const name of ['绣字夹克', '长款风衣']) {
+      const [hero, outfit] = render(catalog(name, [rear], ['hero', 'outfit']));
+      for (const shot of [hero!, outfit!]) {
+        expect(shot.slice(0, 200)).toContain('沿肩缝逐侧');
+        expect(shot.slice(0, 200)).toContain('肘下是背景');
+        expect(shot).toContain('直袖');
+        expect(shot).toContain('领口或下摆');
+        expect(shot).not.toContain('延伸到腰边');
+      }
+      expect(hero).toContain('用内撑');
+      expect(outfit).toContain('前臂收在身前');
+      expect(outfit).not.toContain('用内撑');
+    }
+    const [angle] = render(catalog(coat, [rear], ['angles']));
+    expect(angle).toContain('沿肩缝逐侧');
+  });
+  it('defers to a marked arm and checks only the other side in a single rear view', () => {
+    for (const leftCuff of ['tucked', 'straight', 'outer'] as const) {
+      const left: Photo = { ...rear, wornDetails: { leftCuff } };
+      const right: Photo = { ...rear, wornDetails: { rightCuff: leftCuff } };
+      for (const [photo, side] of [
+        [left, '右'],
+        [right, '左'],
+      ] as const) {
+        const [hero, model] = render(catalog(coat, [photo, detail(photo)], ['hero', 'outfit']));
+        for (const shot of [hero!, model!]) {
+          expect(shot).toContain('画面' + side + '袖单独按实拍');
+          expect(shot).toContain('只看这一侧');
+          expect(shot).not.toContain('沿肩缝逐侧');
+          expect(shot).not.toContain('两边都只见');
+        }
+      }
+    }
+    const fully: Photo = { ...rear, wornDetails: { leftCuff: 'straight', rightCuff: 'tucked' } };
+    expect(render(catalog(coat, [fully], ['hero', 'outfit']))).toEqual(
+      render(catalog(coat, [fully], ['hero', 'outfit'], { version: 26 })),
+    );
+    for (const photo of [
+      { ...rear, detailState: 'complete' as const },
+      { ...rear, detailState: 'clear' as const },
+    ]) {
+      expect(render(catalog(coat, [photo], ['hero'])).join('')).not.toContain('沿肩缝逐侧');
+    }
+  });
+  it('can still render v26 proofs and outfits for marked, automatic and cropped evidence', () => {
+    const frozen = [
+      [face],
+      [face, detail(face)],
+      [marked],
+      [rear],
+      [{ ...rear, detailState: 'complete' as const }],
+      [{ ...rear, wornDetails: { leftCuff: 'tucked' as const } }],
+    ].map((inputs) => {
+      const p = catalog(coat, inputs, ['hero', 'outfit'], { version: 26 });
+      return [...render(p), ...render(retouchPreview(p, 'first')), ...render(retouchPreview(p, 'reference'))];
+    });
+    expect(createHash('sha256').update(JSON.stringify(frozen)).digest('hex')).toBe(
+      'a0cf3a2e8053ee157809d299032a0b7c07aeddb4695e864fa157e533a0d6b629',
+    );
   });
 });

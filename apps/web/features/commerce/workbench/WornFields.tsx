@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { garmentStructureConfirmed, hiddenCuff, wornDetailsSchema, type WornDetails } from '@zimage/domain';
 import type { Photo } from './draft';
 import s from './workbench.module.css';
@@ -16,12 +17,15 @@ const facing = { left: '朝画面左方', right: '朝画面右方' };
 export function WornFields({
   photo,
   number,
+  suggestSleeves,
   onChange,
 }: {
   photo: Photo;
   number: number;
+  suggestSleeves: boolean;
   onChange: (value: WornDetails | undefined) => void;
 }) {
+  const seen = useRef(false);
   const view = photo.garmentView;
   if (
     !photo.onBody ||
@@ -67,12 +71,33 @@ export function WornFields({
     </label>
   );
   return (
-    <details className={s.disclosure}>
-      <summary>
+    <details
+      className={s.disclosure}
+      ref={(panel) => {
+        // Offer once, then leave native keyboard and toggle state to the user.
+        if (panel && suggestSleeves && !d && !seen.current) {
+          panel.open = true;
+          seen.current = true;
+        }
+      }}
+    >
+      <summary
+        onClick={() => {
+          seen.current = true;
+        }}
+      >
         穿搭细节<span>{d ? `已标 ${Object.keys(d).length} 项` : hints[view]}</span>
       </summary>
       <div className={s.group}>
         <small>选填，按画面分左右。只标看得清的地方，换视图会清除本张标注。</small>
+        {suggestSleeves && view === 'front' && (
+          <small>沿每只袖子看折线外露出的布面。两边可能不同，看不清就保留「按实拍判断」。</small>
+        )}
+        {suggestSleeves && view === 'back' && (
+          <small>
+            从背面分别看两侧。确认弯肘、前臂收在身前且看不到袖口时，才选「收在身前，只见弯肘」。不确定就保留「按实拍判断」。
+          </small>
+        )}
         {view === 'side' && select('facing', '衣身朝向', facing)}
         {view === 'front' && select('placket', '前襟', placket)}
         {view !== 'side' && (

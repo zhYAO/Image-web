@@ -548,6 +548,91 @@ describe('V2.1 editor', () => {
     await waitFor(() => expect(screen.queryByText(/两张都.*挂拍/)).toBeNull());
     expect(submit).not.toHaveBeenCalled();
   });
+  it('offers sleeve evidence once on a new printed worn jacket without inventing answers', () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '菱纹短外套';
+    initial.retouchMode = 'first';
+    initial.apparel.selected = ['hero', 'outfit'];
+    Object.assign(initial.photos[0]!, { garmentView: 'front', onBody: true });
+    render(<Editor {...data} />);
+    const panel = () => screen.getByText('穿搭细节').closest('details')!;
+    const marks = '第 1 张的印花与结构';
+    expect(panel().open).toBe(false);
+    set(marks, 'print');
+    expect(panel().open).toBe(true);
+    expect(screen.getByText(/沿每只袖子看/)).toBeVisible();
+    expect(screen.getByLabelText('第 1 张的前襟')).toHaveValue('');
+    expect(screen.getByLabelText('第 1 张的画面右袖')).toHaveValue('');
+    set('第 1 张的画面左袖', 'outer');
+    expect(panel().open).toBe(true);
+    fireEvent.click(panel().querySelector('summary')!);
+    set(marks, 'complete');
+    set(marks, 'print');
+    expect(panel().open).toBe(false);
+    set('第 1 张服装照片的视图', 'side-front');
+    expect(panel().open).toBe(false);
+    expect(screen.queryByText(/沿每只袖子看/)).toBeNull();
+    set('第 1 张服装照片的视图', 'front');
+    expect(panel().open).toBe(true);
+    expect(screen.getByLabelText('第 1 张的画面左袖')).toHaveValue('');
+    for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
+  });
+  it.each(['reference', 'dress', 'partial-print', 'supplement'] as const)(
+    'does not open the jacket prompts for %s',
+    (variant) => {
+      const { data, ready, initial } = props('apparel-catalog');
+      ready();
+      initial.apparel.productName = variant === 'dress' ? '连衣裙' : '短外套';
+      initial.retouchMode = variant === 'reference' ? 'reference' : 'first';
+      initial.apparel.selected = ['hero'];
+      Object.assign(initial.photos[0]!, {
+        garmentView: 'front',
+        onBody: true,
+        detailState: variant === 'partial-print' ? 'partial-print' : 'print',
+      });
+      if (variant === 'supplement')
+        initial.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'back' });
+      render(<Editor {...data} />);
+      expect(screen.getByText('穿搭细节').closest('details')!.open).toBe(false);
+    },
+  );
+  it('offers rear sleeve evidence once, without treating an off-camera cuff as a visible one', () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '绣字夹克';
+    initial.retouchMode = 'first';
+    initial.apparel.selected = ['hero', 'outfit'];
+    Object.assign(initial.photos[0]!, { garmentView: 'back', onBody: true, detailState: 'complete' });
+    render(<Editor {...data} />);
+    const panel = () => screen.getByText('穿搭细节').closest('details')!;
+    expect(panel().open).toBe(false);
+    const marks = '第 1 张的印花与结构';
+    set(marks, 'print');
+    expect(panel().open).toBe(true);
+    expect(screen.getByText(/看不到袖口/)).toBeVisible();
+    expect(screen.queryByText(/袖口或下摆没拍全/)).toBeNull();
+    expect(screen.getByLabelText('第 1 张的画面左袖')).toHaveValue('');
+    set('第 1 张的画面右袖', 'tucked');
+    expect(screen.getByLabelText('第 1 张的画面左袖')).toHaveValue('');
+    fireEvent.click(screen.getByText('清除穿搭细节'));
+    fireEvent.click(panel().querySelector('summary')!);
+    set(marks, 'complete');
+    set(marks, 'print');
+    expect(panel().open).toBe(false);
+    for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
+  });
+  it.each(['短袖上衣', '直筒长裤', '吊带连衣裙'])('keeps the rear arm prompt closed for %s', (name) => {
+    const { data, ready, initial } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = name;
+    initial.retouchMode = 'first';
+    initial.apparel.selected = ['hero'];
+    Object.assign(initial.photos[0]!, { garmentView: 'back', onBody: true, detailState: 'print' });
+    render(<Editor {...data} />);
+    expect(screen.queryByText(/看不到袖口/)).toBeNull();
+    expect(screen.getByText('穿搭细节').closest('details')!.open).toBe(false);
+  });
   it('binds worn details to one screen side and clears them when the source view changes', async () => {
     const { data, ready, initial, create, submit } = props('apparel-catalog');
     ready();

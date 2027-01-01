@@ -1,5 +1,5 @@
 import { affirmative, garmentKind } from './garment-kind';
-import { frontButtons, onlyWhole, visibleWear } from './garment-worn';
+import { frontButtons, frontCuffs, onlyWhole, visibleWear } from './garment-worn';
 export { garmentKind } from './garment-kind';
 import type { RetouchEdition } from './commerce-retouch';
 import {
@@ -871,6 +871,7 @@ export function garmentFrame(
           kind,
           support: frame.support,
           pose,
+          sole: sole === source,
           short: sleeve === 'short',
           explicitArms: sleeve === 'pose',
           motion,
@@ -1179,7 +1180,9 @@ function frontProof(p: GarmentPresentation, frame: ReturnType<typeof garmentFram
     return (
       '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。' +
       (p.version >= 26 ? frontButtons : '逐边数清可见明扣与扣眼，分清袋扣和门襟扣。') +
-      '按画面左右逐侧看卷边。保留每侧自己的翻折宽度与层数，露出正面花纹的一侧保留原花纹，露出反面的一侧才显里色。未翻折处保持原样。'
+      (frame.wear?.traceCuffs
+        ? frontCuffs
+        : '按画面左右逐侧看卷边。保留每侧自己的翻折宽度与层数，露出正面花纹的一侧保留原花纹，露出反面的一侧才显里色。未翻折处保持原样。')
     );
   if (
     frame.pose === 'settle' &&
@@ -1399,7 +1402,9 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       !frame.locked &&
       '沿实拍同一面整理垂坠、压痕和受光，保留缝口和面料细纹。遮挡处只沿可见裁片收边，不能补出翻领、口袋、扣件或另一侧饰件。',
     design &&
-      '按实拍逐行核对字母数量、字距、负形与弧度，保留贴章、袖条的侧别和顺序。格纹按各裁片的方向、交点和循环数定位，纹样随布面转折，禁止镜像、替字、改色或跨缝续花。',
+      '按实拍逐行核对字母数量、字距、负形与弧度，保留贴章、袖条的侧别和顺序。格纹按各裁片的方向、交点和循环数定位，' +
+        (frame.wear?.traceCuffs ? '' : '纹样随布面转折，') +
+        '禁止镜像、替字、改色或跨缝续花。',
     observed &&
       design &&
       pattern >= 0 &&

@@ -18,6 +18,7 @@ type Wear = {
   held?: boolean;
   trousers?: boolean;
   short?: boolean;
+  sole?: boolean;
   pose?: string;
   explicitArms?: boolean;
   requests: string;
@@ -166,6 +167,9 @@ const opening = {
 export const frontButtons =
   '按画面左右分别核对门襟。明扣按实拍原侧、原数、原间距保留。单侧一列就只留这一列，对边照实留扣眼或空白，不镜像。确有双排才保留双排。袋扣、暗扣、拉链和反光都不算门襟明扣。';
 
+export const frontCuffs =
+  '按画面左右逐侧核对卷边。沿每只袖子找到各自的折线，先看接缝和布边，再看折线外实际露出的色纹。若露出反面，原袖面花纹止于折线。仍露正面就保留那里的实拍纹样。按本侧宽度、层数与露面还原，不照搬另一侧。阴影、拼接和内搭不当作翻边。未翻折的袖缘保持原样。';
+
 function front(d: WornDetails | undefined, w: Wear) {
   if (!d?.placket && w.pose !== 'front') return;
   const intro = d?.placket
@@ -183,6 +187,33 @@ function front(d: WornDetails | undefined, w: Wear) {
   );
 }
 
+// A confirmed bend on one side says nothing about the other arm. A second
+// complete view can change the pose, even when the marked side is tucked.
+function rearOutline(d: WornDetails | undefined, w: Wear) {
+  if (
+    w.version < 27 ||
+    w.pose !== 'rear' ||
+    !w.sole ||
+    w.short ||
+    w.explicitArms ||
+    (d?.leftCuff && d.rightCuff)
+  )
+    return;
+  const single = d?.leftCuff || d?.rightCuff;
+  return (
+    (single
+      ? (d?.leftCuff ? '画面右袖' : '画面左袖') + '单独按实拍判断，只看这一侧从肩缝到袖身的外轮廓。'
+      : '背面朝镜头。沿肩缝逐侧找到袖身轮廓的最低点。') +
+    '袖口不可见且轮廓止于弯肘时，肘下是背景。' +
+    (w.support === 'model'
+      ? '该侧前臂收在身前，由背片挡住。'
+      : '该侧用内撑保持原弯向，袖子的前臂段和袖端收在背片后，支撑物不入镜。') +
+    '衣身旁不再伸出这一侧的袖端。' +
+    (single ? '' : '两臂都向前收时，两侧同样保留遮挡。') +
+    '直袖和看得见的袖缘照本侧原长和翻边还原。肩袖条带止于可见处，不沿用领口或下摆的色序。'
+  );
+}
+
 // Describe what the lens can see. These statements are local to the actual
 // uploaded wearer, even when a different photo supplies the construction.
 export function visibleWear(input: Photo, w: Wear) {
@@ -191,6 +222,8 @@ export function visibleWear(input: Photo, w: Wear) {
   const model = w.support === 'model';
   const side = input.view === 'side' && (model || w.support === 'volume') && !w.motion;
   const hasCuffs = !!(d?.leftCuff || d?.rightCuff);
+  const rear = rearOutline(d, w);
+  const traceCuffs = w.version >= 27 && w.pose === 'front' && !hasCuffs && !w.explicitArms && !w.short;
   const directions = [
     side &&
       (d?.facing ? '衣身朝画面' + (d.facing === 'left' ? '左' : '右') + '方。' : '保留实拍的侧向。') +
@@ -201,7 +234,9 @@ export function visibleWear(input: Photo, w: Wear) {
           ? '近臂按原轨迹遮住同一处衣片，远臂仍按实拍藏在衣身后，只有原本露出的部分可见。'
           : ''),
     d && cuffs(d),
-    w.version >= 25 &&
+    rear,
+    !rear &&
+      w.version >= 25 &&
       hasCuffs &&
       !hiddenCuff(d) &&
       !w.short &&
@@ -209,14 +244,17 @@ export function visibleWear(input: Photo, w: Wear) {
       !(d?.leftCuff && d.rightCuff) &&
       (d?.leftCuff ? '画面右袖' : '画面左袖') +
         '单独按实拍可见范围保留袖缘、卷边方向和露出的面料，不照搬另一侧。',
-    w.pose === 'rear' &&
+    !rear &&
+      w.pose === 'rear' &&
       !hasCuffs &&
       '背面朝镜头。沿两侧肩线逐侧看轮廓。袖口不可见且止在弯肘的一侧，肘下是背景，前臂折向胸前并由衣身遮住。另一侧按它自己的轮廓摆放。原片中直袖和已露出的袖缘保留原长。肩袖条带到可见边缘为止，不沿用领口或下摆的色序。',
     front(d, w),
     (w.pose === 'front' || d?.placket) &&
       !hasCuffs &&
       !w.explicitArms &&
-      '逐侧独立判断卷边。翻折仍露出正面纹样就保留纹样，露出反面才显里色。宽窄与层数照实，未卷处自然垂放。',
+      (traceCuffs
+        ? frontCuffs
+        : '逐侧独立判断卷边。翻折仍露出正面纹样就保留纹样，露出反面才显里色。宽窄与层数照实，未卷处自然垂放。'),
     hiddenCuff(d) &&
       (model ? '藏起的手留在身前。' : '用内撑固定原来弯向，隐藏支撑物。') +
         '肩袖条带停在原来可见的肩袖上，背面未露的袖端不入镜。',
@@ -228,5 +266,11 @@ export function visibleWear(input: Photo, w: Wear) {
   ]
     .filter(Boolean)
     .join('');
-  return { directions, side, hasCuffs, problem: issue ? '请核对穿搭细节。' + issue + '。' : undefined };
+  return {
+    directions,
+    side,
+    hasCuffs,
+    traceCuffs,
+    problem: issue ? '请核对穿搭细节。' + issue + '。' : undefined,
+  };
 }

@@ -273,6 +273,7 @@ export function Pictures({
   compact = false,
   focusFabric,
   detailOnly,
+  sleevePhoto,
 }: {
   form: Form;
   uploads: Uploads;
@@ -282,6 +283,7 @@ export function Pictures({
   compact?: boolean;
   focusFabric?: (id: string) => void;
   detailOnly?: boolean;
+  sleevePhoto?: string;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const replace = useRef<string | undefined>(undefined);
@@ -617,7 +619,8 @@ export function Pictures({
               </label>
               {garmentVersion(form) >= 24 && (
                 <WornFields
-                  key={current.key}
+                  key={`${current.key}:${current.id ?? ''}:${current.garmentView ?? ''}`}
+                  suggestSleeves={!!sleevePhoto && current.id === sleevePhoto}
                   photo={current}
                   number={index + 1}
                   onChange={(wornDetails) => uploads.setPhoto(current.key, { wornDetails })}
@@ -630,7 +633,11 @@ export function Pictures({
                 <small>请核对领口、袖口、下摆和字样。被头发、包带或首饰遮住时，请标出缺失并补同面全貌。</small>
               )}
               {garmentVersion(form) >= 20 && current.detailState === 'print' && wearing && (
-                <small>此项仅确认印花。袖口或下摆没拍全时，请先换用同一面的完整实拍。</small>
+                <small>
+                  {sleevePhoto && current.id === sleevePhoto && current.garmentView === 'back'
+                    ? '此项仅确认印花。弯肘遮住袖口可在穿搭细节中标明。袖身或下摆被画面裁掉时，请换同一面的完整实拍。'
+                    : '此项仅确认印花。袖口或下摆没拍全时，请先换用同一面的完整实拍。'}
+                </small>
               )}
               {(current.detailState === 'print' || current.detailState === 'complete') && (
                 <small>可框选完整图案补充实拍细节。生成会重绘，印花须与原片逐处比对。</small>
