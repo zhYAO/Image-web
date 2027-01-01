@@ -59,7 +59,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(29);
+    expect(p.version).toBe(30);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);
@@ -544,5 +544,50 @@ describe('v24 location and lifecycle of worn details', () => {
       d.photos[0]!.detailState = state;
       expect(() => buildPlan(d)).toThrow(/补|遮挡|缺/);
     }
+  });
+});
+
+describe('front panel marks', () => {
+  const details = {
+    buttonRow: { side: 'left' as const, count: 5 },
+    chestFlaps: 'left' as const,
+    waistFlaps: 'both' as const,
+  };
+  it('round trips the exact marks and names them at adoption', () => {
+    const form = worn('front');
+    form.retouchMode = 'first';
+    form.photos[0]!.wornDetails = details;
+    const order = completed(formSchema.parse(form));
+    const proof = buildPlan(form);
+    expect(fromTask(order, 'adjust').photos[0]?.wornDetails).toEqual(details);
+    const note = garmentProofCheck(proof);
+    expect(note).toContain('画面左襟共5颗明扣');
+    expect(note).toContain('腰间袋盖在画面两侧可见');
+    expect(garmentPresentationSchema.safeParse({ ...proof.apparel!.presentation, version: 29 }).success).toBe(
+      false,
+    );
+  });
+  it('refuses partial rows, stale views and impossible counts', () => {
+    const form = worn('front'),
+      p = buildPlan(form).apparel!.presentation!;
+    const parse = (value: unknown, patch = {}) =>
+      garmentPresentationSchema.safeParse({
+        ...p,
+        inputs: [{ ...p.inputs[0], wornDetails: value, ...patch }],
+      }).success;
+    expect(parse(details)).toBe(true);
+    for (const buttonRow of [
+      { side: 'right' },
+      { count: 4 },
+      { side: 'both', count: 3 },
+      ...[0, 1.1, 17, '5'].map((count) => ({ side: 'left', count })),
+    ])
+      expect(parse({ buttonRow })).toBe(false);
+    for (const patch of [{ view: 'side' }, { view: 'back' }, { view: 'detail' }, { onBody: undefined }]) {
+      expect(parse(details, patch)).toBe(false);
+      expect(parse({ waistFlaps: 'right' }, patch)).toBe(false);
+    }
+    expect(parse({ chestFlaps: 'none' })).toBe(false);
+    expect(parse({ buttonRow: { side: 'right', count: 16 } })).toBe(true);
   });
 });

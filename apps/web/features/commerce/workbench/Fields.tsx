@@ -18,6 +18,7 @@ import {
   garmentViewSchema,
   garmentDetailStateSchema,
   hiddenCuff,
+  hasFrontMarks,
   type CommerceGateway,
   type CommercePlan,
 } from '@zimage/domain';
@@ -275,6 +276,7 @@ export function Pictures({
   detailOnly,
   sleevePhoto,
   rearPhoto,
+  bottom,
 }: {
   form: Form;
   uploads: Uploads;
@@ -286,6 +288,7 @@ export function Pictures({
   detailOnly?: boolean;
   sleevePhoto?: string;
   rearPhoto?: string;
+  bottom?: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const replace = useRef<string | undefined>(undefined);
@@ -623,6 +626,9 @@ export function Pictures({
                 <WornFields
                   key={`${current.key}:${current.id ?? ''}:${current.garmentView ?? ''}`}
                   allowBothTucked={!!rearPhoto && current.id === rearPhoto}
+                  allowFrontMarks={
+                    garmentVersion(form) >= 30 && (!bottom || hasFrontMarks(current.wornDetails))
+                  }
                   suggestSleeves={!!sleevePhoto && current.id === sleevePhoto}
                   photo={current}
                   number={index + 1}

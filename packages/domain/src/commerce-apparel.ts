@@ -86,9 +86,20 @@ export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missi
 // A pose belongs to an uploaded view. It is never evidence of a hidden
 // construction, print, body measurement or garment category.
 const cuffSchema = z.enum(['outer', 'inner', 'straight', 'tucked']);
+const visibleSides = z.enum(['left', 'right', 'both']);
+export const MAX_VISIBLE_BUTTONS = 16;
 export const wornDetailsSchema = z
   .strictObject({
     placket: z.enum(['open', 'closed', 'partial']).optional(),
+    // A side without its complete visible count is not a row observation.
+    buttonRow: z
+      .strictObject({
+        side: z.enum(['left', 'right']),
+        count: z.number().int().min(1).max(MAX_VISIBLE_BUTTONS),
+      })
+      .optional(),
+    chestFlaps: visibleSides.optional(),
+    waistFlaps: visibleSides.optional(),
     leftCuff: cuffSchema.optional(),
     rightCuff: cuffSchema.optional(),
     facing: z.enum(['left', 'right']).optional(),
@@ -96,6 +107,27 @@ export const wornDetailsSchema = z
   })
   .refine((value) => Object.values(value).some(Boolean), '请标明一项实拍细节或清除标注。');
 export type WornDetails = z.infer<typeof wornDetailsSchema>;
+export function hasFrontMarks(d?: WornDetails) {
+  return !!(d?.buttonRow || d?.chestFlaps || d?.waistFlaps);
+}
+
+// Describe what can be seen on this particular panel. A hidden flap is
+// neither evidence for a mirrored pocket nor evidence of a missing pocket.
+export function frontPanelNotes(d?: WornDetails) {
+  if (!d) return '';
+  const side = { left: '左', right: '右' };
+  const row = d.buttonRow;
+  const flap = (name: string, position?: WornDetails['chestFlaps']) =>
+    !position
+      ? ''
+      : name + '袋盖' + (position === 'both' ? '在画面两侧可见。' : '只在画面' + side[position] + '侧可见。');
+  return (
+    (row ? '画面' + side[row.side] + '襟共' + row.count + '颗明扣，对襟不加明扣。' : '') +
+    flap('胸前', d.chestFlaps) +
+    flap('腰间', d.waistFlaps)
+  );
+}
+
 export function hiddenCuff(details?: WornDetails) {
   return details?.leftCuff === 'tucked' || details?.rightCuff === 'tucked';
 }
@@ -105,7 +137,8 @@ export function hiddenCuff(details?: WornDetails) {
 // 27 traces sleeve surfaces and occlusion on each side of a worn garment.
 // 28 follows the photographed wrists and pocket rows on an automatic front cover.
 // 29 keeps confirmed cuff faces at the observed wrists and preserves rear occlusion.
-export const GARMENT_PHOTO_VERSION = 29;
+// 30 binds observed fasteners to the photographed front panel only.
+export const GARMENT_PHOTO_VERSION = 30;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -137,6 +170,7 @@ export const garmentPresentationSchema = z
       26,
       27,
       28,
+      29,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),
@@ -170,6 +204,7 @@ export const garmentPresentationSchema = z
         if (
           unavailable ||
           (d.placket && facing !== 'front') ||
+          (hasFrontMarks(d) && (version < 30 || facing !== 'front')) ||
           (d.facing && facing !== 'side') ||
           (d.hemLifted && facing === 'back') ||
           ((d.leftCuff || d.rightCuff) && facing === 'side') ||

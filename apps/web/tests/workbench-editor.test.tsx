@@ -548,6 +548,48 @@ describe('V2.1 editor', () => {
     await waitFor(() => expect(screen.queryByText(/两张都.*挂拍/)).toBeNull());
     expect(submit).not.toHaveBeenCalled();
   });
+  it('does not offer front-panel marks on bottoms and lets a user clear an earlier mark', () => {
+    const { data, ready, initial, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.garment = 'bottom';
+    Object.assign(initial.photos[0]!, { garmentView: 'front', onBody: true });
+    render(<Editor {...data} />);
+    const row = '第 1 张的单排明扣';
+    expect(screen.queryByLabelText(row)).toBeNull();
+    set('服装品类', 'top');
+    set(row, 'left:5');
+    set('服装品类', 'bottom');
+    expect(screen.getByLabelText(row)).toHaveValue('left:5');
+    set(row, '');
+    expect(screen.queryByLabelText(row)).toBeNull();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('marks a complete single row and visible flaps without changing sleeves or charging', () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '短外套';
+    initial.retouchMode = 'first';
+    initial.apparel.selected = ['hero', 'outfit'];
+    Object.assign(initial.photos[0]!, { garmentView: 'front', onBody: true, detailState: 'print' });
+    render(<Editor {...data} />);
+    const row = '第 1 张的单排明扣';
+    expect(screen.getByLabelText(row)).toHaveValue('');
+    set('第 1 张的画面右袖', 'inner');
+    set(row, 'left:5');
+    set('第 1 张的胸前袋盖', 'left');
+    set('第 1 张的腰间袋盖', 'both');
+    expect(screen.getByLabelText(row)).toHaveValue('left:5');
+    set(row, 'right:3');
+    expect(screen.getByLabelText(row)).toHaveValue('right:3');
+    set(row, '');
+    expect(screen.getByLabelText('第 1 张的画面右袖')).toHaveValue('inner');
+    expect(screen.getByLabelText('第 1 张的腰间袋盖')).toHaveValue('both');
+    set('第 1 张服装照片的视图', 'back');
+    expect(screen.queryByLabelText(row)).toBeNull();
+    set('第 1 张服装照片的视图', 'front');
+    expect(screen.getByLabelText('第 1 张的腰间袋盖')).toHaveValue('');
+    for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
+  });
   it('offers sleeve evidence once on a new printed worn jacket without inventing answers', () => {
     const { data, ready, initial, create, submit } = props('apparel-catalog');
     ready();

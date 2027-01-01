@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(29);
+    expect(proof.apparel?.presentation?.version).toBe(30);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -2247,5 +2247,117 @@ describe('wrist and pocket landmarks on a worn front jacket', () => {
     const [cover, model] = render(purchase(edited));
     expect(cover).toContain('手腕与袖缘');
     expect(model).not.toContain('手腕与袖缘');
+  });
+});
+
+describe('front fasteners observed on a worn photo', () => {
+  const jacket = '菱纹短外套';
+  const first: Photo = { ...front, onBody: true, detailState: 'print' };
+  const marked: Photo = {
+    ...first,
+    wornDetails: {
+      placket: 'open',
+      leftCuff: 'outer',
+      rightCuff: 'inner',
+      buttonRow: { side: 'left', count: 5 },
+      chestFlaps: 'left',
+      waistFlaps: 'left',
+    },
+  };
+  function sequence(p: CommercePlan) {
+    const proof = retouchPreview(p, 'first');
+    const accepted = applyRetouch(proof, {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      referenceId: proof.retouch!.guideSlotIds.length ? crypto.randomUUID() : undefined,
+    });
+    return [...render(p), ...render(proof), ...render(retouchPreview(p, 'reference')), ...render(accepted)];
+  }
+
+  it('keeps old automatic, annotated, cropped and rear orders byte identical', () => {
+    const old: Photo = { ...first, wornDetails: { placket: 'open', leftCuff: 'outer', rightCuff: 'inner' } };
+    const views: Photo[][] = [
+      [first],
+      [old],
+      [old, detail(old)],
+      [{ ...back, onBody: true, detailState: 'print' }],
+    ];
+    const answers = views.map((inputs) =>
+      sequence(catalog(jacket, inputs, ['hero', 'outfit'], { version: 29 })),
+    );
+    expect(createHash('sha256').update(JSON.stringify(answers)).digest('hex')).toBe(
+      '4e377f52e62c5c07d8e5b677e9a257c3b5db91bf18d21d478f5b71775a8bea7d',
+    );
+  });
+  it('keeps hand positions when removing the wearer but never tells the model to remove itself', () => {
+    const p = catalog(jacket, [first], ['hero', 'outfit']);
+    const proof = retouchPreview(p, 'first');
+    const accepted = applyRetouch(proof, {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      referenceId: proof.retouch!.guideSlotIds.length ? crypto.randomUUID() : undefined,
+    });
+    const [empty, companion] = render(accepted);
+    expect(empty).toContain('人离开后，双袖仍由内撑固定');
+    expect(companion).toContain('手腕仍在原位');
+    expect(companion).toContain('相对腰线的高度');
+    expect(companion).not.toMatch(/内撑固定|人离开后/);
+    expect(render(retouchPreview(p, 'reference'))[0]).not.toContain('双袖仍由内撑固定');
+    for (const t of [empty!, companion!]) {
+      expect(t).toContain('沿前中线描出两条独立襟边');
+      expect(t).toContain('单独对齐');
+      expect(t).not.toMatch(/按惯例|敞开到底|左右对称/);
+    }
+  });
+  it('anchors one complete row independently of flaps across sample, adoption and direct photos', () => {
+    const p = catalog(jacket, [marked], ['hero', 'outfit']);
+    for (const t of sequence(p)) {
+      expect(t).toContain('画面左襟共5颗明扣');
+      expect(t).toContain('胸前袋盖只在画面左侧可见');
+      expect(t).toContain('腰间袋盖只在画面左侧可见');
+      expect(t).not.toContain('确有双排');
+      expect(t.match(/共5颗明扣/g)).toHaveLength(1);
+    }
+  });
+  it('never presumes five buttons or both pockets on a different jacket', () => {
+    const other: Photo = {
+      ...first,
+      wornDetails: { buttonRow: { side: 'right', count: 3 }, waistFlaps: 'both' },
+    };
+    for (const t of sequence(catalog('短款夹克', [other], ['hero', 'outfit']))) {
+      expect(t).toContain('画面右襟共3颗明扣');
+      expect(t).toContain('腰间袋盖在画面两侧可见');
+      expect(t).not.toContain('胸前袋盖只在');
+    }
+    for (const t of sequence(catalog(jacket, [first], ['hero', 'outfit'])))
+      expect(t).not.toMatch(/共\d+颗明扣|袋盖只在画面/);
+  });
+  it('rejects direct conflicts rather than combining incompatible marks and written directions', () => {
+    for (const name of [
+      '双排扣外套',
+      '右襟单排明扣的外套',
+      '四颗门襟扣的外套',
+      '无口袋夹克',
+      'jacket without pockets',
+      '夹克，前襟改成６颗明扣',
+      '夹克，明扣在画面右襟',
+      '夹克，只保留画面右侧胸前袋盖',
+      '外套，腰间不要袋盖',
+      'jacket with 3 front buttons',
+    ]) {
+      expect(() => render(catalog(name, [marked], ['hero']))).toThrow(/穿搭细节/);
+    }
+    for (const name of [
+      '外套，袋扣为金色，画面右侧有光',
+      '短外套，左襟共五颗明扣，袖口有两颗扣子',
+      '夹克，胸前左侧有袋盖，左襟保留 5 颗明扣，右襟是扣眼',
+      '外套，右侧柔光，内搭没有口袋，避免双排扣',
+      '夹克，纸质吊牌上有尺码 3，保留衣服原色',
+    ])
+      expect(() => render(catalog(name, [marked], ['hero'])), name).not.toThrow();
   });
 });

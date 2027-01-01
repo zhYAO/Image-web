@@ -1202,7 +1202,11 @@ function frontProof(
     source.view !== 'front' ||
     source.extract ||
     (source.wornDetails &&
-      !(anchored && (source.wornDetails.placket || confirmations) && !source.wornDetails.hemLifted)) ||
+      !(
+        anchored &&
+        (source.wornDetails.placket || confirmations || frame.wear?.panel) &&
+        !source.wornDetails.hemLifted
+      )) ||
     (model
       ? frame.support !== 'model'
       : frame.setup?.support !== 'volume' ||
@@ -1230,7 +1234,7 @@ function frontProof(
   )
     return anchored
       ? p.version >= 29
-        ? frontLandmarks(model, source.wornDetails)
+        ? frontLandmarks(model, source.wornDetails, p.version)
         : wornFront(model, source.wornDetails?.placket)
       : '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。' +
           (p.version >= 26 ? frontButtons : '逐边数清可见明扣与扣眼，分清袋扣和门襟扣。') +
@@ -1460,6 +1464,12 @@ export function compileGarmentPhoto(
         (p.version < 21 || !shortSleeve.test(product))) &&
     !garmentStructureConfirmed(p.inputs[structure]!);
   return [
+    !frame.macro &&
+      !frame.cutout &&
+      frame.wear?.panel &&
+      '按观看者的左右定位。' +
+        frame.wear.panel +
+        '门襟明扣沿襟边按原间距排列。逐片保留袋盖的位置、真实袋扣和扣眼。袋扣单独计，不能挪到门襟，不能向遮挡侧补成对称。',
     front ||
       wornCompanion ||
       (frame.wear

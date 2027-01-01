@@ -1,7 +1,14 @@
 'use client';
 
 import { useRef } from 'react';
-import { garmentStructureConfirmed, hiddenCuff, wornDetailsSchema, type WornDetails } from '@zimage/domain';
+import {
+  garmentStructureConfirmed,
+  hiddenCuff,
+  frontPanelNotes,
+  MAX_VISIBLE_BUTTONS,
+  wornDetailsSchema,
+  type WornDetails,
+} from '@zimage/domain';
 import type { Photo } from './draft';
 import s from './workbench.module.css';
 
@@ -13,18 +20,28 @@ const cuffs = {
 };
 const placket = { open: '敞开', partial: '部分扣合', closed: '扣合' };
 const facing = { left: '朝画面左方', right: '朝画面右方' };
+const flapSides = { left: '只看见画面左侧', right: '只看见画面右侧', both: '两侧都看得见' };
+const rows = (['left', 'right'] as const).map((side) => ({
+  label: side === 'left' ? '画面左襟' : '画面右襟',
+  choices: Array.from({ length: MAX_VISIBLE_BUTTONS }, (_, i) => ({
+    value: side + ':' + (i + 1),
+    row: { side, count: i + 1 },
+  })),
+}));
 
 export function WornFields({
   photo,
   number,
   suggestSleeves,
   allowBothTucked,
+  allowFrontMarks,
   onChange,
 }: {
   photo: Photo;
   number: number;
   suggestSleeves: boolean;
   allowBothTucked?: boolean;
+  allowFrontMarks?: boolean;
   onChange: (value: WornDetails | undefined) => void;
 }) {
   const seen = useRef(false);
@@ -39,14 +56,14 @@ export function WornFields({
     return null;
   const d = photo.wornDetails;
   const hints = { front: '前襟 · 袖口 · 提裙', side: '朝向 · 提裙', back: '袖口 · 弯肘' };
-  function update(key: keyof WornDetails, value?: string | true) {
+  function update(key: keyof WornDetails, value?: string | true | WornDetails['buttonRow']) {
     const next = { ...d };
     if (value) Object.assign(next, { [key]: value });
     else delete next[key];
     onChange(Object.keys(next).length ? wornDetailsSchema.parse(next) : undefined);
   }
   const select = (
-    key: Exclude<keyof WornDetails, 'hemLifted'>,
+    key: Exclude<keyof WornDetails, 'hemLifted' | 'buttonRow'>,
     label: string,
     items: Record<string, string>,
   ) => (
@@ -123,6 +140,46 @@ export function WornFields({
             {select('leftCuff', '画面左袖', cuffs)}
             {select('rightCuff', '画面右袖', cuffs)}
           </>
+        )}
+        {allowFrontMarks && view === 'front' && (
+          <details className={s.disclosure}>
+            <summary>
+              明扣与袋盖<span>{frontPanelNotes(d) ? '已标注' : '选填'}</span>
+            </summary>
+            <div className={s.group}>
+              <small>
+                只数完整看得见的单排门襟扣，不含袋扣、袖扣。双排、遮挡或数不清时保留「按实拍判断」。
+              </small>
+              <label className={s.inlineChoice}>
+                <span>单排明扣</span>
+                <select
+                  aria-label={`第 ${number} 张的单排明扣`}
+                  value={d?.buttonRow ? d.buttonRow.side + ':' + d.buttonRow.count : ''}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value;
+                    const selected = rows
+                      .flatMap((group) => group.choices)
+                      .find((option) => option.value === value);
+                    update('buttonRow', selected?.row);
+                  }}
+                >
+                  <option value="">按实拍判断</option>
+                  {rows.map(({ label, choices }) => (
+                    <optgroup label={label} key={label}>
+                      {choices.map(({ value, row }) => (
+                        <option value={value} key={value}>
+                          {label} · {row.count} 颗
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              {select('chestFlaps', '胸前袋盖', flapSides)}
+              {select('waistFlaps', '腰间袋盖', flapSides)}
+              <small>只标有实拍依据的位置，未标注不会被当作没有口袋。</small>
+            </div>
+          </details>
         )}
         {view !== 'back' && (
           <label className={s.inline}>

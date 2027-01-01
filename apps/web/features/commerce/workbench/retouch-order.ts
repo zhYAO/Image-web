@@ -2,6 +2,7 @@ import {
   lastRetouchAttempt,
   usesNightCoverProjection,
   garmentSlotFrame,
+  frontPanelNotes,
   wornPhoto,
   garmentPrintConfirmed,
   mentionsGarmentPrint,
@@ -144,6 +145,8 @@ export function garmentProofCheck(plan: CommercePlan, photos?: readonly Photo[])
           { open: '从上到下敞开', closed: '按原扣位闭合', partial: '仅部分扣合' }[observed.placket] +
           '。',
       );
+    const panels = frontPanelNotes(observed);
+    if (panels) notes.push(panels + '请将袋扣与门襟扣分开核对。');
     const leftHidden = observed?.leftCuff === 'tucked';
     const rightHidden = observed?.rightCuff === 'tucked';
     if (leftHidden || rightHidden)

@@ -1,4 +1,10 @@
-import { hiddenCuff, type GarmentPresentation, type WornDetails } from './commerce-apparel';
+import {
+  frontPanelNotes,
+  hasFrontMarks,
+  hiddenCuff,
+  type GarmentPresentation,
+  type WornDetails,
+} from './commerce-apparel';
 import { affirmative } from './garment-kind';
 
 type Photo = GarmentPresentation['inputs'][number];
@@ -81,6 +87,54 @@ function fasteningConflicts(placket: WornDetails['placket'], text: string, versi
   );
 }
 
+// Match only explicit statements about the same feature. In particular,
+// light direction and the buttons on a cuff or pocket do not count.
+const rowNumbers = '零 一 二 三 四 五 六 七 八 九 十 十一 十二 十三 十四 十五 十六'.split(' ');
+const rowCount =
+  /([一二两三四五六七八九十]{1,3}|\d{1,3})\s*(?:颗|粒|枚)?\s*(?:门襟|前襟)(?:明扣|纽扣|扣子|扣)|(?:门襟|前襟|[左右]襟)(?:有|为|共|单排|上|改成|换成){0,3}\s*([一二两三四五六七八九十]{1,3}|\d{1,3})\s*(?:颗|粒|枚|纽扣|明扣)|\b(\d{1,3})[- ](?:front |placket )buttons?\b/giu;
+const rowSide =
+  /([左右])(?:侧)?(?:门襟|襟)(?:有|上|为|单排|一列|共|\d|[一二三四五六七八九十两]){0,6}(?:颗|粒|明扣|纽扣|扣子)|(?:明扣|纽扣|扣子)在(?:画面)?([左右])(?:侧)?(?:门襟|襟)|\bbuttons? on (?:the )?(left|right)\b/giu;
+const sideName = (name: string) => (/^(左|left)$/iu.test(name) ? 'left' : 'right');
+
+function frontMarkConflict(d: WornDetails, front: string, target: string) {
+  const row = d.buttonRow;
+  if (row) {
+    const yes = affirmative(front);
+    if (
+      /双排(?:纽扣|扣|明扣)|\bdouble[- ]breasted\b/iu.test(yes) ||
+      /(?:没有|无|去掉)(?:门襟)?(?:明扣|纽扣|扣子)|\b(?:no|without) (?:front )?buttons?\b/iu.test(front)
+    )
+      return '单排明扣与拍摄要求不同';
+    for (const [, a, b, c] of yes.matchAll(rowSide)) {
+      if (sideName(a || b || c!) !== row.side) return '门襟明扣所在侧与拍摄要求不同';
+    }
+    for (const [, a, b, c] of yes.matchAll(rowCount)) {
+      const token = (a || b || c!).replace('两', '二');
+      const count = /^\d+$/u.test(token) ? Number(token) : rowNumbers.indexOf(token);
+      if (count !== row.count) return '门襟明扣数量与拍摄要求不同';
+    }
+  }
+  if (!d.chestFlaps && !d.waistFlaps) return;
+  if (
+    /(?:无|没有|去掉|不要)(?:任何)?(?:口袋|袋盖)(?!扣)|\b(?:no|without) (?:flap )?pockets?\b/iu.test(
+      target
+        .split('。')
+        .filter((c) => !/胸|腰/u.test(c))
+        .join('。'),
+    ) ||
+    (d.chestFlaps &&
+      /(?:没有|无|不要|去掉)胸袋(?!扣)|胸前(?:没有|无|不要|去掉)(?:口袋|袋盖)(?!扣)/u.test(target)) ||
+    (d.waistFlaps &&
+      /(?:没有|无|不要|去掉)腰袋(?!扣)|腰间(?:没有|无|不要|去掉)(?:口袋|袋盖)(?!扣)/u.test(target))
+  )
+    return '袋盖位置与拍摄要求不同';
+  const visible = /([左右])(?:侧)?(胸前|胸|腰间|腰)(?:的)?袋盖|(胸前|腰间)袋盖(?:只)?在(?:画面)?([左右])侧/gu;
+  for (const [, a, b, c, e] of affirmative(target).matchAll(visible)) {
+    const flaps = (b || c!).startsWith('胸') ? d.chestFlaps : d.waistFlaps;
+    if (flaps && flaps !== 'both' && flaps !== sideName(a || e!)) return '袋盖所在侧与拍摄要求不同';
+  }
+}
+
 function conflict(d: WornDetails, w: Wear) {
   const text = w.requests.normalize('NFKC');
   const clauses = text.split(/[。；，、,;!！\n]/u);
@@ -100,6 +154,11 @@ function conflict(d: WornDetails, w: Wear) {
   const yes = affirmative(target);
   const cuffs = [d.leftCuff, d.rightCuff];
   if (w.kind === 'bottom' && (d.placket || cuffs.some(Boolean))) return '下装不使用上衣的门襟和袖口';
+  if (hasFrontMarks(d)) {
+    if (w.version < 30 || w.kind === 'bottom') return '请清除不适用于本图的前片标注';
+    const problem = frontMarkConflict(d, front, target);
+    if (problem) return problem;
+  }
   if (fasteningConflicts(d.placket, front, w.version)) return '门襟开合与拍摄要求不同';
   if (hiddenCuff(d)) {
     if (w.support !== 'volume' && w.support !== 'model')
@@ -193,7 +252,7 @@ export function wornFront(model: boolean, placket?: WornDetails['placket']) {
 
 // A visible fabric face and an arm position are independent observations.
 // A confirmed cuff changes only its own line, never the other arm or pockets.
-export function frontLandmarks(model: boolean, details?: WornDetails) {
+export function frontLandmarks(model: boolean, details?: WornDetails, version = 29) {
   const sleeve = (side: '左' | '右', mark: WornDetails['leftCuff']) => {
     const start = '画面' + side + '袖';
     if (mark === 'straight') return start + '未翻起，照原长保留可见收边。';
@@ -201,6 +260,31 @@ export function frontLandmarks(model: boolean, details?: WornDetails) {
     return start + '单独按实拍袖缘最外一小段的颜色和纹理还原。';
   };
   const marked = details?.leftCuff && details.rightCuff;
+  if (version >= 30) {
+    // Preserve the silhouette left behind by the wearer before straightening
+    // fabric. A fastening count does not tell us which buttons are done up.
+    const gap = details?.placket
+      ? opening[details.placket]
+      : '先沿画面左右两条前襟从领口向下，沿前中线描出两条独立襟边。连续露出内搭处保留同宽开口，部分扣合处只按实拍扣位重叠。';
+    const sleevePose = model
+      ? '穿搭动作以第1张为准，手腕仍在原位。'
+      : '人离开后，双袖仍由内撑固定在原来的屈伸位置。';
+    const cuffs = marked ? '' : '沿卷边各自的折线辨认露出的布面，反面处停止正面印花，未翻折处照旧。';
+    return (
+      (model ? '穿搭正面。' : '正面空衣。') +
+      gap +
+      (!model && details?.placket !== 'closed' ? '空隙里只露真实衣内暗面，两片襟边留在原位。' : '') +
+      sleevePose +
+      '逐侧将手腕与袖缘交界单独对齐实拍，保留相对腰线的高度、肘弯和褶量。' +
+      cuffs +
+      sleeve('左', details?.leftCuff) +
+      sleeve('右', details?.rightCuff) +
+      (details?.buttonRow
+        ? ''
+        : '沿襟边按原数、原间距保留明扣。单侧一列就只留这一列，对襟保留扣眼。实拍双排才留双排。') +
+      '把左右胸口和腰间分为四个区域，照实保留各处的袋盖、袋扣与接缝。靠近下摆的袋盖仍独立，遮挡处不补对称。'
+    );
+  }
   return (
     (model ? '穿搭正面，以第1张穿搭实拍确定结构和动作。' : '正面空衣，先固定原片的开口与衣片外缘。') +
     (details?.placket
@@ -216,7 +300,9 @@ export function frontLandmarks(model: boolean, details?: WornDetails) {
     (marked ? '' : '核对两袖各自的折线，折线外若露反面里色，外侧印花止于该处。未翻折的边留在原位。') +
     sleeve('左', details?.leftCuff) +
     sleeve('右', details?.rightCuff) +
-    '按原间距逐个对准门襟扣。单侧一列就只留这一列，对边照实留扣眼或空白。确有双排才保留双排。' +
+    (details?.buttonRow
+      ? ''
+      : '按原间距逐个对准门襟扣。单侧一列就只留这一列，对边照实留扣眼或空白。确有双排才保留双排。') +
     '把两侧前片的胸口和腰间分成四个区域。从肩线查到胸线，再查到下摆。每片实拍袋盖都按原位置和宽度保留，腰间的也要单独核对。袋扣只留原位，不算门襟扣。没有实拍依据不加口袋，遮挡处不补对称。'
   );
 }
@@ -234,7 +320,11 @@ function front(d: WornDetails | undefined, w: Wear) {
         ? '内搭仍在原有空隙后。'
         : '取走内搭，开口处露出原有内衬和自然暗面。') +
     // A placket annotation alone can also belong to a dress or a shirt.
-    (w.version >= 26 && w.pose === 'front' ? frontButtons : '逐侧数明扣与扣眼，按原间距对准各自襟边。')
+    (d?.buttonRow
+      ? ''
+      : w.version >= 26 && w.pose === 'front'
+        ? frontButtons
+        : '逐侧数明扣与扣眼，按原间距对准各自襟边。')
   );
 }
 
@@ -334,6 +424,7 @@ export function visibleWear(input: Photo, w: Wear) {
     .join('');
   return {
     directions,
+    panel: w.version >= 30 && input.view === 'front' && hasFrontMarks(d) ? frontPanelNotes(d) : undefined,
     side,
     hasCuffs,
     traceCuffs,

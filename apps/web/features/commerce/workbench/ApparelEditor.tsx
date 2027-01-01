@@ -5,6 +5,7 @@ import {
   APPAREL_MODULES,
   APPAREL_SHOTS,
   GARMENT_PHOTO_VERSION,
+  hasFrontMarks,
   filledSizeRows,
   garmentKindSchema,
   garmentHeroSchema,
@@ -357,7 +358,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
         (previousVersion < 18 && (p.onBody || p.detailState)) ||
         (previousVersion < 19 && p.detailState === 'clear') ||
         (previousVersion < 20 && p.detailState === 'complete') ||
-        (previousVersion < 24 && !!p.wornDetails),
+        (previousVersion < 24 && !!p.wornDetails) ||
+        (previousVersion < 30 && hasFrontMarks(p.wornDetails)),
     );
   const canFocus = selected.includes('fabric') && !apparel.legacyCamera && version >= 3;
   const canExtract = !apparel.legacyCamera && version >= 8;
@@ -390,6 +392,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
           detailOnly={!canFocus}
           sleevePhoto={sleevePhoto}
           rearPhoto={rearPhoto}
+          bottom={apparel.garment === 'bottom' || cover?.kind === 'bottom'}
           compact
         />
         {canFocus && area && (
