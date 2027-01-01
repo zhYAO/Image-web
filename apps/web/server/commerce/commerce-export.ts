@@ -8,6 +8,7 @@ import { beginWork, trackFinalizer } from '@/server/lifecycle/request-lifecycle'
 import { compositeOnWhite, decodeRaster, RASTER_LIMITS, MAX_RASTER_PIXELS, opaqueRasterPng, orientRaster, whiteRaster, withRasterWork, writeRaster } from '../images/raster-engine';
 import { nativePanelPng, stageNativeExport } from '../native/export';
 import { requireImageCapacity } from '../native/image-tool';
+import { releaseIdleDeliverySources } from './export-source';
 import { inspectRaster } from '../images/raster-header';
 import { ApiRouteError } from '@/server/api-error';
 import { renderCommerceSafePng } from './commerce-safe-export';
@@ -28,12 +29,13 @@ export function commerceCropTarget(source: Uint8Array, ratio: CommerceSlot['aspe
   return { width: x * units, height: y * units };
 }
 
-function requirePanelCapacity(source: Uint8Array, target?: ExportImage['target']) {
+function requirePanelCapacity(source: Uint8Array, target?: ExportImage['target'], releaseIdle?: () => void) {
   if (process.env.ZIMAGE_BACKEND === 'native' && process.env.ZIMAGE_NATIVE_API_MIB) {
     const { width, height } = inspectRaster(source, RASTER_LIMITS);
     const outputPixels = target ? target.width * target.height : width * height;
     // Source, decoded RGBA, destination and codec work buffers.
-    requireImageCapacity(4 + Math.ceil((source.byteLength * 2 + width * height * 8 + outputPixels * 6) / 1048576));
+    const work = 4 + Math.ceil((source.byteLength * 2 + width * height * 8 + outputPixels * 6) / 1048576);
+    requireImageCapacity(work, releaseIdle);
   }
 }
 
@@ -43,7 +45,7 @@ export async function renderCommerceImage(source: Uint8Array, format: ExportForm
     return renderCommerceSafePng(source);
   }
   return withRasterWork(async () => {
-    requirePanelCapacity(source, target);
+    requirePanelCapacity(source, target, () => releaseIdleDeliverySources(source));
     const { pixels, meta } = await decodeRaster(source);
     const oriented = orientRaster(pixels, meta.orientation);
     const output = target ? await renderPanel(oriented, target, frame ?? {fit:'cover',...focus},caption) : oriented;

@@ -55,7 +55,8 @@ fi
 "${base[@]}" -p "EnvironmentFile=$etc/runtime.env" "$node" scripts/native-admin.mjs check
 
 unit() {
-  local suffix=$1 program=$2 heap=$3 max=$4
+  local suffix=$1 program=$2 heap=$3 max=$4 render_flags=''
+  if [[ -z "$suffix" ]]; then render_flags='--expose-gc'; fi
   local target="/etc/systemd/system/$name$suffix.service"
   if [[ -e "$target" ]]; then grep -Fqx "# Managed by ZImage native $name" "$target"; fi
   test ! -L "$target"
@@ -81,7 +82,7 @@ Environment=ZIMAGE_NATIVE_PYTHON=/usr/bin/python3
 Environment=ZIMAGE_NATIVE_DJPEG=$decoder
 Environment=ZIMAGE_NATIVE_API_MIB=$max
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
-ExecStart=$node --max-old-space-size=$heap --max-semi-space-size=4 $program
+ExecStart=$node $render_flags --max-old-space-size=$heap --max-semi-space-size=4 $program
 SuccessExitStatus=143
 Restart=on-failure
 RestartSec=8

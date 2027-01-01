@@ -6,6 +6,12 @@ import { requireImageCapacity } from '../native/image-tool';
 // membership, the selected generation and asset lifetime on each request.
 // No permissions, access links or request IDs are cached.
 const maxBytes = 20 * 1024 * 1024;
+// On the shared host limit retained bytes independently of the maximum
+// readable object. Large originals can still be read and used in full.
+const cacheLimit = () =>
+  process.env.ZIMAGE_BACKEND === 'native' && process.env.ZIMAGE_NATIVE_API_MIB
+    ? 8 * 1024 * 1024
+    : maxBytes;
 const ttl = 90_000;
 const recent = new Map<string, { bytes: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> }>();
 const pending = new Map<string, Promise<Uint8Array>>();
@@ -37,22 +43,26 @@ export async function renderDeliveryProof(
 ): Promise<PaintedProof> {
   if (process.env.ZIMAGE_BACKEND !== 'native') return paint();
   const entry = [...recent.values()].find(e => e.bytes === source);
-  if (!entry || entry.until <= Date.now()) return paint();
+  if (entry ? entry.until <= Date.now() : cacheLimit() === maxBytes) return paint();
   if (proof && proof.until <= Date.now()) dropProof();
   if (proof?.source === source && proof.key === key) return proof.image;
   const active = painting.get(source) ?? new Map<string, Promise<PaintedProof>>();
   const matching = active.get(key);
   if (matching) return matching;
-  const result = paint();
+  // Publish the in-flight entry before starting a synchronous memory
+  // check, which may itself release idle source entries.
+  const result = Promise.resolve().then(paint);
   active.set(key, result);
   painting.set(source, active);
   try {
     const image = await result;
-    const duration = Math.min(8000, entry.until - Date.now());
+    const duration = entry ? Math.min(8000, entry.until - Date.now()) : 0;
     const size = image.bytes.byteLength;
     if (painting.get(source) === active && duration > 0 && size > 0 && size <= 4 * 1024 * 1024) {
       dropProof();
-      if (retained + size <= maxBytes) {
+      const limit = cacheLimit();
+      if (retained + size <= limit ||
+          (limit < maxBytes && source.byteLength + size <= limit && evictIdle(limit - size, false, source))) {
         const timer = setTimeout(dropProof, duration);
         timer.unref?.();
         proof = { source, key, image, until: Date.now() + duration, timer };
@@ -74,6 +84,21 @@ function forget(key: string) {
   retained -= hit.bytes.byteLength;
   clearTimeout(hit.timer);
   recent.delete(key);
+}
+
+// A live render owns its source until its finally block has run. Losing
+// that entry during a sibling transfer would also lose in-flight deduping.
+function evictIdle(target: number, adding: boolean, current?: Uint8Array) {
+  for (const [key, hit] of recent) {
+    if (retained <= target && (!adding || recent.size < 12)) break;
+    if (hit.bytes !== current && !painting.has(hit.bytes)) forget(key);
+  }
+  return retained <= target && (!adding || recent.size < 12);
+}
+
+export function releaseIdleDeliverySources(current: Uint8Array) {
+  dropProof();
+  evictIdle(0, false, current);
 }
 
 // A transport can succeed with an unreadable object. Only evict the exact
@@ -113,11 +138,10 @@ export async function readDeliverySource(admin: SupabaseClient, path: string, ow
   pending.set(key, read);
   try {
     const bytes = await read;
-    if (!bytes.byteLength || bytes.byteLength > maxBytes) return bytes;
-    if (retained + bytes.byteLength > maxBytes) dropProof();
-    while (recent.size && (recent.size >= 12 || retained + bytes.byteLength > maxBytes)) {
-      forget(recent.keys().next().value!);
-    }
+    const limit = cacheLimit();
+    if (!bytes.byteLength || bytes.byteLength > limit) return bytes;
+    if (retained + bytes.byteLength > limit) dropProof();
+    if (!evictIdle(limit - bytes.byteLength, true)) return bytes;
     const timer = setTimeout(() => forget(key), ttl);
     timer.unref?.();
     recent.set(key, { bytes, until: Date.now() + ttl, timer });

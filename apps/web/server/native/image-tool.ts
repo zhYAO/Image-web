@@ -35,20 +35,50 @@ export function canDecode(
 // This limit is set only on the small shared Linux host. Check before collecting
 // a multipart request and again before a full decode. Do not consume the RAM
 // reserved for the other services, even when the API's own cgroup is below max.
-function hasImageCapacity(extraMiB: number) {
+// Route chunks have independent module caches. Throttle expensive recovery
+// for the entire API process, including other panels in the same ZIP.
+const shared = globalThis as typeof globalThis & {
+  __zimagePanelReclaimAt?: number;
+};
+const recoveryIntervalMs = 2_000;
+
+function hasImageCapacity(extraMiB: number, releaseIdle?: () => void) {
   const budget = process.env.ZIMAGE_NATIVE_API_MIB;
   if (process.env.ZIMAGE_BACKEND !== "native" || !budget) return true;
   try {
+    const limit = Number(budget);
     const { used, available } = imageMemory();
-    return canDecode(extraMiB, used, Number(budget), available);
+    if (canDecode(extraMiB, used, limit, available)) return true;
+    // Only a serialized render may opt in. Never weaken the admission
+    // limit, discount file cache, or trigger GC for an impossible decode.
+    const collect = globalThis.gc;
+    const now = performance.now();
+    if (
+      !releaseIdle ||
+      typeof collect !== "function" ||
+      !canDecode(extraMiB, 0, limit, available) ||
+      !Number.isFinite(used) ||
+      used < 0 ||
+      used + extraMiB - (limit - 8) > 64 ||
+      now - (shared.__zimagePanelReclaimAt ?? -Infinity) < recoveryIntervalMs
+    )
+      return false;
+    shared.__zimagePanelReclaimAt = now;
+    releaseIdle();
+    collect();
+    const fresh = imageMemory();
+    return canDecode(extraMiB, fresh.used, limit, fresh.available);
   } catch {
-    /* refuse large allocations if accounting is unavailable */
+    /* refuse large allocations if accounting or reclamation is unavailable */
   }
   return false;
 }
 
-export function requireImageCapacity(extraMiB: number) {
-  if (!hasImageCapacity(extraMiB)) throw imageCapacityError();
+export function requireImageCapacity(
+  extraMiB: number,
+  releaseIdle?: () => void,
+) {
+  if (!hasImageCapacity(extraMiB, releaseIdle)) throw imageCapacityError();
 }
 
 type Tool = "validate" | "logo" | "analysis" | "sample";
