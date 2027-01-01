@@ -118,7 +118,7 @@ export function compositeOnWhite(canvas: RasterPixels, source: RasterPixels, lef
   }
 }
 
-function pngChunk(type: string, data: Buffer) {
+export function pngChunk(type: string, data: Buffer) {
   const out = Buffer.allocUnsafe(data.length + 12);
   out.writeUInt32BE(data.length);
   out.write(type, 4, 'ascii');
@@ -127,19 +127,26 @@ function pngChunk(type: string, data: Buffer) {
   return out;
 }
 
-export function opaqueRasterPng(image: RasterPixels) {
-  const { width, height, data } = image;
+export function opaquePngHeader(width: number, height: number) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4);
   header[8] = 8; header[9] = 2; // RGB without alpha, required by EC03.
+  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), pngChunk('IHDR', header)]);
+}
+
+export function opaqueRgbRows({ width, height, data }: RasterPixels) {
   const row = width * 3 + 1;
   const raw = Buffer.alloc(row * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const src = (y * width + x) * 4, dst = y * row + 1 + x * 3;
     raw[dst] = data[src]!; raw[dst + 1] = data[src + 1]!; raw[dst + 2] = data[src + 2]!;
   }
-  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(raw)), pngChunk('IEND', Buffer.alloc(0))]);
+  return raw;
+}
+
+export function opaqueRasterPng(image: RasterPixels) {
+  return Buffer.concat([opaquePngHeader(image.width, image.height),
+    pngChunk('IDAT', deflateSync(opaqueRgbRows(image))), pngChunk('IEND', Buffer.alloc(0))]);
 }
 
 export async function writeRaster(image: RasterPixels, format: 'jpg' | 'png') {

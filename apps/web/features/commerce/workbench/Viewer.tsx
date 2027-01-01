@@ -280,6 +280,14 @@ export function Viewer({
   const canExportOriginal =
     task.scene === 'apparel-catalog' && garmentAllowsOriginal(task.apparel, selected.slot);
   const original = selected.frame?.fit === 'original';
+  const inspection = selected.proof?.inspection;
+  // The server digest covers oriented dimensions and all RGBA pixels. A
+  // requested ratio alone cannot tell us what the provider actually sent.
+  const exactCanvas =
+    (task.apparel?.presentation?.version ?? 0) >= 20 &&
+    canExportOriginal &&
+    !!inspection &&
+    inspection.source.digest === inspection.final.digest;
   const dimensionKey = JSON.stringify([selected.id, selected.image?.generationId, selected.frame, raw]);
   const inspect = frame && source && task.brief.productReferenceIds.includes(source.id) ? source.id : '';
   const manyPhotos = frame && options.filter((o) => task.brief.productReferenceIds.includes(o.id)).length > 2;
@@ -457,14 +465,18 @@ export function Viewer({
               按生成图比例保存，不裁切、不补边。适用于单张和 ZIP，此选择仅在当前标签页生效。
             </small>
           )}
+          {!raw && exactCanvas && !original && (
+            <small className={s.detailFit}>原画布与成品画幅一致，完整保留四边，无需移动焦点。</small>
+          )}
           {!raw &&
+            !exactCanvas &&
             selected.frame.fit === 'contain' &&
             garmentUsesPortraitMatte(task.apparel, selected.slot, task.brief.description) && (
               <small className={s.detailFit}>
                 保留头顶和衣摆，比例不同时底色复杂的两侧会留白。可选原画幅下载，或手动裁切后核对四边。
               </small>
             )}
-          {!raw && canFitDetail && frame?.focus && selected.frame.fit === 'contain' && (
+          {!raw && !exactCanvas && canFitDetail && frame?.focus && selected.frame.fit === 'contain' && (
             <small className={s.detailFit}>
               {(task.apparel?.presentation?.version ?? 0) >= 16
                 ? '保留成图四边。比例不同时延展平滑底色，遇到轮廓或纹理时留白。'
@@ -472,12 +484,12 @@ export function Viewer({
               若要铺满，可选微距适配并核对边缘。
             </small>
           )}
-          {!raw && selected.frame.fit === 'detail' && (
+          {!raw && !exactCanvas && selected.frame.fit === 'detail' && (
             <small className={s.detailFit}>
               两端各裁至多 6%，请核对边缘。比例差较大或有透明像素时保留全图。
             </small>
           )}
-          {!raw && selected.frame.fit === 'cover' && (
+          {!raw && !exactCanvas && selected.frame.fit === 'cover' && (
             <div className={s.inline}>
               {(['x', 'y'] as const).map((axis) => {
                 const frame = selected.frame;

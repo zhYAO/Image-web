@@ -10,7 +10,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
 vi.mock('@/server/observability', () => ({ reportServerError: vi.fn() }));
 vi.mock('@/lib/supabase/admin', () => ({ createSupabaseAdminClient: () => ({
   rpc: boundary.rpc,
-  from: () => ({ select: () => ({ in: async (_key: string, ids: string[]) => { const r = await boundary.generation(); return { ...r, data: r.data ? [{ ...r.data, id: ids[0] }] : [] }; } }) }),
+  from: () => ({ select: () => ({ in: async (_key: string, ids: string[]) => { const r = await boundary.generation(); return { ...r, data: Array.isArray(r.data) ? r.data : r.data ? [{ ...r.data, id: ids[0] }] : [] }; } }) }),
   storage: { from: () => ({ download: () => ({ asStream: boundary.direct }), createSignedUrl: boundary.signed, upload: boundary.upload }) },
   functions: { invoke: boundary.invoke },
 }) }));
@@ -55,6 +55,61 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     return row;
   }
   const preview = { safeExport: undefined, mode: 'preview' };
+  function many() {
+    vi.stubEnv('ZIMAGE_BACKEND', 'native');
+    const form = draft();
+    delete form.retouchMode;
+    task = { ...completed(form), id: ids.task };
+    const selections = task.selections.slice(0, 3).reverse();
+    expect(selections).toHaveLength(3);
+    const rows = selections.map(({generationId: id}) => ({
+      storage_bucket: 'generated', storage_path: id + '.png',
+      status: 'succeeded', asset_status: 'active', asset_expires_at: '2099-01-01', id,
+    }));
+    boundary.generation.mockResolvedValue({ error: null, data: rows });
+    const read = (mode = 'zip') => POST(request({mode, safeExport: undefined, selections}),context());
+    return { rows,read };
+  }
+  it('stages a native multi-file download in caller order and enforces expiry again on a warm read', async () => {
+    const { rows,read } = many();
+    const response = await read();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    const files = Buffer.from(await response.arrayBuffer());
+    expect(files.subarray(0,2).toString()).toBe('PK');
+    expect(files.indexOf('03-image.png')).toBeGreaterThan(0);
+    expect(files.indexOf('03-image.png')).toBeLessThan(files.indexOf('02-image.png'));
+    expect(files.indexOf('02-image.png')).toBeLessThan(files.indexOf('01-image.png'));
+    expect(boundary.direct).toHaveBeenCalledTimes(3);
+    rows[2]!.asset_expires_at = '2020-01-01';
+    expect((await read()).status).toBe(410);
+    expect(boundary.direct).toHaveBeenCalledTimes(3);
+    expect(boundary.rpc.mock.calls.map(([,args]) => args.p_operation)).toEqual(['get','export','get','export']);
+    assertNoExternalWritesOrGeneration();
+  });
+  it('does not deliver a staged ZIP or long image after the first photo expires during a later read', async () => {
+    for(const mode of ['zip','long']) {
+      const { rows,read } = many();
+      const clock = vi.spyOn(Date,'now');
+      try {
+        rows[0]!.asset_expires_at = new Date(Date.now()+30_000).toISOString();
+        const data = () => ({data:new Response(Buffer.from(source)).body,error:null});
+        boundary.direct.mockImplementationOnce(data).mockImplementationOnce(() => {
+          clock.mockReturnValue(Date.parse(rows[0]!.asset_expires_at));
+          return data();
+        });
+        const response = await read(mode);
+        expect(response.status,mode).toBe(410);
+        await response.body?.cancel();
+      } finally { clock.mockRestore(); }
+    }
+  });
+  it('declines an unaffordable native long image before loading all its panels', async () => {
+    const { read } = many();
+    vi.stubEnv('ZIMAGE_NATIVE_API_MIB','8');
+    expect((await read('long')).status).toBe(503);
+    expect(boundary.direct).not.toHaveBeenCalled();
+  });
   it('rechecks ownership, selection and expiry on warm reads, recording only the ZIP as an export', async () => {
     const row = useListing();
     const initial = await POST(request(preview), context());

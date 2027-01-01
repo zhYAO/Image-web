@@ -436,7 +436,8 @@ export function composeFrame(
     (closeUp.test(positive) ||
       (!ownFrame && !options.landmark && !lock.frame && !lock.size && !lock.position && kind === 'study'));
   const fixed = lock.frame || ownFrame;
-  const exactAngle = preserve || lock.angle || cluster;
+  const keepSlant = shot.styling?.version === 12 && stage.axis === 'diagonal' && !fixed && !macro;
+  const exactAngle = preserve || lock.angle || cluster || keepSlant;
   const main = stage.axis === 'diagonal' && !exactAngle && !fixed && !lock.position && !lock.size && !macro;
   const expectedAxis =
     main && kind === 'signature' ? 'vertical' : main && kind === 'graphic' ? 'horizontal' : undefined;
@@ -455,6 +456,10 @@ export function composeFrame(
   const view = (s: string) => {
     if (!exactAngle) add(s);
   };
+  if (keepSlant)
+    add(
+      '照实拍可见面和承重处布置商品，保持物体本身的姿态与透视，校正画面歪斜，不凭斜向轮廓把商品改成俯视平铺',
+    );
   const chosen = !!explicit || fixed || lock.angle || lock.position || lock.size;
   const overhead = shot.camera?.angle === 'high' && topDown.test(positive);
   const plane = overhead || plainBackground.test(positive);

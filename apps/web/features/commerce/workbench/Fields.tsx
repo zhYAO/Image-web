@@ -602,6 +602,7 @@ export function Pictures({
                   <option value="">未标注</option>
                   {garmentVersion(form) >= 19 && <option value="clear">关键结构完整可见</option>}
                   <option value="print">印花完整可见</option>
+                  {garmentVersion(form) >= 20 && <option value="complete">印花和关键结构均完整</option>}
                   <option value="partial-print">印花被挡或出框</option>
                   <option value="missing">关键结构看不清</option>
                 </select>
@@ -612,7 +613,10 @@ export function Pictures({
               {garmentVersion(form) >= 19 && !current.detailState && wearing && (
                 <small>请核对领口、袖口、下摆和字样。被头发、包带或首饰遮住时，请标出缺失并补同面全貌。</small>
               )}
-              {current.detailState === 'print' && (
+              {garmentVersion(form) >= 20 && current.detailState === 'print' && wearing && (
+                <small>此项仅确认印花。袖口或下摆没拍全时，请先换用同一面的完整实拍。</small>
+              )}
+              {(current.detailState === 'print' || current.detailState === 'complete') && (
                 <small>可框选完整图案补充实拍细节。生成会重绘，印花须与原片逐处比对。</small>
               )}
             </>

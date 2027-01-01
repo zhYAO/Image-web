@@ -1,18 +1,76 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiRouteError } from '../api-error';
+import { requireImageCapacity } from '../native/image-tool';
 
 // Authorized proofs, apparel exports and quick sets may share source bytes after verifying
 // membership, the selected generation and asset lifetime on each request.
-// No permissions, URLs, crops or user-provided keys are cached.
+// No permissions, access links or request IDs are cached.
 const maxBytes = 20 * 1024 * 1024;
 const ttl = 90_000;
 const recent = new Map<string, { bytes: Uint8Array; until: number; timer: ReturnType<typeof setTimeout> }>();
 const pending = new Map<string, Promise<Uint8Array>>();
 let retained = 0;
 
+type PaintedProof = Awaited<ReturnType<typeof import('./commerce-export').renderCommerceImage>>;
+type Proof = {
+  source: Uint8Array;
+  key: string;
+  image: PaintedProof;
+  until: number;
+  timer: ReturnType<typeof setTimeout>;
+};
+let proof: Proof | undefined;
+const painting = new WeakMap<Uint8Array, Map<string, Promise<PaintedProof>>>();
+
+function dropProof() {
+  if (!proof) return;
+  retained -= proof.image.bytes.byteLength;
+  clearTimeout(proof.timer);
+  proof = undefined;
+}
+
+// Call only after authorization and selection checks. A shared source is
+// scoped to the owner, task, generation and path. A replaced or evicted
+// source cannot repopulate this cache from a late completion.
+export async function renderDeliveryProof(
+  source: Uint8Array, key: string, paint: () => Promise<PaintedProof>,
+): Promise<PaintedProof> {
+  if (process.env.ZIMAGE_BACKEND !== 'native') return paint();
+  const entry = [...recent.values()].find(e => e.bytes === source);
+  if (!entry || entry.until <= Date.now()) return paint();
+  if (proof && proof.until <= Date.now()) dropProof();
+  if (proof?.source === source && proof.key === key) return proof.image;
+  const active = painting.get(source) ?? new Map<string, Promise<PaintedProof>>();
+  const matching = active.get(key);
+  if (matching) return matching;
+  const result = paint();
+  active.set(key, result);
+  painting.set(source, active);
+  try {
+    const image = await result;
+    const duration = Math.min(8000, entry.until - Date.now());
+    const size = image.bytes.byteLength;
+    if (painting.get(source) === active && duration > 0 && size > 0 && size <= 4 * 1024 * 1024) {
+      dropProof();
+      if (retained + size <= maxBytes) {
+        const timer = setTimeout(dropProof, duration);
+        timer.unref?.();
+        proof = { source, key, image, until: Date.now() + duration, timer };
+        retained += size;
+      }
+    }
+    return image;
+  } finally {
+    active.delete(key);
+    if (!active.size && painting.get(source) === active) painting.delete(source);
+  }
+}
+
 function forget(key: string) {
   const hit = recent.get(key);
   if (!hit) return;
+  if (proof?.source === hit.bytes) dropProof();
+  painting.delete(hit.bytes);
   retained -= hit.bytes.byteLength;
   clearTimeout(hit.timer);
   recent.delete(key);
@@ -56,6 +114,7 @@ export async function readDeliverySource(admin: SupabaseClient, path: string, ow
   try {
     const bytes = await read;
     if (!bytes.byteLength || bytes.byteLength > maxBytes) return bytes;
+    if (retained + bytes.byteLength > maxBytes) dropProof();
     while (recent.size && (recent.size >= 12 || retained + bytes.byteLength > maxBytes)) {
       forget(recent.keys().next().value!);
     }
@@ -106,6 +165,8 @@ export async function downloadExportSource(admin: SupabaseClient, path: string, 
 }
 
 async function readSource(admin: SupabaseClient, path: string, signal: AbortSignal, progress?: () => void) {
+  const managed = process.env.ZIMAGE_BACKEND === 'native' && !!process.env.ZIMAGE_NATIVE_API_MIB;
+  if (managed) requireImageCapacity(4);
   const { data, error } = await admin.storage.from('generated').download(path, {}, { signal }).asStream();
   if (error || !data) throw new Error('source_unavailable');
   const reader = data.getReader();
@@ -121,6 +182,13 @@ async function readSource(admin: SupabaseClient, path: string, signal: AbortSign
       if (size > maxBytes) {
         await reader.cancel().catch(() => undefined);
         throw new Error('source_too_large');
+      }
+      if (managed && (size >>> 20) !== ((size - part.value.byteLength) >>> 20)) {
+        // Retain space for the final contiguous copy even on a large batch.
+        try { requireImageCapacity(3 + Math.ceil(size / 1048576)); } catch (failure) {
+          await reader.cancel().catch(() => undefined);
+          throw failure;
+        }
       }
       chunks.push(part.value);
     }

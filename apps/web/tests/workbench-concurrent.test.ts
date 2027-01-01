@@ -68,7 +68,31 @@ describe('concurrent first-time product plans', () => {
     expect(allocateScenes([3], 3, held.flat(), [], held, [], [], true).variant).toBe(3);
     expect(allocateScenes([9, 3, 6], 3, [], [[9]], [], [], [], true).variant).toBe(6);
   });
-  it('uses studio eleven on new first frames and can reopen a paid trial close-up without re-planning it', () => {
+  it.each([undefined, 'reference', 'first'] as const)(
+    'uses the whole sample for fresh %s sets without changing how the order is billed',
+    (mode) => {
+      const form = product();
+      form.retouchMode = mode;
+      const room = () => {
+        const plan = buildPlan(form);
+        expect(plan.retouch?.mode).toBe(mode);
+        const goal = plan.retouch?.goal ?? plan;
+        expect(goal.editor?.direction?.styling).toBe(
+          mode === 'first' ? 12 : mode === 'reference' ? 5 : undefined,
+        );
+        return goal.slots[0]!.shoot!.environment;
+      };
+      const rooms = new Set<number>();
+      for (let i = 0; i < 16; i++) {
+        form.photos[0]!.report!.profile.structure = i.toString(16) + 'a'.repeat(15);
+        rooms.add(room());
+      }
+      expect(rooms.size).toBeGreaterThan(1);
+      form.variant = 8;
+      expect(room()).toBe(8);
+    },
+  );
+  it('uses studio twelve on new first frames and can reopen a paid trial close-up without re-planning it', () => {
     const form = product();
     form.description = '';
     form.photos[0]!.report!.profile.geometry = { axis: 'vertical', busy: false };
@@ -79,15 +103,15 @@ describe('concurrent first-time product plans', () => {
     expect(plain.retouch?.guideSlotIds).not.toContain(plain.retouch!.goal.slots[2]!.id);
     form.photos[0]!.report!.profile.upperArc = true;
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(11);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(12);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
-    expect(task.slots[0]?.shoot?.styling?.version).toBe(11);
+    expect(task.slots[0]?.shoot?.styling?.version).toBe(12);
     expect(task.retouch?.goal.editor?.direction?.perspective).toBe(3);
     expect(task.slots[0]?.shoot?.perspective).toBe(3);
     const restored = fromTask(task, 'adjust');
     expect(buildPlan(formSchema.parse(restored)).slots).toEqual(task.slots);
     // Restore the actual saved edition, including the short-lived trial.
-    for (const version of [3, 4, 5, 6, 7, 8, 9, 10] as const) {
+    for (const version of [3, 4, 5, 6, 7, 8, 9, 10, 11] as const) {
       restored.previousPlan!.retouch!.goal.editor!.direction!.styling = version;
       const old = completed(restored);
       const adjusted = formSchema.parse(fromTask(old, 'adjust'));

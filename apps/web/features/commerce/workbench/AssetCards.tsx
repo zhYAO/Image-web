@@ -152,7 +152,8 @@ export function AssetCard({
   const first = ready[0];
   const sized = !!task.apparel?.modules.some((m) => m.kind === 'rendered');
   const sizeSource =
-    garmentCoverId(task.apparel?.presentation?.inputs ?? []) ?? task.brief.productReferenceIds[0];
+    garmentCoverId(task.apparel?.presentation?.inputs ?? [], task.apparel?.presentation?.version) ??
+    task.brief.productReferenceIds[0];
   const sizeAvailable = sized && sizeSource && !deadlinePassed(task.referenceExpiresAt?.[sizeSource]);
   const expired = actions.rows.filter((r) => !r.image && r.latest?.expired).length;
   const to = sessionHref(task.sessionId, task.id, 'results');

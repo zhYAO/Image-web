@@ -1093,3 +1093,206 @@ describe('original evidence on new garment shoots', () => {
     else expect(render(goal)).toHaveLength(1);
   });
 });
+
+describe('v20 observed garment, separate structure and pattern evidence', () => {
+  const varsity = { ...back, onBody: true as const, detailState: 'print' as const };
+  const full = { ...back, id: crypto.randomUUID(), detailState: 'complete' as const };
+  it.each([
+    '袖口藏在身前',
+    '袖口藏在背后',
+    '原片袖口没有露出来',
+    '袖口，被手臂压住',
+    '袖口没露全',
+    '袖口在图外',
+    '背面袖口没拍到',
+    '看不到袖口',
+    '双手插兜，袖口完全不可见',
+    'cuffs are not visible',
+    'the cuffs are tucked away',
+    '袖口藏在胸前',
+    '袖口藏在身体后面',
+    '袖口藏在前面',
+    '袖口被手压在胸前',
+    '右袖口收在身后',
+    '袖口只有一部分入镜',
+    '袖口没有被压住但下摆被挡住',
+    '袖口没有露全，衣领没有被压住',
+    '袖口并未露出',
+    'left cuff is hidden',
+    '衣摆无遮挡，但袖口被遮住了',
+    '袖口没有被遮住，下摆却看不见',
+  ])('stops reported structural gaps on the observed rear panel in both purchase modes (%s)', (text) => {
+    const t = catalog('绣字外套', [varsity], ['hero', 'outfit']);
+    t.brief.description = text;
+    expect(() => render(t)).toThrow(/背面/);
+    expect(() => retouchPreview(t, 'first')).toThrow(/背面/);
+    const unconfirmed = catalog('绣字外套', [varsity, { ...full, detailState: 'print' }], ['hero']);
+    unconfirmed.brief.description = text;
+    expect(() => render(unconfirmed)).toThrow(/背面/);
+    const covered = catalog('绣字外套', [varsity, full], ['hero']);
+    covered.brief.description = text;
+    expect(render(covered)[0]).toContain('第2张的可见结构');
+  });
+  it.each([
+    '字母被手臂压住',
+    '后背印花只有一半可见',
+    '后背字母，被包带压住了',
+    'the sleeves hide part of the lettering',
+    '袖口无遮挡，但刺绣被包带挡住',
+  ])('rejects incomplete graphics and structural-only witnesses (%s)', (description) => {
+    const t = catalog('绣字夹克', [back, { ...full, detailState: 'clear' }], ['hero']);
+    t.brief.description = description;
+    expect(() => render(t)).toThrow(/背面印花/);
+    t.apparel.presentation!.inputs[1] = full;
+    expect(render(t)[0]).toContain('逐行');
+  });
+  it.each([
+    '袖口无遮挡',
+    '印花无遮挡',
+    '不要挡住袖口',
+    '别让头发挡住图案',
+    '下摆没被裁掉',
+    '袖口和下摆都看得清楚',
+    '图案是残缺风格',
+    '袖口完整可见，双手背在身后',
+    '请把双手藏在身后',
+    'cropped jacket with print',
+    'the cuffs are not hidden',
+    'do not hide the cuffs',
+    '袖口没有被压住',
+    '袖口未被手臂压住',
+    '袖口并未藏在身后',
+    '袖口没有藏在胸前',
+    '不是看不见袖口',
+    '袖口并非看不见',
+    '袖口不在图外',
+    'the cuffs are not tucked away',
+    'cuffs are not tucked behind her back',
+    '保持背面看不到的部分',
+    '外套只有一半拉链',
+    '衣服只有一部分绣花',
+    'the lettering is not obscured',
+    '不要把字母裁掉',
+    '上衣盖住裤腰，展示上衣',
+  ])('allows precautions, clothes terms and pose instructions (%s)', (text) => {
+    const t = catalog('夹克', [varsity], ['hero', 'outfit']);
+    t.brief.description = text;
+    expect(() => render(t)).not.toThrow();
+    expect(retouchPreview(t, 'first').retouch?.stage).toBe('preview');
+  });
+  it.each([
+    'cuffs tucked behind her back',
+    'tucked behind the back are the cuffs',
+    '袖口藏在后背',
+    '袖口被手压在背后',
+  ])('matches the photographed side when hand position is %s', (description) => {
+    const t = catalog('夹克', [front], ['hero']);
+    t.brief.description = description;
+    expect(() => render(t)).toThrow(/正面/);
+    expect(() => retouchPreview(t, 'first')).toThrow(/正面/);
+    const proof = catalog('夹克', [front, { ...full, view: 'front', detailState: 'clear' }], ['hero']);
+    proof.brief.description = description;
+    expect(() => render(proof)).not.toThrow();
+  });
+  it('treats body position separately from the view and preserves oblique orientation', () => {
+    for (const [photo, label] of [
+      [front, '正面'],
+      [profile, '侧后方'],
+      [{ ...profile, sideFacing: 'front' as const }, '侧前方'],
+    ] as const) {
+      const t = catalog('外套', [photo], ['hero']);
+      t.brief.description = '袖口藏在背后';
+      expect(() => render(t)).toThrow(new RegExp(label));
+    }
+    const mixed = catalog('夹克', [front, back], ['hero']);
+    mixed.brief.description = '袖口被挡住了';
+    expect(() => render(mixed)).toThrow(/哪一面|对应视图/);
+  });
+  it('keeps hidden wrists out of view without changing shoulder stripes or inventing a cuff from the collar', () => {
+    const t = catalog('红色绣字夹克', [varsity], ['hero', 'outfit']);
+    const [hero, model] = render(t);
+    const [proof] = render(retouchPreview(t, 'first'));
+    for (const shot of [hero, model, proof]) {
+      expect(shot).toContain('袖口不可见');
+      expect(shot).toContain('领口或下摆');
+      expect(shot).toContain('观看者');
+      expect(shot).not.toContain('展开到袖口');
+    }
+    expect(model).toContain('指尖');
+    expect(model).not.toContain('竖幅全身取景');
+    expect(model).not.toContain('双手垂放');
+    const dress = render(catalog('吊带连衣裙', [{ ...front, onBody: true }], ['outfit']))[0];
+    expect(dress).toContain('鞋底');
+    expect(dress).not.toContain('袖口不可见');
+    const tee = render(catalog('短袖T恤', [varsity], ['hero']))[0];
+    expect(tee).not.toContain('袖口不可见');
+  });
+  it('selects the complete same-face view without moving uploads and rejects it on v19', () => {
+    const t = catalog('绣字夹克', [varsity, front, full], ['hero', 'outfit']);
+    const p = t.apparel.presentation!;
+    expect(garmentCoverId([varsity, full])).toBe(full.id);
+    const single = catalog('夹克', [full], ['hero']);
+    const [oldProof] = render(retouchPreview(single, 'first'));
+    expect(oldProof).toContain('固定在衣片');
+    expect(oldProof).toContain('纹样与结构完整');
+    expect(oldProof).not.toContain('袖口不可见');
+    expect(t.slots[0]?.referenceIds).toEqual([varsity.id, front.id, full.id]);
+    p.version = 19;
+    expect(commercePlanSchema.safeParse(t).success).toBe(false);
+  });
+  it('keeps print and construction on their respective same-face originals after a supplementary shot', () => {
+    const structure = { ...full, detailState: 'clear' as const };
+    for (const inputs of [
+      [varsity, structure],
+      [structure, varsity],
+    ]) {
+      const t = catalog('夹克', inputs, ['hero', 'outfit']);
+      t.brief.description = '袖口藏在身前';
+      expect(garmentCoverId(inputs)).toBe(structure.id);
+      const outline = inputs.indexOf(structure) + 1;
+      const pattern = inputs.indexOf(varsity) + 1;
+      for (const shot of [
+        ...render(t),
+        ...render(retouchPreview(t, 'first', undefined, t.brief.productReferenceIds)),
+      ]) {
+        expect(shot).toContain('以第' + outline + '张的可见结构');
+        expect(shot).toContain('印花以第' + pattern + '张为准');
+        expect(shot).not.toContain('禁止照搬领口');
+      }
+      expect(t.slots[0]?.referenceIds).toEqual(inputs.map((x) => x.id));
+    }
+    const old = catalog('夹克', [varsity, structure], ['hero'], { version: 19 });
+    expect(render(old)[0]).toContain('以第1张的可见结构');
+    const opposite = catalog('夹克', [varsity, { ...structure, view: 'front' }], ['hero']);
+    expect(render(opposite)[0]).not.toContain('印花以第1张为准');
+  });
+  it.each(['针织开衫', '棉服', 'hoodie', 'blazer', '羽绒服'])(
+    'allows ordinary waistband coverage for %s only as the upper garment',
+    (name) => {
+      const t = catalog(name, [front], ['hero']);
+      t.brief.description = '上衣盖住裤腰';
+      expect(() => render(t)).not.toThrow();
+      expect(() => retouchPreview(t, 'first')).not.toThrow();
+    },
+  );
+  it('does not let the upper garment hide the product when the target is trousers or a set', () => {
+    for (const name of ['长裤', '上衣长裤套装']) {
+      const t = catalog(name, [front], ['hero']);
+      t.brief.description = '上衣盖住裤腰';
+      expect(() => render(t)).toThrow(/正面/);
+    }
+  });
+  it('allows an outfit without people and does not ask for a standing model', () => {
+    const t = catalog('夹克', [varsity], ['outfit']);
+    t.brief.description = '不要模特，平铺展示';
+    const [shot] = render(t);
+    expect(shot).not.toMatch(/人物自然站立|头顶|指尖|双手垂放/);
+  });
+  it('keeps v19 acceptance and v19 composition frozen', () => {
+    const t = catalog('绣字夹克', [varsity], ['hero', 'outfit'], { version: 19 });
+    t.brief.description = '袖口藏在身前';
+    const [, model] = render(t);
+    expect(model).toContain('竖幅全身取景');
+    expect(model).not.toContain('袖口不可见');
+  });
+});

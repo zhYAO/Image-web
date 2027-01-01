@@ -4,12 +4,14 @@ import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { assertTrustedOrigin, executeRoute, readJson, requireVerifiedUserId } from '@/server/route-context';
 import { createCommerceService } from '@/server/commerce/commerce-service';
-import { commerceCropTarget, renderCommerceImage, prepareStitchSource, stitchCommerceImages, zipCommerceStream } from '@/server/commerce/commerce-export';
+import { commerceCropTarget, renderCommerceImage, prepareStitchSource, stitchCommerceImages, stitchGeometry, stitchNativePng, zipCommerceStream } from '@/server/commerce/commerce-export';
 import { createApparelService } from '@/server/apparel/apparel-service';
 import { ApiRouteError } from '@/server/api-error';
 import { mapInOrder } from '@/features/commerce/map-in-order';
 import { canExportCommerceSafePng } from '@/features/commerce/commerce-safe-export';
-import { discardDeliverySource, downloadExportSource, readDeliverySource } from '@/server/commerce/export-source';
+import { discardDeliverySource, downloadExportSource, readDeliverySource, renderDeliveryProof } from '@/server/commerce/export-source';
+import { stageNativeExport } from '@/server/native/export';
+import { requireImageCapacity } from '@/server/native/image-tool';
 import { RASTER_LIMITS } from '@/server/images/raster-engine';
 import { inspectRaster } from '@/server/images/raster-header';
 import { readCommerceSafeSource } from '@/server/commerce/commerce-safe-export';
@@ -100,6 +102,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       .in('id',manifest.items.map(item => item.generationId));
     if (metadata.error) throw new Error('commerce_generation_unavailable');
     const byId = new Map(metadata.data?.map(row => [row.id,row]));
+    const native = process.env.ZIMAGE_BACKEND === 'native';
+    let earliestExpiry = Infinity;
+    async function checkDelivery(body?: ReadableStream<Uint8Array>) {
+      if (earliestExpiry > Date.now()) return;
+      await body?.cancel().catch(() => undefined);
+      throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
+    }
     async function loadSelection(selection: typeof input.selections[number]) {
       const item = manifest.items.find(entry => entry.slotId === selection.slotId);
       const slot = task.slots.find(entry => entry.id === selection.slotId);
@@ -109,6 +118,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         ((listing || proof || apparel) && generation.status !== 'succeeded') || (generation.asset_expires_at && !(Date.parse(generation.asset_expires_at) > Date.now()))) {
         throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
       }
+      if (generation.asset_expires_at) earliestExpiry = Math.min(earliestExpiry, Date.parse(generation.asset_expires_at));
       // The export RPC can authorize a previous result. Share bytes with
       // previews only for a current selection, never for historical exports.
       const current = generation.status === 'succeeded' && task.id === id && task.revision === input.revision &&
@@ -132,7 +142,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
       }
       if (source.length > 20 * 1024 * 1024) throw new Error('export_source_too_large');
-      return { source, slot };
+      return { source, slot, expires: generation.asset_expires_at };
     }
     if (input.mode === 'preview') {
       const { source } = await loadSelection(input.selections[0]!);
@@ -146,10 +156,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         'content-type': 'image/png', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
       } });
     }
-    // Overlap private Storage reads with rendering, keeping at most two sources
-    // in flight. Finish every selection before returning a successful response.
-    const images = await mapInOrder(input.selections, 2, async (selection) => {
-      const { source, slot } = await loadSelection(selection);
+    async function renderSelection(selection: typeof input.selections[number]) {
+      const { source, slot, expires } = await loadSelection(selection);
       try {
         const target = input.frames?.[slot.id]?.fit === 'original' ? undefined
           : slot.targetWidth && slot.targetHeight ? { width: slot.targetWidth, height: slot.targetHeight }
@@ -163,16 +171,61 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const portraitMatte = requested?.fit === 'contain' && garmentUsesPortraitMatte(task.apparel, slot, task.brief.description);
         const frame = portraitMatte ? { ...requested, portraitMatte } : protectDetailEdges ? { ...requested, protectDetailEdges } : requested;
         const caption=captionFor(slot);
-        const rendered = input.mode === 'long' ? prepareStitchSource(source,target,input.focus,frame,caption) : await renderCommerceImage(source,input.format,target,input.focus,input.safeExport,frame,caption,proof);
+        const paint = () => renderCommerceImage(source,input.format,target,input.focus,input.safeExport,frame,caption,proof);
+        const rendered = input.mode === 'long'
+          ? prepareStitchSource(source,target,input.focus,frame,caption)
+          : proof && !caption
+            ? await renderDeliveryProof(source, JSON.stringify([
+                userId, task.id, task.revision, slot.id, selection.generationId,
+                input.format, target, input.focus, frame,
+              ]), paint)
+            : await paint();
+        if (expires && !(Date.parse(expires) > Date.now())) {
+          throw new ApiRouteError({ code: 'asset_expired', status: 410, retryable: false, message: '原图已过期或不可用。' });
+        }
         const index = task.apparel
           ? task.apparel.modules.findIndex(m => m.kind === 'ai' && m.slotId === slot.id)
           : task.slots.indexOf(slot);
         return { ...rendered, name: `${String(index + 1).padStart(2, '0')}-${input.safeExport ? 'safe-image' : slot.outputSpec ?? 'image'}.${input.format}`, spec: slot.outputSpec };
       } catch (error) {
-        discardDeliverySource(source);
+        if (!(error instanceof ApiRouteError && error.status === 503)) discardDeliverySource(source);
         throw error;
       }
+    }
+    const entry = (image: Awaited<ReturnType<typeof renderSelection>>) => ({
+      name: image.spec === 'desktop' || image.spec === 'mobile' ? `${image.spec}/${image.name}` : image.name,
+      bytes: image.bytes,
     });
+    const zipResponse = (body: ReadableStream<Uint8Array>) => new Response(body, { headers: {
+      'content-type': 'application/zip', 'content-disposition': 'attachment; filename="commerce-images.zip"',
+      'cache-control': 'private, no-store',
+    } });
+    if (native && input.mode === 'zip' && input.selections.length > 2) {
+      async function* staged() {
+        for (const selection of input.selections) {
+          request.signal.throwIfAborted();
+          await checkDelivery();
+          yield entry(await renderSelection(selection));
+        }
+      }
+      const body = await stageNativeExport(() => zipCommerceStream(staged()), request.signal);
+      await checkDelivery(body);
+      return zipResponse(body);
+    }
+    // Overlap at most two reads. Finish every selection before returning a successful response.
+    const images: Awaited<ReturnType<typeof renderSelection>>[] = [];
+    if (native && input.mode === 'long') {
+      for (const selection of input.selections) {
+        request.signal.throwIfAborted();
+        await checkDelivery();
+        requireImageCapacity(8);
+        images.push(await renderSelection(selection));
+        stitchGeometry(images);
+      }
+    } else {
+      images.push(...await mapInOrder(input.selections, 2, renderSelection));
+    }
+    await checkDelivery();
     let output: Uint8Array;
     let mime: string;
     let filename: string;
@@ -190,12 +243,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       output = images[0]!.bytes; mime = input.format === 'png' ? 'image/png' : 'image/jpeg'; filename = images[0]!.name;
     } else if (input.mode === 'long') {
       if (new Set(images.map(image => image.spec)).size > 1) throw new Error('select_one_aplus_spec_for_long_image');
-      output = await stitchCommerceImages(images, input.format); mime = input.format === 'png' ? 'image/png' : 'image/jpeg'; filename = `commerce-long.${input.format}`;
+      if (native && input.format === 'png') {
+        const body = await stitchNativePng(images, request.signal);
+        await checkDelivery(body);
+        return new Response(body, { headers: { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="commerce-long.png"', 'cache-control': 'private, no-store' } });
+      }
+      output = await stitchCommerceImages(images, input.format);
+      await checkDelivery(); mime = input.format === 'png' ? 'image/png' : 'image/jpeg'; filename = `commerce-long.${input.format}`;
     } else {
       async function* files() {
-        for (const image of images) yield { name: image.spec === 'desktop' || image.spec === 'mobile' ? `${image.spec}/${image.name}` : image.name, bytes: image.bytes };
+        for (const image of images) yield entry(image);
       }
-      return new Response(zipCommerceStream(files()), { headers: { 'content-type':'application/zip','content-disposition':'attachment; filename="commerce-images.zip"','cache-control':'private, no-store' } });
+      return zipResponse(zipCommerceStream(files()));
     }
     return new Response(Buffer.from(output), { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"`, 'cache-control': 'private, no-store' } });
   });

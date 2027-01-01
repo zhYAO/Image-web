@@ -37,6 +37,8 @@ import {
 } from './draft';
 import {
   allocateScenes,
+  freshSet,
+  freshStudio,
   groupProblem,
   needsSplit,
   splitProducts,
@@ -241,18 +243,6 @@ export function proposeDraftCamera(form: Form, root: Photo, peers: number[][]) {
   ];
 }
 
-function freshStudio(form: Form) {
-  return (
-    form.tool === 'product-set' &&
-    form.set.mode !== 'custom' &&
-    !form.previousPlan &&
-    !form.taskId &&
-    form.retouchMode === 'first' &&
-    form.keepMood !== false &&
-    !form.manual
-  );
-}
-
 function automaticDirection(
   draft: Form,
   root: Photo,
@@ -289,7 +279,7 @@ function automaticDirection(
   const choices = preferFraming(
     draft,
     root,
-    candidateDirections(root.report?.profile, draft.description, root.key, recent, used),
+    candidateDirections(root.report?.profile, draft.description, root.key, recent, used, freshSet(draft)),
     prior ? [...new Set([...prior.variants, ...(peers ?? [])])] : peers,
   );
   const proposed =
@@ -541,7 +531,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     // A mode change on an existing direct order is not a new shoot.
     // Unversioned direct orders may still opt into the established V5 proof.
     const first = draft.retouchMode === 'first';
-    const initialStudio = automaticSet ? (freshStudio(draft) ? 11 : 5) : 3;
+    const initialStudio = automaticSet ? (freshStudio(draft) ? 12 : 5) : 3;
     const archivedStudio =
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)
@@ -573,7 +563,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         tool === 'product-set' && cameraVersion === 4
           ? previous
             ? previous.perspective
-            : initialStudio === 11
+            : initialStudio === 12
               ? inputs.length === 1 && inputs[0]?.profile?.upperArc && !inputs[0]?.region
                 ? 3
                 : 2

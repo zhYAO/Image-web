@@ -96,3 +96,35 @@ describe('OpenAI image provider adapter', () => {
       .rejects.toMatchObject({ outcome });
   });
 });
+
+describe('server-selected garment canvas', () => {
+  it.each([[1056, 1408], [1024, 1536]])('keeps the request receipt separate from a %i × %i PNG', async (width, height) => {
+    // Only the PNG signature, IHDR length, tag and dimensions are needed for metering.
+    const png = new Uint8Array(32);
+    png.set([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]);
+    const view = new DataView(png.buffer);
+    view.setUint32(16, width);
+    view.setUint32(20, height);
+    const result = await generateOpenAiImage({ ...input, canvas: '1056x1408' }, 'test', async (_url, init) => {
+      expect((init?.body as FormData).get('size')).toBe('1056x1408');
+      return Response.json({ model: input.model, data: [{ b64_json: btoa(String.fromCharCode(...png)) }] },
+        { headers: { 'x-request-id': 'req_345' } });
+    });
+    expect(result.providerUsage?.size).toBe('1056x1408');
+    expect(result.metering).toMatchObject({ outputWidth: width, outputHeight: height });
+  });
+  it('does not invent metering from an incomplete header or lose an already received result', async () => {
+    const result = await generateOpenAiImage({ ...input, canvas: '1056x1408' }, 'test', async () =>
+      Response.json({ model: input.model, data: [{ b64_json: 'iVBORw0KGgoAAA==' }] },
+        { headers: { 'x-request-id': 'req_345' } }));
+    expect(result.metering).toBeUndefined();
+    expect(result.meteringIssue).toBe('provider_usage_unverified');
+    expect(result.bytesBase64).toBe('iVBORw0KGgoAAA==');
+  });
+  it('cannot stretch other ratios or override fixed output targets', () => {
+    const chosen = { ...input, canvas: '1056x1408' as const };
+    expect(resolveOpenAiImageSize({ ...chosen, targetWidth: 780, targetHeight: 1040 }).size).toBe('1024x1536');
+    expect(resolveOpenAiImageSize({ ...chosen, aspectRatio: '9:16' }).size).toBe('1024x1536');
+    expect(resolveOpenAiImageSize({ ...chosen, aspectRatio: '4:3' }).size).toBe('1536x1024');
+  });
+});

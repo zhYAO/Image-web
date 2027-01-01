@@ -95,13 +95,13 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 
-export function usesStagedCover(version?: number): version is 10 | 11 {
-  return version === 10 || version === 11;
+export function usesStagedCover(version?: number): version is 10 | 11 | 12 {
+  return version === 10 || version === 11 || version === 12;
 }
 
-export function usesRoomSeries(version?: number): version is 9 | 10 | 11 {
+export function usesRoomSeries(version?: number): version is 9 | 10 | 11 | 12 {
   return version === 9 || usesStagedCover(version);
 }
 
@@ -207,7 +207,7 @@ export function usesCoverProjection(shot: ShotDesign | undefined, cover: ShotDes
     cover.source === 'sample' &&
     cover.staging?.kind === 'signature' &&
     shot?.perspective === 3 &&
-    shot.styling?.version === 9 &&
+    shot.styling?.version === (cover.styling.version === 12 ? 12 : 9) &&
     shot.source === 'sample' &&
     (shot.staging?.kind === 'context' || shot.staging?.kind === 'balance')
   );

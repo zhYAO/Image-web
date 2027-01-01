@@ -157,7 +157,7 @@ const purposes: Record<Subject, string> = {
 export function studioName(environment: number, style: Styling) {
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
   if (style.version === 7 || usesRoomSeries(style.version))
-    return roomName(environment, usesRoomSeries(style.version));
+    return roomName(environment, usesRoomSeries(style.version), style.version === 12);
   return looks[style.look][0] + ' · ' + spaces[environment]![0];
 }
 // Use the photograph's existing color family in the environment only.

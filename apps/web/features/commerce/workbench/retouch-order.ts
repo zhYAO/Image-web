@@ -2,6 +2,7 @@ import {
   lastRetouchAttempt,
   garmentSlotFrame,
   wornPhoto,
+  garmentPrintConfirmed,
   mentionsGarmentPrint,
   mentionsGarmentPattern,
   applyRetouch,
@@ -20,7 +21,7 @@ export function hasUnconfirmedView(plan?: CommercePlan) {
 export function checkGarmentPrint(plan: CommercePlan) {
   const goal = plan.retouch?.goal;
   return (
-    goal?.apparel?.presentation?.inputs.some((photo) => photo.detailState === 'print') ||
+    goal?.apparel?.presentation?.inputs.some(garmentPrintConfirmed) ||
     ((goal?.apparel?.presentation?.version ?? 0) >= 19 ? mentionsGarmentPattern : mentionsGarmentPrint)(
       [
         goal?.apparel?.productName,
@@ -82,6 +83,12 @@ export function garmentProofCheck(plan: CommercePlan) {
           ? '若有配饰，先看眼镜、吊坠与印花的边界，再核对单侧装饰。'
           : '检查领边、肩线、袖口与下摆的位置，单侧装饰不要复制到另一面。',
       );
+    if (
+      (goal.apparel?.presentation?.version ?? 0) >= 20 &&
+      (frame?.kind === 'top' || frame?.coat) &&
+      frame.worn
+    )
+      notes.push('逐侧对照肩袖条带和袖口，未拍到的位置若出现新纹样，请勿采用。');
   }
   if (angle?.kind === 'ai' && (angle.slotId === r.sampleId || r.guideSlotIds.includes(angle.slotId))) {
     const slot = goal.slots.find((s) => s.id === angle.slotId);

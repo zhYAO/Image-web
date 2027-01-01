@@ -563,7 +563,12 @@ describe('V2.1 editor', () => {
     fireEvent.click(worn());
     expect(screen.getByLabelText(view)).toHaveValue('side-back');
     expect(screen.getByLabelText(coverage)).toHaveValue('partial-print');
+    fireEvent.click(worn());
     set(coverage, 'print');
+    expect(screen.getByText(/此项仅确认印花/)).toBeVisible();
+    set(coverage, 'complete');
+    expect(screen.getByLabelText(coverage)).toHaveValue('complete');
+    expect(screen.queryByText(/此项仅确认印花/)).toBeNull();
     expect(screen.queryByText(/印花被挡住或未拍全.*补拍/)).toBeNull();
     set(view, 'detail');
     expect(screen.queryByLabelText(coverage)).toBeNull();

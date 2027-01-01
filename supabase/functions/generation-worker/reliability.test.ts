@@ -545,3 +545,21 @@ it('distinguishes a lost checkpoint from a durable checkpoint awaiting finalizat
   expect(replay).not.toHaveProperty('providerMs');
   expect(other.provider).toHaveBeenCalledOnce();
 });
+
+it('passes a trusted canvas once, ignores client params and never looks it up on recovery', async () => {
+  const f = fixture();
+  const resolveGeometry = vi.fn(async () => '1056x1408' as const);
+  const calls: unknown[] = [];
+  const deps = { resolveGeometry, callProvider: async (...args: unknown[]) => {
+    calls.push(args[3]); return f.provider();
+  }};
+  await processClaim(f.admin, claim, deps);
+  expect(calls).toEqual(['1056x1408']);
+  expect(f.checkpoint).toBeTruthy();
+  await processClaim(f.admin, { ...claim, action: 'recover', checkpoint: f.checkpoint! }, deps);
+  expect(resolveGeometry).toHaveBeenCalledTimes(1);
+  const other = fixture();
+  const extra = { ...claim.params, canvas: '1056x1408' };
+  await processClaim(other.admin, { ...claim, params: extra }, { callProvider: deps.callProvider });
+  expect(calls).toEqual(['1056x1408', undefined]);
+});

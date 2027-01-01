@@ -40,6 +40,15 @@ describe('OpenAPI document', () => {
     expect(components.schemas.RetouchAccess).toMatchObject({required:['enabled','submit']});
   });
 
+  it('describes the purchased apparel canvas and scene version without accepting provider sizing from a client', () => {
+    const {paths} = buildOpenApiDocument();
+    const task = paths['/api/creative-tasks']?.post?.description;
+    expect(task).toContain('Styling 12');
+    expect(task).toContain('complete to confirm both');
+    expect(task).toContain('1056x1408');
+    expect(paths['/api/creative-tasks/{id}/download']?.post?.description).toContain('check expiry again');
+  });
+
   it('publishes every Phase 1 application route with unique operation ids', () => {
     const document = buildOpenApiDocument();
     expect(Object.keys(document.paths)).toEqual(expect.arrayContaining([

@@ -37,7 +37,7 @@ describe('proof options before any purchase', () => {
     d.retouchMode = 'first';
     expect(() => buildPlan(d)).toThrow(/升级拍摄方式/);
     d.apparel.latestCamera = true;
-    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(19);
+    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(20);
     expect(submit).not.toHaveBeenCalled();
   });
   it.each(['detail', 'clone', 'product-set'] as const)(

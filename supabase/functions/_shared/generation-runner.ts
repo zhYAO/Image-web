@@ -5,6 +5,7 @@ import {
   type ImageAspectRatio,
   type ImageResolution,
   type ProviderImageResult,
+  type ProviderImageInput,
   type ProviderReference,
 } from './image-providers.ts';
 
@@ -155,7 +156,7 @@ async function rpc<T>(admin: AdminClient, name: string, input?: Record<string, u
   return data as T;
 }
 
-type PreparationStage = 'provider_availability' | 'provider_configuration' | 'reference_validation' | 'reference_download';
+type PreparationStage = 'provider_availability' | 'provider_configuration' | 'reference_validation' | 'canvas_lookup' | 'reference_download';
 
 class ReferenceDownloadFailure extends Error {
   readonly storageHttpStatus?: number;
@@ -242,7 +243,8 @@ export function providerConfiguration(provider: ClaimedGeneration['provider'], m
   return { apiKey: env('OPENAI_API_KEY'), model };
 }
 
-async function callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal) {
+type Canvas = ProviderImageInput['canvas'];
+async function callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal, canvas?: Canvas) {
   const configuration = providerConfiguration(claim.provider, claim.model);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 90_000);
@@ -252,6 +254,7 @@ async function callProvider(claim: ClaimedGeneration, references: ProviderRefere
       model: configuration.model,
       prompt: claim.prompt,
       references,
+      canvas,
       targetWidth: claim.params.targetWidth,
       targetHeight: claim.params.targetHeight,
       resolution: claim.params.resolution,
@@ -336,7 +339,8 @@ export async function generationQueueRpc<T>(admin: AdminClient, name: 'claim_ima
 }
 
 export interface GenerationDependencies {
-  callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal): Promise<ProviderImageResult>;
+  callProvider?: typeof callProvider;
+  resolveGeometry?(claim: ClaimedGeneration, signal: AbortSignal): Promise<Canvas>;
 }
 // Only bounded numerical observations and fixed categories enter stage logs.
 // A provider response or checkpoint attempt is not a settlement receipt.
@@ -353,7 +357,7 @@ export type GenerationTimings = {
 // checkpoint contains bytes as well as the upload intent, so a process crash on
 // either side of Storage never requires buying a second provider result.
 export async function processClaim(
-  admin: AdminClient, claim: ClaimedGeneration, dependencies: GenerationDependencies = { callProvider },
+  admin: AdminClient, claim: ClaimedGeneration, dependencies: GenerationDependencies = {},
   read = invocationReferenceReader(admin), timings?: GenerationTimings,
 ) {
   const controller = new AbortController();
@@ -430,7 +434,9 @@ export async function processClaim(
     let decoded: Uint8Array | undefined;
     if (claim.action !== 'recover') {
       mark('prepare');
+      const send = dependencies.callProvider ?? callProvider;
       let references: ProviderReference[];
+      let canvas: Canvas;
       let preparationStage: PreparationStage = 'provider_availability';
       try {
         references = await bounded(() => withinStage(async (signal) => {
@@ -438,26 +444,33 @@ export async function processClaim(
           signal.throwIfAborted();
           if (!available) throw new Error('provider_unavailable');
           preparationStage = 'provider_configuration';
-          if (dependencies.callProvider === callProvider) providerConfiguration(claim.provider, claim.model);
+          if (send === callProvider) providerConfiguration(claim.provider, claim.model);
           preparationStage = 'reference_validation';
           if ((claim.params.referenceIds?.length ?? 0) !== claim.references.length) throw new Error('reference_count_mismatch');
+          if (dependencies.resolveGeometry) {
+            preparationStage = 'canvas_lookup';
+            canvas = await dependencies.resolveGeometry(claim, signal);
+            signal.throwIfAborted();
+          }
           preparationStage = 'reference_download';
           return downloadReferences(read, claim, signal);
         }, PREPARATION_MS, controller.signal));
       } catch (error) {
         if (error instanceof LeaseLost) throw error;
-        const code = error instanceof Error && (error.message.startsWith('missing_env:')
-          || error.message.includes('provider')) ? 'provider_unavailable' : 'reference_download_failed';
+        const diagnostic = preparationDiagnostic(preparationStage, error);
+        const code = diagnostic.stage === 'canvas_lookup' || (error instanceof Error &&
+          (error.message.startsWith('missing_env:') || error.message.includes('provider')))
+          ? 'provider_unavailable' : 'reference_download_failed';
         await bounded(() => step(claim.readCount < 5 ? 'retry' : 'fail', { code, messageId: claim.messageId }));
         return { action: claim.readCount < 5 ? 'retry' : 'failed', code,
-          preparation: preparationDiagnostic(preparationStage, error) };
+          preparation: diagnostic };
       }
       await bounded(() => step('submitted'));
       mark('provider');
       const providerStart = performance.now();
       if (timings) timings.prepareMs = Math.round(providerStart - startedAt);
       let result: ProviderImageResult;
-      try { result = await bounded(() => withinStage(signal => dependencies.callProvider(claim, references, signal), PROVIDER_MS, controller.signal)); }
+      try { result = await bounded(() => withinStage(signal => send(claim, references, signal, canvas), PROVIDER_MS, controller.signal)); }
       catch (error) {
         if (error instanceof LeaseLost) throw error;
         const known = error instanceof ImageProviderError && error.outcome === 'rejected';

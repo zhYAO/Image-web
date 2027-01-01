@@ -301,15 +301,36 @@ export function candidateDirections(
   seed: string,
   recent: readonly number[] = [],
   used: readonly number[] = [],
+  physicalSets = false,
 ) {
   // Rank by measured chroma/contrast and confirmed material clues. The seed
   // only breaks ties between plausible settings; it is not the style itself.
-  const material = /(?:玻璃|透光|半透明|水晶|glass|translucent)/iu.test(description)
-    ? [1, 5, 13, 9, 2, 15, 6]
-    : /(?:表带|腕表|手表|熄屏|耳机|相机|镜头|watch|earbuds?)/iu.test(description)
-      ? [2, 6, 10, 14, 12, 4]
-      : /(?:鞋头|鞋底|徒步鞋|球鞋|运动鞋|boots?|shoes?)/iu.test(description)
-        ? [3, 8, 10, 4, 7, 14]
+  // Keep "no glass props" and "zoom the lens" out of the inferred
+  // product material. Saved and manually directed shots retain their rank.
+  const subject = physicalSets
+    ? positiveClauses(description)
+        .split('，')
+        .filter(
+          (part) =>
+            !/(?:不是|并非|非本品|不含|排除|道具|背景|布景|图案|印花|图标|镜头(?:拉|推|移|由|从|在|靠|向|对|与|要|位置|高度|角度)|\b(?:props?|background|backdrop|pattern|print|exclude|ignore)\b)/iu.test(
+              part,
+            ),
+        )
+        .join('，')
+        .replace(/\b(?:sun|eye)?glasses\b/giu, '')
+    : description;
+  const material = /(?:玻璃|透光|半透明|水晶|glass|translucent)/iu.test(subject)
+    ? physicalSets
+      ? [6, 5, 12, 2, 1, 11]
+      : [1, 5, 13, 9, 2, 15, 6]
+    : /(?:表带|腕表|手表|熄屏|耳机|相机|镜头|watch|earbuds?)/iu.test(subject)
+      ? physicalSets
+        ? [2, 6, 11, 4, 13, 0]
+        : [2, 6, 10, 14, 12, 4]
+      : /(?:鞋头|鞋底|徒步鞋|球鞋|运动鞋|boots?|shoes?)/iu.test(subject)
+        ? physicalSets
+          ? [8, 3, 9, 15, 11, 7]
+          : [3, 8, 10, 4, 7, 14]
         : undefined;
   const rank =
     material ??
@@ -334,6 +355,17 @@ export function candidateDirections(
   const tie = offset % (profile ? 2 : rank.length);
   const base = [...rank.slice(tie), ...rank.slice(0, tie)];
   const ordered = profile && !material ? photoOrder(profile, base) : base;
+  if (physicalSets && profile) {
+    // Low bits alone are frequently identical for similar crops. Mix all
+    // measured rows and swatches, then rotate inside suitable choices only.
+    let shape = 0;
+    for (const ch of profile.structure + profile.palette.join(''))
+      shape = (Math.imul(shape, 31) + ch.charCodeAt(0)) >>> 0;
+    const fits = ordered.splice(0, material ? 3 : 4);
+    const pivot = (shape ^ (shape >>> 16)) >>> 0;
+    const start = pivot % fits.length;
+    ordered.unshift(...fits.slice(start), ...fits.slice(0, start));
+  }
   const eligible = [...new Set([...ordered, ...scenes.map((_, i) => i)])].filter((i) => !recent.includes(i));
   return [
     ...eligible.filter((i) => !used.includes(i)),
@@ -560,7 +592,8 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     !d.manual &&
     !lockedNight &&
     photo?.clarity === 'usable' &&
-    photo.geometry?.axis !== 'diagonal' &&
+    (photo.geometry?.axis !== 'diagonal' ||
+      (d.styling === 12 && !photo.geometry.busy && !product[0]?.view && d.orientation === 'auto')) &&
     product.length === 1 &&
     !product[0]?.region &&
     product[0]?.role === 'primary' &&
@@ -655,10 +688,21 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
     const lock = cameraConstraints(text);
     const handleOnly = handle && !lock.angle && !lock.frame && !lock.position && !lock.size;
-    if (!frame.macro && (!frame.userFrame || handleOnly) && !frame.view?.graphic && !frame.view?.keepLight) {
-      // Staging changes only the cover. A close-up, context or balance frame
-      // keeps the same scale and prompt as the previously approved set.
-      styling.version = usesStagedCover(d.styling) && kind === 'signature' ? d.styling : series ? 9 : 7;
+    // Earlier cameras treated every diagonal silhouette as a flat lay. It
+    // could equally be a bottle or shoe photographed at an angle. Only
+    // release the inferred axis on an otherwise unconstrained new cover.
+    const autoDiagonal =
+      d.styling === 12 && kind === 'signature' && !frame.userFrame && frame.expectedAxis === 'vertical';
+    if (
+      !frame.macro &&
+      (!frame.userFrame || handleOnly) &&
+      (!frame.view?.graphic || autoDiagonal) &&
+      !frame.view?.keepLight
+    ) {
+      // V10/11 upgraded just the cover. V12 binds the material and structure
+      // in the wide and negative-space views too. Studies stay independent.
+      styling.version =
+        d.styling === 12 || (usesStagedCover(d.styling) && kind === 'signature') ? d.styling : series ? 9 : 7;
       // A shared horizon is a camera decision. Never infer a hidden face,
       // rotate a flat object or inherit the accepted cover's room.
       if (series) {

@@ -1,3 +1,5 @@
+import { affirmative, garmentKind } from './garment-kind';
+export { garmentKind } from './garment-kind';
 import type { RetouchEdition } from './commerce-retouch';
 import { dressNeck, restorePanels, sourceCamera, wornSetup } from './garment-restoration';
 import { finishFromEvidence } from './garment-retouch';
@@ -17,6 +19,10 @@ import type { CommerceBrief, CommerceSlot, CommerceFrame } from './commerce';
 import {
   garmentFocusedDetail,
   garmentGap,
+  GARMENT_PHOTO_VERSION,
+  garmentPrintSource,
+  sameGarmentFace,
+  garmentStructureConfirmed,
   mentionsGarmentPattern,
   wornPhoto,
   type CommerceApparel,
@@ -40,25 +46,6 @@ export const garmentViewLabel = (photo: GarmentInput) =>
 type Kind = GarmentPresentation['garment'];
 type Style = GarmentPresentation['heroStyle'];
 
-// Product names identify the item to extract. A stylist's instructions may
-// mention other clothes, so don't classify by every noun in the whole brief.
-function classify(kind: Kind, name: string, current = false): Kind {
-  if (kind !== 'auto') return kind;
-  if (/套装|两件套|三件套|成套|co-ord|matching set|two[- ]piece/iu.test(name)) return 'set';
-  if (current && /\bdress[- ]shirt\b/iu.test(name)) return 'top';
-  if (
-    current &&
-    /吊带裙|衬衫裙|背心裙|背带裙|针织连衣裙|抹胸裙|旗袍裙|背带裤|连身裙|连衣裤|晚礼裙|长外套/iu.test(name)
-  )
-    return 'dress';
-  if (/连衣|连身|连体|长款大衣|风衣|旗袍|礼服|dress\b|gown|jumpsuit|trench coat/iu.test(name)) return 'dress';
-  if (/裤|裙|jeans|pant[s]?\b|trousers|shorts|skirt/iu.test(name)) return 'bottom';
-  if (
-    /衫|上衣|短袖|T恤|毛衣|外套|夹克|马甲|背心|卫衣|shirt|blouse|sweater|hoodie|jacket|\btop\b/iu.test(name)
-  )
-    return 'top';
-  return 'auto';
-}
 const shape: Record<Kind, string> = {
   top: '按原肩线、衣长、松量与下摆整理，有袖时从肩点自然展开到袖口，不收腰，不掖衣摆。',
   bottom: '保持腰头宽度、腰胯落差和原长。裤装两腿自然分开至裤脚，裙装保持裙摆展开量。',
@@ -68,41 +55,6 @@ const shape: Record<Kind, string> = {
 };
 const faceName = { front: '正面', back: '背面', side: '侧面' } as const;
 type Face = keyof typeof faceName;
-const affirmative = (text: string) =>
-  text
-    .normalize('NFKC')
-    .split(/[。；，、,;!！\n]/u)
-    .filter(
-      (c) =>
-        !/(?:不要|不必|不想|不用|避免|禁止|拒绝|不准|不能|不允许|无需|请勿|不得|不可|不做|不拍|不生成|不使用|不出现|不需要|没有|缺少|无(?:需|人|模特|法)|\b(?:no|without|avoid|not|never)\b)/iu.test(
-          c,
-        ),
-    )
-    .join('。');
-
-export function garmentKind(apparel: CommerceApparel, description?: string): Kind {
-  const p = apparel.presentation!;
-  const name = apparel.productName?.trim() ?? '';
-  const current = p.version >= 2;
-  if (p.version >= 9 && p.garment === 'auto' && /\bdress[- ](?:pants?|trousers|shorts)\b/iu.test(name))
-    return 'bottom';
-  const explicit = classify(p.garment, name, current);
-  if (p.version >= 8 && p.garment === 'auto' && explicit === 'auto') {
-    if (
-      /\b(?:cardigan|sweatshirt|jumper|blazer|parka|tee|turtleneck|pullover|camisole|knitwear)\b|棉服|羽绒服|皮衣|冲锋衣|西装|吊带背心|针织短款/iu.test(
-        name,
-      )
-    )
-      return 'top';
-    if (/\b(?:overcoat|trench|raincoat|romper)\b|长大衣|长袍/iu.test(name)) return 'dress';
-  }
-  if (!current || explicit !== 'auto' || name) return explicit;
-  // A bare request for a backdrop doesn't identify an item in a street photo.
-  const subject = affirmative(description ?? '').split(
-    /搭配|配搭|配以|配上|背景|造型|配饰|配合|styled with/iu,
-  )[0]!;
-  return classify('auto', subject, true);
-}
 
 function requestedProfile(text: string): GarmentInput['sideFacing'] {
   // Only a camera direction. “袖子向侧后方折” describes the garment, not the lens.
@@ -169,31 +121,29 @@ const whiteForbidden =
   /(?:不(?:要|用|需要|能)?|禁止|避免|非|拒绝|无|请勿|不得)(?:用|使用|纯)?白(?:色)?(?:底|背景)|(?:no|without) white background/iu;
 const userBackground =
   /(?:底色|布景|背景|白底|黑底|灰底|街拍|室内|室外|庭院|海边|公园|街道|咖啡馆|background|outdoors?|indoors?)/iu;
-// A confirmed clear print can replace the primary view for composition,
-// never its upload position. Unknown or opposing faces cannot vouch for it.
-function clearPrint(inputs: GarmentPresentation['inputs'], index: number) {
+// The structural view determines the outline. A separately confirmed
+// pattern on the same face keeps its own ordinal and never moves uploads.
+function fullView(inputs: GarmentPresentation['inputs'], index: number, version: number) {
   const first = inputs[index]!;
-  if (first.view !== 'front' && first.view !== 'back' && !(first.view === 'side' && first.sideFacing))
-    return index;
-  const clear = inputs.findIndex(
-    (photo) =>
-      photo.view === first.view && photo.sideFacing === first.sideFacing && photo.detailState === 'print',
-  );
-  if (clear >= 0) return clear;
-  const structure = inputs.findIndex(
-    (photo) =>
-      photo.view === first.view && photo.sideFacing === first.sideFacing && photo.detailState === 'clear',
-  );
-  return structure < 0 ? index : structure;
+  if (version < 20 && first.view === 'side' && !first.sideFacing) return index;
+  const priority = version >= 20 ? ['complete', 'clear', 'print'] : ['print', 'clear'];
+  for (const state of priority) {
+    const match = inputs.findIndex((photo) => sameGarmentFace(first, photo) && photo.detailState === state);
+    if (match >= 0) return match;
+  }
+  return index;
 }
 
-export function garmentCoverId(inputs: GarmentPresentation['inputs']) {
+export function garmentCoverId(
+  inputs: GarmentPresentation['inputs'],
+  version: number = GARMENT_PHOTO_VERSION,
+) {
   if (!inputs.length) return;
   const main =
     ['front', 'auto', 'worn', 'back', 'side']
       .map((view) => inputs.findIndex((photo) => photo.view === view))
       .find((i) => i >= 0) ?? 0;
-  return inputs[clearPrint(inputs, main)]?.id;
+  return inputs[fullView(inputs, main, version)]?.id;
 }
 
 export function garmentSlotFrame(
@@ -256,7 +206,9 @@ function portraitCanvas(
 ) {
   return (
     (apparel.presentation?.version ?? 0) >= 19 &&
-    (id === 'outfit' || frame.support === 'model') &&
+    (apparel.presentation!.version >= 20
+      ? frame.support === 'model' && !frame.motion
+      : id === 'outfit' || frame.support === 'model') &&
     !frame.locked &&
     !frame.cutout &&
     !frame.macro &&
@@ -310,7 +262,7 @@ function sourceFor(
         const parent = photos.find((p) => p.id === photo.extract?.id);
         return parent && !denies?.(parent.view, parent.sideFacing);
       });
-      if (i >= 0) return shot === 'fabric' || locked ? i : clearPrint(photos, i);
+      if (i >= 0) return shot === 'fabric' || locked ? i : fullView(photos, i, p.version);
     }
   };
   const primary =
@@ -364,7 +316,7 @@ function sourceFor(
         !denies?.(p.view, p.sideFacing) &&
         (p.view === 'side' || (!omitBack && p.view === 'back')),
     );
-    if (extra >= 0) return { index: clearPrint(photos, extra), change: false };
+    if (extra >= 0) return { index: fullView(photos, extra, p.version), change: false };
     return { index: primary, change: photos[primary]!.view !== 'side' && !denies?.('side') };
   }
   return { index: primary, change: false };
@@ -594,7 +546,7 @@ const closeUp: Frame = {
     '拍一处清晰可核实的面料和相邻缝线或收边。让纹理占画面约三分之二，主动让其余部分出框。侧向柔光，留一段真实结构作定位。看不清纱线时退到清楚的接缝尺度，不补织纹、针数或标签。',
 };
 
-function styling(kind: Kind, noPerson: boolean, locked: boolean): Frame {
+function styling(kind: Kind, noPerson: boolean, locked: boolean, naturalHands: boolean): Frame {
   if (noPerson)
     return {
       title: '静物搭配 · 衣物为主',
@@ -605,7 +557,9 @@ function styling(kind: Kind, noPerson: boolean, locked: boolean): Frame {
     support: 'model',
     title: kind === 'top' ? '成人上身 · 看衣长和松量' : '成人穿搭 · 看完整比例',
     photo:
-      '由一位新的成年模特穿着实物，按对应可见面展示，不复刻参考人物身份、脸或姿态。自然站姿，双手垂放远离衣物关键处，头发、包与其他单品不遮挡，简洁配搭。' +
+      '由一位新的成年模特穿着实物，按对应可见面展示，不复刻参考人物身份、脸或姿态。' +
+      (naturalHands ? '手臂姿态以实拍可见范围为限，' : '自然站姿，双手垂放远离衣物关键处，') +
+      '头发、包与其他单品不遮挡，简洁配搭。' +
       (locked ? '' : '中长焦平视，避免广角变形。') +
       (kind === 'top'
         ? '从完整头顶拍到大腿中段，长款则退后至衣摆以下。'
@@ -749,7 +703,7 @@ export function garmentFrame(
         title: '静物搭配 · ' + preset.title,
         photo: preset.photo + '用与实物配色相衬的材质和光影表现搭配氛围，不出现人物，不遮住衣物。',
       };
-    } else frame = styling(kind, personFree, locked);
+    } else frame = styling(kind, personFree, locked, p.version >= 20);
   } else if (locked) {
     frame = {
       title: '按原机位 · 整理展示',
@@ -1186,11 +1140,13 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
         (i + 1) +
         '张' +
         (verified || (p.version >= 18 && photo.onBody) ? garmentViewLabel(photo) : garmentViews[photo.view]) +
-        (verified && photo.detailState === 'print'
-          ? '（纹样完整）'
-          : verified && photo.detailState === 'clear'
-            ? '（结构完整）'
-            : ''),
+        (verified && photo.detailState === 'complete'
+          ? '（纹样与结构完整）'
+          : verified && photo.detailState === 'print'
+            ? '（纹样完整）'
+            : verified && photo.detailState === 'clear'
+              ? '（结构完整）'
+              : ''),
     )
     .join('，');
   const facts = [apparel.productName, apparel.color, apparel.fabric].map((v) => v?.trim()).filter(Boolean);
@@ -1270,13 +1226,30 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       .filter(Boolean)
       .join('\n');
   }
-  const onModel = mod.id === 'outfit' || frame.support === 'model';
+  const observed = p.version >= 20;
+  const onModel = (!observed && mod.id === 'outfit') || frame.support === 'model';
   const protect = verified && !frame.cutout && !frame.macro;
+  // A worn view still anchors the fit, even if a flat view is better for
+  // seams. Never change the intended camera or renumber the references.
+  const witness = observed && protect ? fullView(p.inputs, frame.index, p.version) : frame.index;
+  const structure = garmentStructureConfirmed(p.inputs[witness]!) ? witness : frame.index;
+  const pattern = garmentPrintSource(p, structure);
   const design =
     protect &&
-    (p.inputs[frame.index]?.detailState === 'print' ||
+    (pattern >= 0 ||
       mentionsGarmentPattern([apparel.productName, brief.facts, description, edit].join('。')));
   const portrait = portraitCanvas(apparel, slot, mod.id, frame);
+  const uncertainCuffs =
+    observed &&
+    protect &&
+    !frame.locked &&
+    !frame.motion &&
+    (frame.worn || frame.view === 'auto') &&
+    (frame.kind === 'top' || frame.coat) &&
+    !/短袖|无袖|吊带|背心|抹胸|袖子很短|\b(?:short[- ]sleeve[d]?|sleeveless|tank top|vest|strapless)\b/iu.test(
+      apparel.productName ?? '',
+    ) &&
+    !garmentStructureConfirmed(p.inputs[structure]!);
   return [
     styling?.directions,
     protect &&
@@ -1285,6 +1258,21 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       '沿实拍同一面整理垂坠、压痕和受光，保留缝口和面料细纹。遮挡处只沿可见裁片收边，不能补出翻领、口袋、扣件或另一侧饰件。',
     design &&
       '按实拍逐行核对字母数量、字距、负形与弧度，保留贴章、袖条的侧别和顺序。格纹按各裁片的方向、交点和循环数定位，纹样随布面转折，禁止镜像、替字、改色或跨缝续花。',
+    observed &&
+      design &&
+      pattern >= 0 &&
+      pattern !== structure &&
+      '同面印花以第' +
+        (pattern + 1) +
+        '张为准，逐字核对字形、颜色和相对接缝的位置，不用结构照替换已确认的纹样。',
+    observed &&
+      design &&
+      '以观看者的左右定位图案和肩袖条带，核对各行起止、行间符号和色块数量。只还原固定在衣片上的部分，配饰、反光和阴影不当作印花。',
+    uncertainCuffs &&
+      '逐侧核对袖长和装饰，已拍到的袖口照实保留。若袖口不可见，禁止照搬领口或下摆的条纹、颜色和罗纹。' +
+        (onModel
+          ? '手臂沿原有方向自然屈肘，让未拍到的手腕留在衣身远侧，不靠裁图隐藏。'
+          : '将该侧空袖沿原弯向自然收至衣身远侧，不露未知收边，保留实物袖长、肩线和松量。'),
     protect &&
       onModel &&
       !frame.locked &&
@@ -1300,8 +1288,11 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       (mod.id === 'hero' || mod.id === 'angles') &&
       dressNeck(apparel.productName ?? '', frame.view === 'back' || frame.sideFacing === 'back'),
     '单幅服装商品摄影，' + slot.aspectRatio + '，' + slot.resolution + '。' + frame.photo,
+    structure !== frame.index &&
+      frame.worn &&
+      '上身松量和着装位置参照第' + (frame.index + 1) + '张，裁片形状与收边以清晰的同面补图为准。',
     '以第' +
-      (frame.index + 1) +
+      (structure + 1) +
       '张的可见结构为本张依据。' +
       face +
       sources +
@@ -1331,6 +1322,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     !frame.cutout &&
       !frame.macro &&
       !styling?.rest &&
+      !uncertainCuffs &&
       (frame.motion
         ? '按指定动态展现原有裙量与褶向，保留腰线和实际长度，临时露出的空隙不代表剪裁。'
         : current
@@ -1339,7 +1331,11 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     !frame.cutout &&
       !frame.macro &&
       (portrait
-        ? '竖幅全身取景，镜头水平，人物和整件衣物居中，上下各留约一成纯背景作裁切余量，头顶、手、衣摆和脚底都在中间八成内，左右留出飘摆空间。'
+        ? observed
+          ? frame.kind === 'top'
+            ? '竖幅上身构图，头顶至大腿中段，长款退后到衣摆以下。完整保留衣摆、袖缘及露出的指尖，上下各留余量，手臂不贴边。'
+            : '竖幅全身构图，镜头水平，头顶到鞋底连同拖尾和指尖都完整入镜，上下各留余量，左右保留裙摆和手臂的空间。'
+          : '竖幅全身取景，镜头水平，人物和整件衣物居中，上下各留约一成纯背景作裁切余量，头顶、手、衣摆和脚底都在中间八成内，左右留出飘摆空间。'
         : '衣物完整入镜，最外缘留少量余量，按画幅尽量放大实物，不挤压或裁掉边缘。'),
     frame.background,
     !frame.cutout &&
@@ -1358,7 +1354,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     current &&
       !frame.cutout &&
       (frame.worn || frame.view === 'auto') &&
-      (frame.motion || styling?.rest
+      (frame.motion || styling?.rest || uncertainCuffs
         ? '仅按能看清的一面拍摄，不推定为正面。分清单品与独立配饰，不复制人物身份和街景。'
         : '若为穿搭实拍，先区分目标单品和配饰，勿复制人物身份、姿势、街景及风吹造成的瞬时变形。只按能看清的那一面取景，不能推定为正面。'),
     restoration

@@ -81,3 +81,17 @@ describe('safe preparation failure diagnostics', () => {
     expect(JSON.stringify(outcome)).not.toContain('synthetic-key');
   });
 });
+
+describe('trusted canvas lookup', () => {
+  it.each([1,5])('ends a failed lookup before submission on attempt %i', async (readCount) => {
+    const f = boundary(async () => { throw new Error('download must remain uncalled'); });
+    const lookup = vi.fn(async () => { throw new Error('private database details'); });
+    const outcome = await processClaim(f.admin, { ...claim, readCount }, { callProvider: f.provider, resolveGeometry: lookup });
+    expect(outcome).toMatchObject({ action: readCount < 5 ? 'retry' : 'failed', code: 'provider_unavailable',
+      preparation: { stage: 'canvas_lookup' } });
+    expect(f.operations).toEqual(['renew', readCount < 5 ? 'retry' : 'fail']);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(f.provider).not.toHaveBeenCalled();
+    expect(JSON.stringify(outcome)).not.toContain('private database');
+  });
+});

@@ -1,5 +1,12 @@
+import { garmentKind } from './garment-kind';
 import type { CommerceTarget } from './commerce';
-import { garmentGap, mentionsGarmentPrint, mentionsGarmentPattern } from './commerce-apparel';
+import {
+  garmentGap,
+  garmentPrintConfirmed,
+  garmentStructureConfirmed,
+  mentionsGarmentPrint,
+  mentionsGarmentPattern,
+} from './commerce-apparel';
 
 // A missing edge is different from a short cut ("cropped jacket") or a
 // request to keep the frame intact. Require both a part and a reported gap.
@@ -61,9 +68,47 @@ const obstruction =
 const panel =
   /衣|裳|胸|领|肩|后背|前片|后片|背面|正面|侧面|下摆|袖|襟|裤|裙|腰|扣|口袋|袋盖|帽檐|外套|接缝|侧缝|绣|款式|结构|\b(?:back|front|side|hem|shirt|coat|sleeves?|collar|zipper|buttons?|pockets?|cuffs?|jacket|garment)\b/iu;
 
-function reports(text: string) {
+// A note about where an arm goes is not a rear-view label. Keep observations
+// separate from instructions ("不要挡住") and from cuts ("cropped jacket").
+function visiblePartClause(clause: string, top: boolean) {
+  // An outfit can cover a waistband without losing evidence of the top.
+  const subject = top ? clause.replace(/(?:外套|上衣)(?:自然)?盖住(?:裤腰|裤头|腰头)/gu, '') : clause;
+  return observedClause(
+    subject
+      .replace(/(?:保留|维持|保持)(?:正面|后背|背面|侧面)?(?:看不到|不可见|看不见)的(?:部分|区域|范围)/gu, '')
+      .replace(/(?:并非|并不|不是)(?:不可见|看不到|看不见|看不清|未露出)|不在(?:照片|画面|图)外/gu, '')
+      // Remove the negation together with its verb, without erasing a
+      // separate observation further along the clause.
+      .replace(
+        /(?:没(?:有)?|并未|未|并不|不会|不)(?:被(?:手(?:臂)?|胳膊|衣身|包带)?)?(?:完全|部分)?(?:压住|压在|藏在|收在|藏于)|\b(?:not|isn['’]t|aren['’]t|never)\s+(?:partly |partially )?tucked\s+(?:behind|away)\b/giu,
+        '',
+      )
+      // The relative position of a hand must not introduce a second face.
+      .replace(
+        /(?:藏在|收在|藏于|压在)(?:身体|衣身|身子|身|背|后背|胸|前胸)?(?:前面|后面|前方|后方|前|后)|(?:藏在|收在|藏于|压在)(?:后背|前胸)|\btucked\s+behind\s+(?:(?:the|her|his|their|my|your|one['’]s|our)\s+)?(?:back|body)\b/giu,
+        '未露出',
+      )
+      .replace(
+        /(?:并非|并不|不|无)(?:存在|受|会|任何|被)?(?:遮挡|遮住|遮盖|被遮挡|被遮住|挡住|挡着|覆盖|压住)/gu,
+        '',
+      )
+      .replace(
+        /(?:请勿|不要|避免|禁止|无需|不能|不得|别)[^，。；;但却]{0,10}?(?:未露出|压住|遮去|挡住|看不见|看不到|不可见|裁掉)|\b(?:do not|don't|never)\s+(?:hide|cover|obscure|block|crop)\b/giu,
+        '',
+      ),
+  );
+}
+
+const concealed =
+  /(?:未|没(?:有)?)(?:拍到|露(?:出(?:来)?|全)|显露|展示|入画)|(?:完全|局部|部分|并)?不可见|看不到|看不全|不在画面(?:内|中)|在(?:照片|画面|图)外|(?:被.{0,8})?压住|(?:仅|只)(?:能看见|能看到|看得见|露出|剩)(?:一半|半边|一部分)|(?:仅|只)有(?:一半|半边|一部分)(?:能?看(?:到|得见|见)|可见|入镜|露出|拍到|在画面中|$)|\b(?:not (?:fully )?(?:visible|shown)|tucked (?:away|behind)|(?:is|are|was|were) (?:partly |partially )?hidden|(?:hide|hides|cover|covers) part of)\b/iu;
+const edgePart =
+  /袖口|袖边|领口|衣摆|下摆|裙摆|肩缝|门襟|前袋|后袋|裤脚|腰头|\b(?:cuffs?|hem|collar|pockets?|waistband|placket)\b/iu;
+
+function reports(text: string, separateEvidence: boolean, top: boolean) {
   return text.split(/[。；;！!?\n]|[.](?:\s|$)/u).flatMap((sentence) => {
-    const parts = sentence.split(/[，,]/u).map(observedClause);
+    const parts = sentence
+      .split(/[，,]/u)
+      .map((clause) => (separateEvidence ? visiblePartClause(clause, top) : observedClause(clause)));
     return parts.map((clause, i) => {
       // “后背印花，被头发挡住” and “后背被背包挡住，字母只露出一半”.
       // Do not propagate the face across unrelated observations or sentences.
@@ -71,7 +116,10 @@ function reports(text: string) {
       if (
         prior &&
         !/(?:胸|背|[前后]片|[正侧]面|斜[前后]|\b(?:front|back|rear|side)\b)/iu.test(clause) &&
-        ((mentionsGarmentPattern(prior) && /^(?:被|只露|只拍|未拍|没拍|看不|不完整|缺了)/u.test(clause)) ||
+        ((separateEvidence &&
+          (edgePart.test(prior) || mentionsGarmentPattern(prior)) &&
+          /^(?:被|未露|没露|只剩|压住|看不|不在|完全不可见)/u.test(clause)) ||
+          (mentionsGarmentPattern(prior) && /^(?:被|只露|只拍|未拍|没拍|看不|不完整|缺了)/u.test(clause)) ||
           (obstruction.test(prior) && mentionsGarmentPattern(clause) && incompleteDesign(clause)))
       )
         return prior + '，' + clause;
@@ -102,7 +150,9 @@ export function retouchEvidenceProblem(
     .join('。');
   const missing = new Set<string>();
   const current = (a.presentation?.version ?? 0) >= 19;
-  for (const clause of current ? reports(text) : text.split(/[，,。；;！!\n]/u)) {
+  const separate = (a.presentation?.version ?? 0) >= 20;
+  const top = separate && garmentKind(a, plan.brief.description) === 'top';
+  for (const clause of current ? reports(text, separate, top) : text.split(/[，,。；;！!\n]/u)) {
     const print = (a.presentation?.version ?? 0) >= 18 && mentionsGarmentPrint(clause);
     const evidence = current
       ? clause
@@ -115,7 +165,8 @@ export function retouchEvidenceProblem(
       current &&
       ((missingPrint && incompleteDesign(evidence)) ||
         missingEdge(evidence) ||
-        ((missingPrint || panel.test(evidence)) && obstruction.test(evidence)));
+        ((missingPrint || panel.test(evidence)) &&
+          (obstruction.test(evidence) || (separate && concealed.test(evidence)))));
     // Direct styling can still remove a separate accessory. Reported loss of a
     // panel or design must be resolved even if beautification is switched off.
     if (direct && !observed) continue;
@@ -130,14 +181,18 @@ export function retouchEvidenceProblem(
       continue;
     // One clause can name several faces. Remove the oblique terms first
     // so that "side back" alone does not also demand a square back view.
+    const missingEdgePart = separate && (!missingPrint || edgePart.test(evidence));
     const checkFace = (label: string, matches: (p: (typeof photos)[number]) => boolean) => {
       const usable = photos.filter((p) => matches(p) || p.view === 'worn' || p.view === 'auto');
       const clear = usable.some(
         (p) =>
           matches(p) &&
-          (missingPrint
-            ? p.detailState === 'print'
-            : !observed || p.detailState === 'print' || p.detailState === 'clear'),
+          (separate
+            ? (!missingPrint || garmentPrintConfirmed(p)) &&
+              (!missingEdgePart || garmentStructureConfirmed(p))
+            : missingPrint
+              ? p.detailState === 'print'
+              : !observed || p.detailState === 'print' || p.detailState === 'clear'),
       );
       if (!clear || new Set(usable.map((p) => p.id)).size < 2)
         missing.add(label + (missingPrint ? '印花' : ''));
@@ -156,10 +211,28 @@ export function retouchEvidenceProblem(
       }
     }
     const both =
-      missingPrint && /正反(?:两)?面|前后(?:两)?(?:面|片|身|印花|图案)|双面|\bboth sides\b/iu.test(square);
+      (missingPrint || separate) &&
+      /正反(?:两)?面|前后(?:两)?(?:面|片|身|印花|图案)|双面|\bboth sides\b/iu.test(square);
     const rear = both || /后背|背后|背面|背部|后领|后肩|后腰|后袋|后片|\b(?:back|rear)\b/iu.test(square);
     const front =
-      both || (!rear && square === evidence) || /前胸|胸前|正面|前片|前襟|前袋|胸袋|\bfront\b/iu.test(square);
+      both ||
+      (!separate && !rear && square === evidence) ||
+      /前胸|胸前|正面|前片|前襟|前袋|胸袋|\bfront\b/iu.test(square);
+    if (separate && !front && !rear && square === evidence) {
+      // Never default a back-only or profile-only reference to the front.
+      const known = photos.filter((p) => p.view !== 'worn' && p.view !== 'auto');
+      const face = known[0];
+      if (face && known.some((p) => p.view !== face.view || p.sideFacing !== face.sideFacing))
+        return '请说明哪一面的关键部位缺失，并补同款无遮挡的对应视图全貌实拍。';
+      if (face?.view === 'side') {
+        checkFace(
+          face.sideFacing === 'back' ? '侧后方' : face.sideFacing === 'front' ? '侧前方' : '侧面',
+          (p) => p.view === 'side' && p.sideFacing === face.sideFacing,
+        );
+      } else if (face?.view === 'back') checkFace('背面', (p) => p.view === 'back');
+      else if (face) checkFace('正面', (p) => p.view === 'front');
+      else missing.add('对应视图' + (missingPrint ? '印花' : ''));
+    }
     if (front) checkFace('正面', (p) => p.view === 'front');
     if (rear) checkFace('背面', (p) => p.view === 'back');
   }

@@ -30,7 +30,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(19);
+    expect(p.version).toBe(20);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);
@@ -53,6 +53,9 @@ describe('garment photo evidence', () => {
         inputs: [{ id: id(), view: 'front', ...attrs }],
       }).success;
     expect(parse(18, { onBody: true, detailState: 'print' })).toBe(true);
+    expect(parse(19, { detailState: 'complete' })).toBe(false);
+    expect(parse(20, { detailState: 'complete', onBody: true })).toBe(true);
+    expect(parse(20, { detailState: 'complete', view: 'detail' })).toBe(false);
     expect(parse(17, {})).toBe(true);
     for (const attributes of [{ onBody: true }, { detailState: 'print' }])
       expect(parse(17, attributes)).toBe(false);

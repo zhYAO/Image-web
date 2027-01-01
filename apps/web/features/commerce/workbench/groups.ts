@@ -2,6 +2,23 @@ import { candidateDirections, sequenceOf, productRegionSchema, type DirectionPla
 import { initialDraft, usesPhoto, type Form, type Photo } from './draft';
 import { matchScenes } from './scene-assignment';
 
+// Ranking can vary across all new automatic sets. Only first-shot
+// purchases may enable the versioned multi-shot cover recipe below.
+export function freshSet(form: Form) {
+  return (
+    form.tool === 'product-set' &&
+    form.set.mode !== 'custom' &&
+    !form.previousPlan &&
+    !form.taskId &&
+    form.keepMood !== false &&
+    !form.manual
+  );
+}
+
+export function freshStudio(form: Form) {
+  return freshSet(form) && form.retouchMode === 'first';
+}
+
 const isRoot = (p: Photo) =>
   p.role === 'product' && (!p.purpose || p.purpose === 'primary' || p.purpose === 'apparel');
 const isChild = (p: Photo) => p.purpose === 'member' || p.purpose === 'supplement';
@@ -365,6 +382,8 @@ export function splitProducts(form: Form): Form[] {
         p.key,
         [...assigned.values(), ...(p.report?.recent ?? [])],
         avoid,
+        // Split reservations stay fixed if a child later changes proof mode.
+        freshSet(form),
       ),
       [...assigned.values()],
     );

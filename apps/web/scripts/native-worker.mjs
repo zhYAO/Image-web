@@ -10,6 +10,7 @@ import {
 } from "../../../supabase/functions/_shared/cleanup-runner.ts";
 import { database, service, transaction } from "../server/native/database.ts";
 import { nativeAdmin } from "../server/native/client.ts";
+import { resolveGeometry } from "../server/native/commerce-canvas.ts";
 import { purgeUnlinked } from "../server/native/storage.ts";
 import { providerEnabled } from "../server/native/relay.ts";
 
@@ -35,7 +36,7 @@ async function generation() {
   const result = await processClaim(
     admin,
     claim,
-    undefined,
+    { resolveGeometry },
     undefined,
     timings,
   );

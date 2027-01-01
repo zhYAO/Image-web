@@ -324,7 +324,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
   const marked =
     !!previousVersion &&
     form.photos.some((p) =>
-      (previousVersion < 18 && (p.onBody || p.detailState)) || (previousVersion < 19 && p.detailState === 'clear'),
+      (previousVersion < 18 && (p.onBody || p.detailState)) || (previousVersion < 19 && p.detailState === 'clear') ||
+        (previousVersion < 20 && p.detailState === 'complete'),
     );
   const canFocus = selected.includes('fabric') && !apparel.legacyCamera && version >= 3;
   const canExtract = !apparel.legacyCamera && version >= 8;

@@ -196,7 +196,9 @@ export const garmentInputs = (form: Form) =>
       : [],
   );
 export const sizePhotoId = (form: Form) =>
-  form.apparel.legacyCamera ? idsFor(form, 'product')[0] : garmentCoverId(garmentInputs(form));
+  form.apparel.legacyCamera
+    ? idsFor(form, 'product')[0]
+    : garmentCoverId(garmentInputs(form), garmentVersion(form));
 export const usesPhoto = (form: Form, p: Photo) =>
   p.purpose !== 'excluded' &&
   (p.role !== 'background' || (form.set.mode === 'custom' && form.set.source === 'background'));

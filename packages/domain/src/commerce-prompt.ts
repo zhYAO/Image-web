@@ -121,8 +121,8 @@ export function compileCommerceSlot(
       return checkLength([
         '两张照片是同一件商品。第1张实拍核对商品身份、结构、数量、色泽、标识和磨损。第2张只用于核对机位与比例。保持第2张的水平视线、外轮廓宽高比、底宽、上沿窄度和部件朝向，不折中两个拍摄角度。',
         photo,
-        cover?.styling?.version === 11
-          ? '在'+roomName(slot.shoot.environment,true)+'重新布景与布光，画面中必须看得见上述新场地的特征。第2张的背景、台面、摆位和阴影全部舍弃。机身保持水平，只后移相机。将实物轮廓等比缩小，逐一核对上沿、腰身和底部相对总高的宽度，不能把实物拉长或收细。只拍一件，不拼贴。'
+        cover?.styling?.version === 11 || cover?.styling?.version === 12
+          ? '在'+roomName(slot.shoot.environment,true,cover.styling.version === 12)+'重新布景与布光，画面中必须看得见上述新场地的特征。第2张的背景、台面、摆位和阴影全部舍弃。机身保持水平，只后移相机。将实物轮廓等比缩小，逐一核对上沿、腰身和底部相对总高的宽度，不能把实物拉长或收细。只拍一件，不拼贴。'
           : '按本张要求重新布景与布光，只后移相机扩大景别，不升高机位。舍弃第2张的背景、台面、构图、摆位和阴影。只拍一件商品，不拼贴。',
       ].join('\n'),slot.role);
     if (!apparel && (slot.shoot?.styling?.version ?? 0) >= 2)

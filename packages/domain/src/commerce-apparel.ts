@@ -77,10 +77,11 @@ export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema
 // 15 frames separate hems on side flat lays and preserves the visible width of the detail field.
 // 16 sends only a bound extract and the optional logo to its focused macro.
 // 17 disambiguates button placement and fastening on patterned outfits.
-// 19 adds independent confirmation of structure even on an unprinted garment.
 // 18 keeps the observed face independent of how the garment was photographed.
-export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing', 'clear']);
-export const GARMENT_PHOTO_VERSION = 19;
+// 19 adds independent confirmation of structure even on an unprinted garment.
+// 20 separates print and construction evidence on worn views.
+export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing', 'clear', 'complete']);
+export const GARMENT_PHOTO_VERSION = 20;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -102,6 +103,7 @@ export const garmentPresentationSchema = z
       16,
       17,
       18,
+      19,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),
@@ -127,6 +129,7 @@ export const garmentPresentationSchema = z
       if (
         version < 18 ||
         (version < 19 && photo.detailState === 'clear') ||
+        (version < 20 && photo.detailState === 'complete') ||
         photo.extract ||
         photo.view === 'detail' ||
         (photo.onBody && (photo.view === 'auto' || photo.view === 'worn'))
@@ -143,6 +146,33 @@ export type GarmentView = z.infer<typeof garmentViewSchema>;
 export type GarmentShot = (typeof APPAREL_AI)[number];
 
 type SourcePhoto = GarmentPresentation['inputs'][number];
+export function garmentPrintConfirmed(photo: Pick<SourcePhoto, 'detailState'>) {
+  return photo.detailState === 'print' || photo.detailState === 'complete';
+}
+
+export function garmentStructureConfirmed(photo: Pick<SourcePhoto, 'detailState'>) {
+  return photo.detailState === 'clear' || photo.detailState === 'complete';
+}
+
+// Only named, matching full views can supply complementary evidence.
+// An unspecified worn view, crop or opposite side cannot fill a gap.
+export function sameGarmentFace(first: SourcePhoto, other: SourcePhoto) {
+  return (
+    (first.view === 'front' || first.view === 'back' || first.view === 'side') &&
+    first.view === other.view &&
+    first.sideFacing === other.sideFacing &&
+    !first.extract &&
+    !other.extract
+  );
+}
+
+export function garmentPrintSource(p: GarmentPresentation, index: number) {
+  const selected = p.inputs[index]!;
+  if (garmentPrintConfirmed(selected)) return index;
+  if (p.version < 20) return -1;
+  return p.inputs.findIndex((photo) => sameGarmentFace(selected, photo) && garmentPrintConfirmed(photo));
+}
+
 export function wornPhoto(photo: SourcePhoto) {
   return photo.view === 'worn' || !!photo.onBody;
 }
@@ -174,7 +204,14 @@ export function garmentGap(p: GarmentPresentation) {
   );
   if (i < 0) return;
   const part = p.inputs[i]!.detailState === 'partial-print' ? '印花被挡住或未拍全' : '关键部位看不清';
-  return '图 ' + (i + 1) + ' 的' + part + '。请补拍同款同色同面的清晰全貌，替换或移除这张图。';
+  return (
+    '图 ' +
+    (i + 1) +
+    ' 的' +
+    part +
+    '。请补拍同款同色同面的清晰全貌，替换或移除这张图。' +
+    (p.version >= 20 ? '补拍后请重新核对视图、标注和仍适用的遮挡说明。' : '')
+  );
 }
 
 // The full brief stays ordered for ownership, re-editing and comparison.

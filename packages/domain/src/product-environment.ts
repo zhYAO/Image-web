@@ -115,7 +115,8 @@ const lightShift: Record<Look, number> = {
 
 // The planner already takes the photo and competing drafts into account.
 // A second per-photo permutation would alias distinct reservations.
-export function roomName(environment: number, series = false) {
+export function roomName(environment: number, series = false, physical = false) {
+  if (physical) return physicalSets[environment]!.name;
   return series ? sets[environment]![1][0] : rooms[environment]![0];
 }
 
@@ -286,6 +287,63 @@ const coverSurfaces: Partial<Record<number, string>> = {
   14: '水庭边缘的深色陶瓷面',
 };
 
+// Each reservation must read as a different location at thumbnail size.
+// Keep the sold numbers and families. Wide shots need a real junction and
+// depth cue, while a negative-space shot only uses the edge by the subject.
+const locations: readonly [wide: string, edge: string][] = [
+  [
+    '厚纸拱带一端落在底纸，另一端从远处穿回，拱洞里看见第二层色纸，切边有窄投影',
+    '拱形纸带的切边和月牙形投影',
+  ],
+  [
+    '斜立的矩形丝网框露出包边和细网格，后方大幅叶脉投影越过框边，框与墙之间有距离',
+    '一角网框和横跨框沿的叶脉投影',
+  ],
+  [
+    '两块整幅拉丝铝板折成立角，清楚露出竖直接缝和底面交点，一面大块柔亮，另一面暗，斜向金属高光只出现一次，表面不映出商品副本',
+    '一亮一暗两片拉丝铝板交接的折线',
+  ],
+  [
+    '粗糙岩壁的横断面向下落入远处海湾，窄海平线和一段白浪留在画角，实物落在干燥的砂岩平面',
+    '岩层断口外一线海色',
+  ],
+  [
+    '两片通透的街廊玻璃错开，边缘有折射，能透过近处玻璃看到远方楼群天际线，无字无人',
+    '错位玻璃边缘折射的远楼轮廓',
+  ],
+  ['木格长廊沿一侧向远处收拢，近处看见木梁榫接和年轮，斜阳透过格栅落在木地板', '带年轮的方木端面和格栅投影'],
+  [
+    '厚绒侧幕从台口退开，舞台后方没入暗处，脚下椭圆光区被舞台前沿截断，深褶有清楚的绒毛质感',
+    '厚绒幕褶皱与一段聚光弧边',
+  ],
+  ['陶土拱门的厚内壁一明一暗，门外有高亮天空，弧形门影落在质朴庭院的地面', '半个陶拱内壁和弧形门影'],
+  [
+    '跑道弯线从近处画角引向空旷运动场，环形看台的宽台阶从低到高退远，无数字无标志',
+    '橡胶跑道的无字弯线和一角看台',
+  ],
+  ['有板缝的木栈道通向带雾树林，前景保留斑驳树影，远处树干浓淡错落', '木板接缝上的斑驳树影'],
+  ['桥墩在后方立入河面，连续石桥拱洞与水中倒影合为椭圆，商品放在干燥的岸边', '河岸远处一孔石桥及其倒影'],
+  ['通高天井上方三角钢桁架连接菱形天窗，清晰的梁影从远墙转折到地面', '桁架连接点和一块三角天光'],
+  ['两层薄纱从高处斜垂至地，前层清晰的织纹和缝边透出后一层窗光，纱边让开商品', '透过斜垂薄纱缝边的一束窗光'],
+  [
+    '大块方形釉砖由墙面转到地面，错层处露出圆润釉边、凹入的细砖缝和一小块瓷面反光',
+    '一角方形釉砖与凹入的十字接缝',
+  ],
+  ['低处水庭与干燥展面由狭长池沿分开，远墙上有清晰的曲线水纹反光，商品不沾水', '池沿上方弯曲的水纹反光'],
+  [
+    '红褐色砖墙错砌出阶梯状屋顶，内凹窗洞露出厚窗台和深色侧壁，屋顶外看到城市天空',
+    '错砌砖墙的锯齿轮廓和内凹窗影',
+  ],
+];
+const physicalSets = sets.map(([, [name, , , base], , landmark], i) => {
+  const [wide, edge] = locations[i]!;
+  const original = { name, wide, edge, landmark, surface: coverSurfaces[i] ?? base };
+  if (i === 2) return { ...original, name: '拉丝铝折角', landmark: wide, surface: '低反光拉丝铝板' };
+  if (i === 13) return { ...original, name: '错层釉砖', landmark: wide, surface: '浅色方形手工釉砖' };
+  if (i === 15) return { ...original, name: '错砌砖楼', landmark: wide, surface: '平整细砂砖面' };
+  return original;
+});
+
 const negativeLights = [
   '侧逆光勾出实物一侧，留白处渐暗，正面柔和补光，不能形成剪影',
   '窄幅顶光只照亮肩部轮廓，暗部保留细节，净空侧只有均匀底色',
@@ -306,17 +364,24 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
   const i = shot.environment;
   const series = usesRoomSeries(shot.styling!.version);
   const stagedCover = usesStagedCover(shot.styling!.version) && shot.staging?.kind === 'signature';
-  const [, pieces, alternate, landmark] = sets[i]!;
-  const [name, close, wide, base] = series ? pieces : rooms[i]!;
+  const [, pieces, alternate, legacyLandmark] = sets[i]!;
+  const [legacyName, close, legacyWide, base] = series ? pieces : rooms[i]!;
+  const location = shot.styling!.version === 12 ? physicalSets[i] : undefined;
+  const { name, wide, landmark } = location ?? {
+    name: legacyName,
+    wide: legacyWide,
+    landmark: legacyLandmark,
+  };
   // In practice unrelated locations converged on a grey stone plinth.
   // Ground a new cover on its own set. Keep the earlier material rotation
   // for secondary views and receipts already sold.
   const surface =
-    stagedCover && shot.styling!.version === 11
+    location?.surface ??
+    (stagedCover && shot.styling!.version === 11
       ? (coverSurfaces[i] ?? base)
       : series && (shot.surface + lightShift[look]) % 3 === 1
         ? alternate
-        : base;
+        : base);
   const axis = shot.staging?.axis;
   const clearance =
     axis === 'horizontal'
@@ -332,7 +397,9 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
         ? '。实物在清晰中景，前后景从其轮廓外延伸，利用远近层次交代尺度，保持真实宽高比例'
         : '。商品在中景，前景只占画角，不遮挡实物。近大远小的尺度和透视连续')
     : balance
-      ? '只取' + name + '的光影，实物与大片净空分居两侧，明暗分界沿外轮廓经过，空白侧没有实体陈设'
+      ? location
+        ? location.edge + '只出现在商品同侧的边缘，保持实物轮廓清楚，对侧整片净空，只有均匀柔和的底色'
+        : '只取' + name + '的光影，实物与大片净空分居两侧，明暗分界沿外轮廓经过，空白侧没有实体陈设'
       : stagedCover
         ? landmark +
           '。这处实景结构在商品旁占约四分之一画面，缩小仍可辨认，边缘和明暗层次清楚。留在轮廓外，不遮挡实物'
@@ -346,7 +413,7 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
       '。布景用' +
       colors[(i + lightShift[look]) % colors.length] +
       '，实物保持本色，接触阴影从实际着地点生根。' +
-      (stagedCover && shot.styling!.subject === 'unknown'
+      ((stagedCover || location) && shot.styling!.subject === 'unknown'
         ? '布景与商品分开，只有原图的商品是主体，保留原有材质与所有可见部件'
         : subject),
     surface,

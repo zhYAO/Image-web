@@ -7,6 +7,8 @@ export interface ProviderReference {
 }
 
 export interface ProviderImageInput {
+  // Internal worker choice. Never read this from a prompt or client params.
+  canvas?: '1056x1408';
   aspectRatio: ImageAspectRatio;
   model: string;
   prompt: string;
@@ -79,8 +81,8 @@ function providerHttpError(status: number, body: unknown) {
   );
 }
 
-export type OpenAiImageSize = '1024x1024' | '1024x1536' | '1536x1024';
-export function resolveOpenAiImageSize(input: Pick<ProviderImageInput, 'aspectRatio' | 'targetWidth' | 'targetHeight'>): {
+export type OpenAiImageSize = '1024x1024' | '1024x1536' | '1536x1024' | '1056x1408';
+export function resolveOpenAiImageSize(input: Pick<ProviderImageInput, 'aspectRatio' | 'targetWidth' | 'targetHeight' | 'canvas'>): {
   size: OpenAiImageSize;
   width: number;
   height: number;
@@ -99,6 +101,9 @@ export function resolveOpenAiImageSize(input: Pick<ProviderImageInput, 'aspectRa
     if (input.targetWidth! > input.targetHeight!) return { size: '1536x1024', width: 1536, height: 1024 };
     if (input.targetHeight! > input.targetWidth!) return { size: '1024x1536', width: 1024, height: 1536 };
     return { size: '1024x1024', width: 1024, height: 1024 };
+  }
+  if (input.canvas === '1056x1408' && input.aspectRatio === '3:4') {
+    return { size: '1056x1408', width: 1056, height: 1408 };
   }
   switch (input.aspectRatio) {
     case '1:1':
@@ -209,6 +214,20 @@ function photoComplexity(input: ProviderImageInput) {
   if (role === '使用场景图' || role === '使用效果图') return 'medium';
 }
 
+// A provider may return a different raster for a custom request. Read only
+// the PNG signature and the IHDR prefix. A bad header must not cause a retry.
+function pngDimensions(image: string) {
+  try {
+    const header = atob(image.slice(0, 32));
+    if (header.length !== 24 || header.slice(0, 16) !== '\x89PNG\r\n\x1a\n\0\0\0\rIHDR') return;
+    const view = new DataView(Uint8Array.from(header, c => c.charCodeAt(0)).buffer);
+    const width = view.getUint32(16), height = view.getUint32(20);
+    if (width && height && width <= 8192 && height <= 8192) return { width, height };
+  } catch {
+    return;
+  }
+}
+
 export async function generateOpenAiImage(
   input: ProviderImageInput,
   apiKey: string,
@@ -303,7 +322,8 @@ export async function generateOpenAiImage(
     providerRequestId: requestId,
     providerUsage,
   };
-  if (providerUsage.resolvedModel && providerUsage.providerRequestId) {
+  const measured = geometry.size === '1056x1408' ? pngDimensions(image) : geometry;
+  if (measured && providerUsage.resolvedModel && providerUsage.providerRequestId) {
     result.metering = {
       source: 'provider_response',
       model: input.model,
@@ -311,8 +331,8 @@ export async function generateOpenAiImage(
       providerRequestId: providerUsage.providerRequestId,
       generatedImages: 1,
       inputReferences: input.references.length,
-      outputWidth: geometry.width,
-      outputHeight: geometry.height,
+      outputWidth: measured.width,
+      outputHeight: measured.height,
     };
   } else {
     result.meteringIssue = 'provider_usage_unverified';

@@ -12,7 +12,7 @@ import {
 import { type Form, type Change, usesPhoto } from './draft';
 import { cameraScope, usesDraftScenes, shootText } from './plans';
 import { numberOf } from './tools';
-import { primaries } from './groups';
+import { freshSet, primaries } from './groups';
 import type { useSampleReports } from './useSampleReports';
 import s from './workbench.module.css';
 
@@ -99,6 +99,7 @@ export function DirectionReview({
     root.key,
     report?.recent,
     report?.usedScenes,
+    freshSet(form),
   );
   const next = choices.find((v) => v !== d?.variant);
   const automatic = plan?.slots.find(

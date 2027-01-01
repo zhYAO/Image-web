@@ -1,4 +1,9 @@
-import { wornPhoto, type GarmentPresentation, type GarmentShot } from './commerce-apparel';
+import {
+  garmentPrintSource,
+  wornPhoto,
+  type GarmentPresentation,
+  type GarmentShot,
+} from './commerce-apparel';
 import type { RetouchEdition } from './commerce-retouch';
 import { accessories, design } from './garment-retouch';
 
@@ -21,7 +26,7 @@ export function wornSetup(
 ) {
   if (p.version < 18 || (id !== 'hero' && id !== 'angles') || subject?.motion) return;
   const source = p.inputs[index]!;
-  const printed = source.detailState === 'print';
+  const printed = garmentPrintSource(p, index) >= 0;
   const ambiguous = wornPhoto(source) || source.view === 'auto';
   const wrap = (kind === 'dress' || kind === 'auto') && /纱丽|纱莉|\b(?:sari|saree)\b/iu.test(name);
   const trousers = subject?.trousers && (!edition || edition >= 9);

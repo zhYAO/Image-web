@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { readDeliverySource } from '@/server/commerce/export-source';
+import { readDeliverySource, discardDeliverySource, renderDeliveryProof } from '@/server/commerce/export-source';
 
 function setup() {
   const asStream = vi.fn(async () => ({
@@ -163,4 +163,67 @@ describe('bounded apparel photo transfers', () => {
       expect(stream).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe('native private proof reuse', () => {
+  const painted = (n: number) => ({ bytes: new Uint8Array([n]), width: 1, height: 1 });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+  it('shares matching work and just one recent proof without extending its lifetime', async () => {
+    vi.useFakeTimers();
+    vi.stubEnv('ZIMAGE_BACKEND','native');
+    const {read}=setup();
+    const source=await read();
+    const render=vi.fn(async () => painted(1));
+    const proof=(key='a')=>renderDeliveryProof(source, key, render);
+    const results=await Promise.all(Array.from({length:5},()=>proof()));
+    expect(new Set(results).size).toBe(1);
+    expect((await proof()).bytes[0]).toBe(1);
+    expect(render).toHaveBeenCalledTimes(1);
+    await proof('other');
+    await proof();
+    expect(render).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(9200);
+    await proof();
+    expect(render).toHaveBeenCalledTimes(4);
+    discardDeliverySource(source);
+  });
+  it('separates owners and replacements even when the render options match', async () => {
+    vi.stubEnv('ZIMAGE_BACKEND','native');
+    const {read}=setup();
+    const a=await read(), b=await read('private', 'second-'+crypto.randomUUID());
+    const render=vi.fn(async ()=>painted(1));
+    await Promise.all([renderDeliveryProof(a,'fit',render),renderDeliveryProof(b,'fit',render)]);
+    expect(render).toHaveBeenCalledTimes(2);
+    let done!: (value: ReturnType<typeof painted>) => void;
+    const old=renderDeliveryProof(a,'new',()=>new Promise(resolve=>{done=resolve}));
+    discardDeliverySource(a);
+    const fresh=await read();
+    await renderDeliveryProof(fresh,'new',render);
+    done(painted(2));
+    await old;
+    expect((await renderDeliveryProof(fresh,'new',render)).bytes[0]).toBe(1);
+    expect(render).toHaveBeenCalledTimes(3);
+    discardDeliverySource(fresh);
+    discardDeliverySource(b);
+  });
+  it('never pins a failed or oversized render and never caches other backends',async()=>{
+    const {read}=setup();
+    const a=await read();
+    const render=vi.fn(async()=>painted(1));
+    vi.stubEnv('ZIMAGE_BACKEND','supabase');
+    await renderDeliveryProof(a,'key',render);
+    await renderDeliveryProof(a,'key',render);
+    expect(render).toHaveBeenCalledTimes(2);
+    vi.stubEnv('ZIMAGE_BACKEND','native');
+    render.mockRejectedValueOnce(new Error('busy'));
+    await expect(renderDeliveryProof(a,'key',render)).rejects.toThrow('busy');
+    render.mockResolvedValueOnce({...painted(1),bytes:new Uint8Array(4*1024*1024+1)});
+    await renderDeliveryProof(a,'key',render);
+    await renderDeliveryProof(a,'key',render);
+    expect(render).toHaveBeenCalledTimes(5);
+    discardDeliverySource(a);
+    await renderDeliveryProof(a,'key',render);
+    await renderDeliveryProof(a,'key',render);
+    expect(render).toHaveBeenCalledTimes(7);
+  });
 });

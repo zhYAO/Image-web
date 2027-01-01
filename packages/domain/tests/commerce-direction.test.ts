@@ -481,6 +481,140 @@ describe('product staging after the seller opts into a new shoot', () => {
     tampered.retouch!.guideSlotIds.unshift(p.slots[1]!.id);
     expect(commercePlanSchema.safeParse(tampered).success).toBe(false);
   });
+  it('varies plausible sets for equal low bits and respects material, exclusions and recent usage', () => {
+    const swatches = Array.from({ length: 16 }, (_, i) => ({
+      ...warm,
+      palette: ['8c403' + i.toString(16)],
+    }));
+    const shapes = swatches.map((_, i) => ({
+      ...warm,
+      structure: i.toString(16) + warm.structure.slice(1),
+    }));
+    for (const samples of [swatches, shapes]) {
+      const legacy = samples.map((sample) => candidateDirections(sample, '', 'abc')[0]);
+      expect(new Set(legacy).size).toBe(1);
+      const picks = samples.map((sample) => candidateDirections(sample, '', 'abc', [], [], true)[0]);
+      expect(new Set(picks).size).toBe(4);
+      for (const sample of samples)
+        for (const [clue, choices] of [
+          ['透明玻璃', [6, 5, 12]],
+          ['运动鞋', [8, 3, 9]],
+          ['腕表', [2, 6, 11]],
+        ] as const) {
+          const sequence = candidateDirections(sample, clue, 'abc', [], [], true);
+          expect(choices).toContain(sequence[0]);
+          expect(candidateDirections(sample, clue, 'def', [], [], true)).toEqual(sequence);
+          const fresh = candidateDirections(sample, clue, 'abc', [sequence[0]!], [sequence[1]!], true);
+          expect(fresh).not.toContain(sequence[0]);
+          expect(fresh[0]).toBe(sequence[2]);
+        }
+    }
+  });
+  it('does not infer materials from excluded props, camera directions or decorations', () => {
+    const choose = (description: string) => candidateDirections(warm, description, 'abc', [], [], true);
+    for (const text of [
+      '运动鞋，不要玻璃道具',
+      '运动鞋，镜头拉近',
+      '运动鞋，背景用玻璃',
+      '运动鞋，表带图案',
+      '运动鞋，avoid glass',
+    ]) {
+      expect(choose(text), text).toEqual(choose('运动鞋'));
+    }
+    expect(choose('sunglasses')).toEqual(choose(''));
+  });
+  it('stages a diagonal sample without using elevated-rim camera correction or changing a locked view', () => {
+    const diagonal: SampleProfile = { ...warm, upperArc: true, geometry: { axis: 'diagonal', busy: false } };
+    const settings = { styling: 12, perspective: 3, variant: 3, avoidScenes: [] } as const;
+    const free = stage('', diagonal, { ...settings, avoidScenes: [] });
+    expect(free.slots[0]!.shoot!.styling?.version).toBe(12);
+    expect(free.slots.every((s) => !s.shoot?.perspective)).toBe(true);
+    expect(retouchRoute(free, 'first').guided).toEqual([]);
+    for (const i of [0, 2, 4]) {
+      expect(prompt(free, i)).toContain('保持物体本身的姿态与透视');
+      expect(shotCamera(free.brief, free.slots[i]!, free.slots).expectedAxis).toBeUndefined();
+      expect(prompt(free, i)).not.toMatch(/十分之一|杯盖上表面|相机正上方/);
+    }
+    for (const [words, photo] of [
+      ['保持原角度', diagonal],
+      ['', { ...diagonal, geometry: { axis: 'diagonal' as const, busy: true } }],
+    ] as const) {
+      const old = stage(words, photo, { ...settings, styling: 11, avoidScenes: [] });
+      const next = stage(words, photo, { ...settings, avoidScenes: [] });
+      expect(prompt(next, 0)).toEqual(prompt(old, 0));
+    }
+  });
+  it('assigns different physical structures to covers, wide scenes and negative space on v12', () => {
+    const names = new Set<string>();
+    const wide = new Set<string>();
+    const balance = new Set<string>();
+    const surfaces = new Set<string>();
+    for (let variant = 0; variant < 16; variant++) {
+      const p = stage('', warm, { styling: 12, perspective: 2, variant, avoidScenes: [] });
+      const old = stage('', warm, { styling: 11, perspective: 2, variant, avoidScenes: [] });
+      expect(p.slots.map((slot) => slot.shoot?.styling?.version)).toEqual([12, 3, 12, 8, 12]);
+      expect(p.slots.map((slot) => slot.shoot?.environment)).toEqual(
+        old.slots.map((slot) => slot.shoot?.environment),
+      );
+      for (const i of [1, 3]) expect(prompt(p, i)).toBe(prompt(old, i));
+      const [cover, , context, , space] = p.slots.map((s) => shotCamera(p.brief, s, p.slots).art);
+      names.add(cover!.name);
+      surfaces.add(cover!.surface);
+      wide.add(context!.scene.split('。')[0]!);
+      balance.add(space!.scene.split('。')[0]!);
+      expect(space!.scene).toContain('净空');
+      expect(context!.scene).toContain('中景');
+      expect(context!.scene).not.toContain('百叶');
+      for (const i of [0, 2, 4]) expect(prompt(p, i)).not.toContain('undefined');
+      if (p.slots[2]!.shoot?.environment === 2) {
+        expect(context!.scene).toMatch(/拉丝.*折/);
+        expect(context!.scene).toContain('接缝');
+        expect(prompt(old, 2)).toContain('百叶');
+      }
+      if (variant === 13) expect(cover!.scene).toContain('釉砖');
+      if (variant === 15) expect(cover!.scene).toContain('砖');
+      expect(retouchRoute(p, 'first').guided).toEqual([]);
+    }
+    for (const seen of [names, wide, balance, surfaces]) expect(seen.size).toBe(16);
+  });
+  it('preserves only the verified high-to-level projection on new full views', () => {
+    const p = stage(
+      '',
+      { ...warm, upperArc: true },
+      { styling: 12, perspective: 3, variant: 0, avoidScenes: [] },
+    );
+    const preview = retouchPreview(p, 'first');
+    expect(preview.retouch!.guideSlotIds).toEqual([p.slots[2]!.id, p.slots[4]!.id]);
+    const result = applyRetouch(preview, {
+      taskId: crypto.randomUUID(),
+      revision: 1,
+      generationId: crypto.randomUUID(),
+      selectionVersion: 1,
+      referenceId: crypto.randomUUID(),
+    });
+    for (const i of [2, 4]) {
+      const s = result.slots[i]!;
+      const request = prompt(result, i);
+      expect(request).toContain('第2张只用于核对机位与比例');
+      expect(request).toContain('实物轮廓等比缩小');
+      expect(request).toContain(shotCamera(result.brief, s, result.slots).art.name);
+      expect(request).toContain('十分之一');
+    }
+    for (const i of [1, 3]) expect(prompt(result, i)).not.toContain('第2张只用于核对机位与比例');
+    for (const text of [
+      '纯白背景',
+      '只换背景',
+      '保持原角度',
+      '平铺',
+      '不要布景',
+      '原图角度',
+      '指定背景为黑色',
+    ]) {
+      const fixed = stage(text, warm, { styling: 12, perspective: 3 });
+      expect(prompt(fixed, 0), text).not.toContain('实景结构');
+      expect(retouchRoute(fixed, 'first').guided).not.toContain(fixed.slots[2]!.id);
+    }
+  });
   it('separates a level scene from a high projection and keeps the cover on its own surface', () => {
     const options = { styling: 11, perspective: 3, variant: 9, avoidScenes: [] } as const;
     const plan = (photo: SampleProfile) => stage('', photo, { ...options, avoidScenes: [] });

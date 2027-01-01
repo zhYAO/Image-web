@@ -70,6 +70,47 @@ afterEach(() => {
 });
 
 describe('V2.1 manual delivery', () => {
+  it('avoids focus controls only for a verified unchanged v20 export, never by model name alone', () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['outfit'];
+    d.photos[0]!.garmentView = 'back';
+    const { task, gateway, submit } = setup(completed(d));
+    const item = delivery.outputsOf(task)[0]!;
+    const source = { digest: 'a'.repeat(64), structure: 'b'.repeat(128), texture: '1'.repeat(64), edges: [] };
+    const onFrame = vi.fn(), download = vi.fn();
+    const show = (digest: string) => (
+      <Viewer {...{task, gateway, onFrame, download}} items={[{...item,
+        frame: { fit:'cover', x:0.5, y:0.5 },
+        proof: { blob:new Blob(['png']), inspection: { version: 1, source, final: { ...source, digest } } },
+      }]} initial={item.id} close={vi.fn()} busy={false} />
+    );
+    const view=render(show(source.digest));
+    expect(screen.getByText(/原画布与成品画幅一致/)).toBeVisible();
+    expect(screen.queryByRole('slider', {name:'垂直焦点'})).toBeNull();
+    view.rerender(show('c'.repeat(64)));
+    expect(screen.getByRole('slider', {name:'垂直焦点'})).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+  it('only warns about cropped macro edges when the proof actually changes pixels', () => {
+    const d = draft('apparel-catalog');
+    d.apparel.selected = ['fabric'];
+    d.photos[0]!.garmentView = 'front';
+    const { task, gateway, submit } = setup(completed(d));
+    const item = delivery.outputsOf(task)[0]!;
+    const source = { digest: 'a'.repeat(64), structure: 'b'.repeat(128), texture: '1'.repeat(64), edges: [] };
+    const show = (digest: string) => (
+      <Viewer task={task} gateway={gateway} download={vi.fn()} onFrame={vi.fn()} items={[{...item,
+        frame: { fit:'detail' },
+        proof: { blob:new Blob(['png']), inspection: { version: 1, source, final: { ...source, digest } } },
+      }]} initial={item.id} close={vi.fn()} busy={false} />
+    );
+    const view = render(show(source.digest));
+    expect(screen.queryByText(/两端各裁/)).toBeNull();
+    expect(screen.getByText(/原画布与成品画幅一致/)).toBeVisible();
+    view.rerender(show('d'.repeat(64)));
+    expect(screen.getByText(/两端各裁/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('reports a reproducible crop and keeps raw comparison separate from the download choice', () => {
     const d = draft('apparel-catalog');
     d.apparel.selected = ['outfit'];
