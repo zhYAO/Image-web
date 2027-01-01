@@ -1,4 +1,5 @@
 import {
+  coloredNight,
   rankedDirections,
   sceneFamilies,
   sequenceOf,
@@ -91,9 +92,29 @@ export function recentStudioRooms(form: Form, root: Photo) {
   return selected ? [...new Set([...selected, ...(recent ?? [])])] : recent;
 }
 
+export function nightStudio(form: Form, root: Photo) {
+  return (
+    freshStudio(form) &&
+    form.set.mode === 'compact' &&
+    form.creativeMain !== false &&
+    (!form.orientation || form.orientation === 'auto') &&
+    !form.alternatives &&
+    !form.set.edits.compact.some((s) => s.trim()) &&
+    !form.description.trim() &&
+    !root.facts?.trim() &&
+    root.role === 'product' &&
+    !root.view &&
+    !root.region &&
+    (root.pieces ?? 1) === 1 &&
+    !form.photos.some((p) => (p.bindTo === root.key || p.role !== 'product') && usesPhoto(form, p)) &&
+    coloredNight(root.report?.profile)
+  );
+}
+
 // A white cover locks only its own background. Avoid unsuitable sets on
 // the remaining shots without spending a preferred location on white.
-export function setSceneFit(form: Form, fit?: SceneFit): SceneFit | undefined {
+export function setSceneFit(form: Form, fit?: SceneFit, root?: Photo): SceneFit | undefined {
+  if (fit && root && nightStudio(form, root)) return { ...fit, night: true };
   if (form.creativeMain !== false) return fit;
   return fit?.avoidTrack ? { preferred: [], avoidTrack: true } : undefined;
 }
@@ -509,7 +530,7 @@ export function splitProducts(form: Form): Form[] {
       p.report?.earlierPositions,
       p.report?.otherPositions,
       !custom,
-      setSceneFit(form, ranks.fit),
+      setSceneFit(form, ranks.fit, p),
       recentStudioRooms(form, p),
     );
     reserved.set(p.key, best.order);

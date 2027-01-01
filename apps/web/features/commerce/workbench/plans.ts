@@ -42,6 +42,7 @@ import {
   allocateScenes,
   freshSet,
   freshStudio,
+  nightStudio,
   recentStudioRooms,
   groupProblem,
   needsSplit,
@@ -326,7 +327,7 @@ function automaticDirection(
           root.report?.otherPositions,
           freshStudio(draft) ||
             (!!otherDraftScenes?.length && freshSet(draft) && draft.creativeMain !== false),
-          setSceneFit(draft, ranks.fit),
+          setSceneFit(draft, ranks.fit, root),
           rooms,
           resize,
         )
@@ -570,7 +571,12 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       draft.creativeMain !== false &&
       ((draft.orientation && draft.orientation !== 'auto') ||
         productOrientation(plan.brief.description ?? ''));
-    const initialStudio = automaticSet ? (freshStudio(draft) ? (directed ? 13 : 12) : 5) : 3;
+    const freshEdition = directed
+      ? 13
+      : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
+        ? 14
+        : 12;
+    const initialStudio = automaticSet ? (freshStudio(draft) ? freshEdition : 5) : 3;
     const archivedStudio =
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)

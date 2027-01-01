@@ -403,6 +403,21 @@ describe('product staging after the seller opts into a new shoot', () => {
       '1cb4961d7b32f3a144ec680b57da8f4d5cef9094c32df2c887b27598bea6f42c',
     );
   });
+  it('freezes the rendered instructions and cameras of earlier daytime and night sets', () => {
+    const prior = ([10, 11, 12, 13] as const).flatMap((styling) =>
+      [warm, dark, bright].flatMap((input) => {
+        const order = stage(styling === 13 ? '白色运动鞋，保持鞋头向右' : '', input, {
+          styling,
+          perspective: 2,
+          variant: 13,
+        });
+        return order.slots.map((slot, i) => [slot.shoot, prompt(order, i)]);
+      }),
+    );
+    expect(createHash('sha256').update(JSON.stringify(prior)).digest('hex')).toBe(
+      '9c9dc9809c8c3a149cec154186ff333218cc36e36b98569d1dac38533aaf813b',
+    );
+  });
   it('keeps both paid projection choices with the original ninth studio', () => {
     const previous = ([1, 2] as const).map((perspective) => {
       const order = stage('', warm, { styling: 9, perspective, variant: 5 });

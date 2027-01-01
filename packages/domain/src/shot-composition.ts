@@ -458,12 +458,13 @@ export function composeFrame(
     { kind } = stage;
   const { text, positive, specific, preserve, explicit, cue } = options;
   const series = usesRoomSeries(shot.styling?.version);
+  const nightSet = shot.styling?.version === 14;
   const stagedCover = usesStagedCover(shot.styling?.version) && kind === 'signature';
   const lock = cameraConstraints(text);
   // Four roles recur every fourth clone. Advance one camera when the
   // reference list crosses sixteen without renumbering retained slots.
   const n = compositionNumber(shot);
-  const side = n & 4 ? '右' : '左';
+  const side = (nightSet ? shot.environment % 2 : n & 4) ? '右' : '左';
   const cluster = (shot.pieces ?? 1) > 1 || shot.views.some((v) => v.role === 'member');
   const ownFrame = !!specific && (proofOfPosition.test(specific) || lock.position || lock.size || lock.angle);
   const macro =
@@ -473,7 +474,8 @@ export function composeFrame(
     (closeUp.test(positive) ||
       (!ownFrame && !options.landmark && !lock.frame && !lock.size && !lock.position && kind === 'study'));
   const fixed = lock.frame || ownFrame;
-  const keepSlant = shot.styling?.version === 12 && stage.axis === 'diagonal' && !fixed && !macro;
+  const keepSlant =
+    (shot.styling?.version === 12 || nightSet) && stage.axis === 'diagonal' && !fixed && !macro;
   const exactAngle = preserve || lock.angle || cluster || keepSlant;
   const main = stage.axis === 'diagonal' && !exactAngle && !fixed && !lock.position && !lock.size && !macro;
   const expectedAxis =
@@ -541,6 +543,14 @@ export function composeFrame(
   } else {
     switch (kind) {
       case 'signature':
+        if (nightSet) {
+          view('中长焦对准实物可见面，保持真实承重面');
+          size('完整实物最长边占画幅约' + (shot.environment & 2 ? '三分之二' : '四分之三'));
+          place('实物中轴在画面从左数' + (side === '右' ? '六' : '四') + '成处，布景从另一侧入画');
+          add('焦点落在实物，接触阴影从底缘生根');
+          focus ||= '完整外形与比例';
+          break;
+        }
         if (expectedAxis === 'vertical') {
           add(
             '相机正上方俯视平铺，长轴在画面正中，两端分居正上和正下，上端和下端横坐标相同，对齐画面垂直中线',
@@ -593,6 +603,14 @@ export function composeFrame(
         focus ||= '完整外形与比例';
         break;
       case 'context':
+        if (nightSet) {
+          view('沿有实拍依据的一面退远取景，后景结构清楚可辨');
+          size('完整商品最长边占画幅约四成');
+          place('实物落在' + side + '下方三分交点，另一侧展开远景');
+          add('透视统一，实物锐利，近处承托面与远处环境层次分明');
+          focus ||= '实物与周围空间的尺度关系';
+          break;
+        }
         if (series && shot.perspective) view('保持水平中长焦，以环境的前后层次扩大取景');
         if (!plane && (shot.source === 'background' || shot.source === 'custom')) {
           view(location?.far ?? (n & 4 ? '从承托面边缘的低视点向前看' : '从侧上方斜向下拍，露出大片承托面'));

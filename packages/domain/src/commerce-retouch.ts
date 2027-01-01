@@ -248,6 +248,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
   const first = mode === 'first' ? main.id : undefined;
   const sharesProjection =
     first &&
+    d.styling !== 14 &&
     usesStagedCover(studioBase(d.styling)) &&
     (d.styling === 10 || (d.inputs[0]?.profile?.upperArc && !d.inputs[0].region)) &&
     d.perspective === 3 &&

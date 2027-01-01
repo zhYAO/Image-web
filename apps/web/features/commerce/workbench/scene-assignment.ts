@@ -40,13 +40,15 @@ export function matchScenes(
   // setting number alone can still put both products on outdoor stone.
   const held = new Set(planned.map((row) => sceneFamilies[row[0]!]));
   const recent = [positions, earlier, others].map((rows) => sceneFamilies[rows[0]?.[0] ?? -1]);
-  const rotate = series && !!rooms?.length;
+  const night = series && count === 3 && fit?.night;
+  const previousFamilies = night ? rooms?.slice(0, 2).map((n) => sceneFamilies[n]) : undefined;
+  const rotate = series && (!!rooms?.length || night);
   const physical = Array.from({ length: count }, (_, i) => studioPosition(i, count));
   const otherRooms = new Set(planned.flatMap((row) => row.filter((_, i) => studioPosition(i, row.length))));
   // With ten base-six digits the aggregate is still below 6^10 * conflictWeight
   // (2.29e15). Each digit counts at most five slots. Charge a repeated family
-  // in the third-lowest digit only when adding another visible set below.
-  const repeatCost = rotate ? 36 * conflictWeight : 512;
+  // only when adding a visible set, in digit 6^5 for night, 6^2 otherwise.
+  const repeatCost = night ? 6 ** 5 * conflictWeight : rotate ? 36 * conflictWeight : 512;
   const penalty = (n: number, i: number) => {
     const family = sceneFamilies[n];
     const sameBatch = planned.some((row) => row[i] === n);
@@ -55,20 +57,37 @@ export function matchScenes(
     // Keep the earlier rules for clients without physical delivery history.
     // For a new series, even a different camera should avoid the last room.
     // Older neighboring products still affect age, after the sample's own fit.
-    const priorities = rotate
+    // Dark sets have two real locations. First protect different places
+    // across the batch and within the pair. Only then rotate through both
+    // previous families before consulting the longer position history.
+    // Keep the existing digit order for all other sets.
+    const priorities = night
       ? [
           sameBatch,
           samePosition,
-          physical[i] && rooms.includes(n),
-          prior,
-          i === 0 && family === sceneFamilies[rooms[0]!],
+          physical[i] && rooms?.includes(n),
           physical[i] && otherRooms.has(n),
+          false, // repeatCost
+          physical[i] && family && previousFamilies?.includes(family),
           i === 0 && held.has(family),
-          false, // per-family cost, known only when extending a partial assignment
+          prior,
           used.has(n),
-          i === 0 && !!fit?.preferred.length && !fit.preferred.includes(n),
+          i === 0 && !!fit.preferred.length && !fit.preferred.includes(n),
         ]
-      : [sameBatch, samePosition, prior, used.has(n), others[i]?.includes(n)];
+      : rotate && rooms
+        ? [
+            sameBatch,
+            samePosition,
+            physical[i] && rooms.includes(n),
+            prior,
+            i === 0 && family === sceneFamilies[rooms[0]!],
+            physical[i] && otherRooms.has(n),
+            i === 0 && held.has(family),
+            false, // per-family cost, known only when extending a partial assignment
+            used.has(n),
+            i === 0 && !!fit?.preferred.length && !fit.preferred.includes(n),
+          ]
+        : [sameBatch, samePosition, prior, used.has(n), others[i]?.includes(n)];
     const conflict = priorities.reduce<number>((cost, hit) => cost * 6 + (hit ? 1 : 0), 0);
     const affinity = (i === 0 ? 16 : 1) * rank.indexOf(n) + (preferred[i] === n ? 0 : 2);
     const age = recency(positions[i], n) + recency(earlier[i], n) + recency(others[i], n);

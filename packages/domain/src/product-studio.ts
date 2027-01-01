@@ -1,4 +1,4 @@
-import { roomArt, roomName } from './product-environment';
+import { nightSet, roomArt, roomName } from './product-environment';
 import { usesRoomSeries, type SampleProfile, type ShotDesign } from './commerce-direction';
 
 type Styling = NonNullable<ShotDesign['styling']>;
@@ -155,6 +155,7 @@ const purposes: Record<Subject, string> = {
   packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
 };
 export function studioName(environment: number, style: Styling) {
+  if (style.version === 14) return nightSet(environment).name;
   if (style.version === 13) return environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
   if (style.version === 7 || usesRoomSeries(style.version))
@@ -313,6 +314,10 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
     style.version >= 2 && style.subject === 'footwear'
       ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
       : purposes[style.subject];
+  if (style.version === 14) {
+    const set = nightSet(shot.environment);
+    return { ...set, scene: set.scene + '。' + subject };
+  }
   if (style.version === 13 && shot.photo) {
     const colors = coverColors[shot.photo.tone];
     const arc = shot.environment % 2;

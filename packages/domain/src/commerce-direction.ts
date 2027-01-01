@@ -104,13 +104,14 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 
 // A direction is the recipe for the set. A slot records the camera it
 // actually uses. V13 reuses V12 except for a direction-bound whole study.
 // Never count that study as a room, a macro, or a new source of perspective.
 export function studioBase(version?: z.infer<typeof studioEdition>) {
-  return version === 13 ? 12 : version;
+  // V14 changes only two dark sets. It never enables cover projection.
+  return version === 13 || version === 14 ? 12 : version;
 }
 
 export function usesStagedCover(version?: number): version is 10 | 11 | 12 {
@@ -224,7 +225,15 @@ export function physicalSet(kind?: NonNullable<ShotDesign['staging']>['kind']) {
 // without actually showing that set. Use only the paid camera recipe.
 export function studioRoom(shot?: ShotDesign) {
   if (
-    shot?.styling?.version === 12 &&
+    (shot?.styling?.version === 12 ||
+      (shot?.styling?.version === 14 &&
+        shot.mood === 'night' &&
+        shot.styling.look === 'edge' &&
+        shot.photo?.ground === 'dark' &&
+        shot.photo.edgeColors?.length &&
+        shot.orientation === 'auto' &&
+        !shot.views[0]?.view &&
+        (shot.staging?.kind === 'signature' || shot.staging?.kind === 'context'))) &&
     shot.source === 'sample' &&
     shot.staging?.revision === 4 &&
     physicalSet(shot.staging.kind) &&

@@ -297,7 +297,20 @@ function photoOrder(profile: SampleProfile, rank: number[]) {
     (profile.contrast === 'high' && [0, 2, 3, 4, 8, 10, 12].includes(n) ? 1 : 0);
   return rank.slice().sort((a, b) => score(b) - score(a));
 }
-export type SceneFit = { preferred: readonly number[]; avoidTrack: boolean };
+export type SceneFit = { preferred: readonly number[]; avoidTrack: boolean; night?: boolean };
+
+// Do not infer a colored setting from a dark subject alone. Crowded,
+// flat and slanting examples can require a specific pose or background.
+export function coloredNight(profile?: SampleProfile) {
+  return (
+    profile?.light === 'low' &&
+    profile.ground === 'dark' &&
+    profile.clarity === 'usable' &&
+    !!profile.edgeColors?.length &&
+    profile.geometry?.busy === false &&
+    (profile.geometry.axis === 'vertical' || profile.geometry.axis === 'balanced')
+  );
+}
 
 export function rankedDirections(
   profile: SampleProfile | undefined,
@@ -831,6 +844,37 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     if (f.orientation && !f.macro && !f.explicit && !f.view?.keepLight && !f.view?.fixed && !f.view?.graphic)
       styling.version = 13;
   }
+  // Re-evaluate the current slot only. A request on the wide view must
+  // neither change the purchased cover nor promote a directed close-up.
+  if (
+    d.styling === 14 &&
+    styling?.version === 3 &&
+    lockedNight &&
+    coloredNight(photo) &&
+    (kind === 'signature' || kind === 'context') &&
+    plan.scene === 'product-set' &&
+    plan.editor?.mode === 'compact' &&
+    plan.slots.length === 3 &&
+    d.creativeMain &&
+    d.keepMood &&
+    !d.manual &&
+    source === 'sample' &&
+    d.inputs.length === 1 &&
+    product[0]?.role === 'primary' &&
+    !product[0].view &&
+    !product[0].region &&
+    (d.pieces ?? 1) === 1 &&
+    !camera &&
+    freeFrame &&
+    d.orientation === 'auto' &&
+    !d.edited.includes(slot.id) &&
+    d.override?.[slot.id] === undefined &&
+    !plan.brief.description?.trim() &&
+    !plan.brief.visualStrategy?.trim() &&
+    !plan.brief.facts?.trim() &&
+    !plan.brief.sellingPoints?.trim()
+  )
+    styling.version = 14;
   if (d.styling === 6 && styling && kind === 'study') {
     const request = automaticDetailFrame(text);
     if (request !== undefined && permitsStudio(request)) {
@@ -1139,7 +1183,10 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
       frame: view.frame,
       detail: view.focus,
       // Every A+ module must use light that also works on the tabletop.
-      lighting: close?.lighting ?? adaptLighting(shot, style.lighting, view.graphic || !!slot.module),
+      lighting:
+        shot.styling?.version === 14
+          ? style.lighting
+          : (close?.lighting ?? adaptLighting(shot, style.lighting, view.graphic || !!slot.module)),
     };
     return {
       description,
@@ -1238,7 +1285,15 @@ function compileComposition(
   const visual = brief.visualStrategy?.trim();
   const keepComposition = cameraConstraints(constraints).frame;
   const direction = shot.photo;
-  const hues = { blue: '深蓝', cyan: '青色', magenta: '洋红', red: '红色', amber: '琥珀色', green: '绿色' };
+  const nightSet = shot.styling?.version === 14;
+  const hues = {
+    blue: nightSet ? '蓝色' : '深蓝',
+    cyan: '青色',
+    magenta: '洋红',
+    red: '红色',
+    amber: '琥珀色',
+    green: '绿色',
+  };
   const edge = direction?.edgeColors?.map((c) => hues[c]).join('和');
   const label = slot.module ? '电商横幅' : '电商商品';
   const example = background ? '背景参考' : style ? '风格参考' : '商品原图';
@@ -1254,6 +1309,19 @@ function compileComposition(
       explicit +
       art.frame +
       '。',
+    nightSet &&
+      !shot.perspective &&
+      '仅当实物是直立容器，降低相机到口沿高度，光轴水平，顶面缩成窄边，盖体、器身与着地底弧同轴。其他商品保持实拍姿态。',
+    nightSet &&
+      '重建暗场，替换原背景与台面。' +
+        art.scene +
+        '。自然接触' +
+        art.surface +
+        '。' +
+        art.lighting +
+        '。中性柔光照亮商品，' +
+        edge +
+        '只在实拍已有窄边上隐约可见，保留商品本色。背景结构清晰，避开商品轮廓，不出现灯管或镜像副本。',
     shot.perspective &&
       !macro &&
       ((shot.perspective ?? 0) >= 2 && usesRoomSeries(shot.styling?.version)
@@ -1271,6 +1339,7 @@ function compileComposition(
         shot.styling.marks +
         ' 个等距暗点。如果对应商品上的开孔或标记，按原片逐个对齐，数量、间距和位置不变。若属背景或不清楚则不要添加，不写数字。',
     (shot.styling?.version ?? 0) >= 3 &&
+      !nightSet &&
       !usesRoomSeries(shot.styling?.version) &&
       shot.staging?.kind === 'context' &&
       (shot.staging.axis === 'vertical' || shot.staging.axis === 'balanced') &&
@@ -1283,7 +1352,8 @@ function compileComposition(
       !preservePose.test(constraints) &&
       !restrictedView.test(constraints) &&
       '拉开景深后重新取景，实物与远景共用消失点。仅当实物为直立容器，镜头降至口沿高度，光轴水平，上缘只露窄边、底弧落地，不能把原照片缩小贴在背景上。其他物件沿实拍可见面取景。',
-    shot.styling?.subject === 'unknown' &&
+    !nightSet &&
+      shot.styling?.subject === 'unknown' &&
       !shot.perspective &&
       !shot.limited &&
       shot.staging?.kind === 'signature' &&
@@ -1339,6 +1409,7 @@ function compileComposition(
         ? example + '用于辨认商品，外观取自实拍，投影和明暗取自本张镜头。'
         : '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。'),
     automatic &&
+      !nightSet &&
       '风格方向：' +
         art.scene +
         '。' +
@@ -1356,9 +1427,11 @@ function compileComposition(
         '底图连续铺满，不分栏，不画文字框。',
     cue && (macro ? '局部焦点是「' : '对应可见结构「') + cue + '」，只作为取景依据。',
     (automatic || background || style) &&
+      !nightSet &&
       !((shot.styling?.version === 6 || shot.styling?.version === 8) && view?.keepLight) &&
       photoDirection(shot),
     night &&
+      !nightSet &&
       (automatic || style) &&
       '维持低调暗场，有色边缘光保留色相。' +
         (direction?.tone === 'cool' &&
@@ -1367,6 +1440,7 @@ function compileComposition(
           : ''),
     edge &&
       night &&
+      !nightSet &&
       (automatic || style || background) &&
       !shot.camera?.daylight &&
       '摄影参考外围可见' + edge + '，只延续已存在的环境色光，实物不染色。',

@@ -1074,6 +1074,219 @@ describe('the last physical studio set', () => {
     }
   });
 });
+describe('a single product in colored low light', () => {
+  const automatic = () => {
+    const d = sample();
+    d.retouchMode = 'first';
+    d.set.mode = 'compact';
+    Object.assign(d.photos[0]!.report!.profile, {
+      geometry: { axis: 'balanced', busy: false },
+      light: 'low',
+      ground: 'dark',
+      contrast: 'soft',
+      edgeColors: ['blue', 'magenta'],
+    });
+    return d;
+  };
+  const versions = (p: CommercePlan) => p.slots.map((s) => s.shoot?.styling?.version);
+
+  it('rotates the physical sets and lights early without moving the study or borrowing a new view', () => {
+    const d = automatic();
+    const order = buildPlan(d);
+    const p = order.retouch!.goal;
+    expect(p.editor!.direction!.styling).toBe(14);
+    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(order.retouch!.guideSlotIds).not.toContain(p.slots[2]!.id);
+    expect(studioRoom(p.slots[1]!.shoot)).toBeUndefined();
+    const old = structuredClone(p);
+    old.editor!.direction!.styling = 12;
+    old.slots.forEach((s, i) => (s.shoot = shotDesignSchema.parse(planShot(old, s, i))));
+    expect(rendered(p)[1]).toBe(rendered(old)[1]);
+    expect(p.slots.map((s) => s.shoot?.perspective)).toEqual(old.slots.map((s) => s.shoot?.perspective));
+    const forged = structuredClone(p);
+    forged.slots[1]!.shoot!.styling!.version = 14;
+    expect(studioRoom(forged.slots[1]!.shoot)).toBeUndefined();
+    expect(commercePlanSchema.safeParse(forged).success).toBe(false);
+    for (const i of [0, 2]) {
+      const views = Array.from({ length: 16 }, (_, environment) => {
+        const current = structuredClone(p);
+        const s = current.slots[i]!;
+        s.shoot!.environment = environment;
+        expect(studioRoom(s.shoot)).toBe(environment);
+        const a = camera(current, i).art;
+        const text = rendered(current)[i]!;
+        expect(text.indexOf(a.scene)).toBeGreaterThanOrEqual(0);
+        expect(text.indexOf(a.scene)).toBeLessThan(200);
+        expect(text).toContain(a.lighting);
+        expect(text).toContain('洋红');
+        expect(text.slice(0, 180)).toContain('口沿高度');
+        expect(text).not.toMatch(/深蓝暗部|轻微俯|大面积染色/);
+        return a;
+      });
+      for (const key of ['name', 'scene', 'lighting'] as const)
+        expect(new Set(views.map((a) => a[key])).size).toBe(16);
+      expect(new Set(views.map((a) => a.frame)).size).toBeGreaterThan(1);
+    }
+  });
+
+  it('keeps the visible outline hues, even with a high rim, without projecting an accepted cover', () => {
+    const d = automatic();
+    Object.assign(d.photos[0]!.report!.profile, {
+      geometry: { axis: 'vertical', busy: false },
+      upperArc: true,
+      edgeColors: ['green', 'amber'],
+    });
+    const order = completed(d);
+    const p = order.retouch!.goal;
+    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(order.retouch!.guideSlotIds).not.toContain(p.slots[2]!.id);
+    for (const i of [0, 2]) {
+      expect(rendered(p)[i]).toContain('绿');
+      expect(rendered(p)[i]).not.toMatch(/深蓝|洋红|俯向|俯拍观察/);
+    }
+  });
+
+  it('freezes paid cameras and leaves the purchased cover alone on single-slot changes', () => {
+    const d = automatic();
+    const task = completed(d);
+    const p = task.retouch!.goal;
+    const edit = fromTask(task, 'adjust');
+    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(buildPlan(edit).retouch!.goal.slots).toEqual(p.slots);
+    expect(chargeableSlots(edit, buildPlan(edit))).toEqual([]);
+    edit.set.edits.compact[2] = '改用白色背景和柔光';
+    const next = buildPlan(edit);
+    expect(versions(next.retouch!.goal)).toEqual([14, 3, undefined]);
+    expect(next.retouch!.goal.slots[2]!.shoot!.source).toBe('custom');
+    expect(rendered(next.retouch!.goal)[2]).toContain('白色背景和柔光');
+    expect(chargeableSlots(edit, next)).toEqual([]);
+    expect(rendered(next.retouch!.goal).slice(0, 2)).toEqual(rendered(p).slice(0, 2));
+    const adopted = applyRetouch(task, {
+      taskId: task.id,
+      revision: 1,
+      generationId: task.selections[0]!.generationId,
+      selectionVersion: 1,
+    });
+    expect(adopted.slots[2]!.referenceIds).toEqual(p.slots[2]!.referenceIds);
+    expect(rendered(adopted)[2]).toBe(rendered(p)[2]);
+    const legacy = structuredClone(p);
+    legacy.editor!.direction!.styling = 12;
+    legacy.slots.forEach((s, i) => (s.shoot = shotDesignSchema.parse(planShot(legacy, s, i))));
+    expect(versions(legacy)).toEqual([3, 3, 3]);
+    expect(commercePlanSchema.safeParse(legacy).success).toBe(true);
+  });
+
+  it('does not reinterpret a directed frame, uncertain view or an unlit product', () => {
+    const d = automatic();
+    const p = buildPlan(d).retouch!.goal;
+    expect(versions(p)).toEqual([14, 3, 14]);
+    for (const patch of [
+      { edgeColors: [] },
+      { edgeColors: undefined },
+      { light: 'mid' },
+      { ground: 'light' },
+      { geometry: undefined },
+      { geometry: { axis: 'diagonal', busy: false } },
+      { geometry: { axis: 'balanced', busy: true } },
+      { clarity: 'limited' },
+    ]) {
+      const form = automatic();
+      Object.assign(form.photos[0]!.report!.profile, patch);
+      if (patch.clarity === 'limited') expect(() => buildPlan(form)).toThrow(/单独美化/);
+      else expect(buildPlan(form).retouch!.goal.editor!.direction!.styling).not.toBe(14);
+    }
+    for (const key of [
+      'manual',
+      'orientation',
+      'description',
+      'facts',
+      'sellingPoints',
+      'visualStrategy',
+      'view',
+      'region',
+      'pieces',
+      'alternate',
+      'extra',
+      'keepMood',
+      'creativeMain',
+      'mode',
+    ]) {
+      const g = structuredClone(p);
+      const direction = g.editor!.direction!;
+      const ref = direction.inputs[0]!;
+      switch (key) {
+        case 'manual':
+          direction.manual = true;
+          break;
+        case 'orientation':
+          direction.orientation = 'handle-left';
+          break;
+        case 'view':
+          ref.view = 'back';
+          break;
+        case 'region':
+          ref.region = { x: 0.1, y: 0.1, w: 0.7, h: 0.7 };
+          break;
+        case 'pieces':
+          direction.pieces = 2;
+          break;
+        case 'alternate':
+          direction.override = { [g.slots[0]!.id]: 2 };
+          break;
+        case 'extra':
+          direction.inputs.push({ ...ref, role: 'supplement', id: id() });
+          break;
+        case 'keepMood':
+          direction.keepMood = false;
+          break;
+        case 'creativeMain':
+          direction.creativeMain = false;
+          break;
+        case 'mode':
+          g.editor!.mode = 'listing';
+          break;
+        default:
+          Object.assign(g.brief, { [key]: '遵循样图' });
+      }
+      expect(planShot(g, g.slots[0]!, 0).styling?.version, key).not.toBe(14);
+    }
+  });
+  it('gives both visible sets a different family from the last purchase, ahead of older history', () => {
+    const d = automatic();
+    const r = d.photos[0]!.report!;
+    r.recentRooms = [13, 11];
+    const last = r.recentRooms.map((n) => sceneFamilies[n]);
+    const old = sceneFamilies.flatMap((f, i) => (!last.includes(f) ? [i] : []));
+    r.earlierPositions = [old, [], old];
+    const goal = buildPlan(d).retouch!.goal;
+    const physical = goal.slots.flatMap((s) => {
+      const n = studioRoom(s.shoot);
+      return n === undefined ? [] : [sceneFamilies[n]];
+    });
+    expect(new Set([...last, ...physical]).size).toBe(4);
+    expect(JSON.stringify(goal)).not.toContain('recentRooms');
+    expect(JSON.stringify(goal)).not.toContain('earlierPositions');
+  });
+
+  it('keeps exact destinations and distinct families ahead of older color-light families in a crowded batch', () => {
+    const d = automatic();
+    d.photos[0]!.report!.recentRooms = [0, 4];
+    for (let i = 1; i < 4; i++) d.photos.push({ ...structuredClone(d.photos[0]!), key: id(), id: id() });
+    const seen = new Set<number>();
+    for (const child of splitProducts(d)) {
+      const g = buildPlan(child).retouch!.goal;
+      expect(versions(g)).toEqual([14, 3, 14]);
+      const ns = [g.slots[0]!.shoot!.environment, g.slots[2]!.shoot!.environment];
+      expect(sceneFamilies[ns[0]!]).not.toBe(sceneFamilies[ns[1]!]);
+      for (const n of ns) {
+        expect([0, 4, 8]).not.toContain(n);
+        expect(seen.has(n)).toBe(false);
+        seen.add(n);
+      }
+    }
+    expect(seen.size).toBe(8);
+  });
+});
 describe('direction-sensitive full studies', () => {
   const subject = '只取前排中央横躺、鞋头朝画面右侧的一只棕色旧徒步鞋，保留磨损、鞋带和侧面细节。';
   function anchored(mode: 'listing' | 'compact' = 'compact') {
