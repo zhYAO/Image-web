@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import { garmentExtractKey, WorkspaceError, type CommerceGateway } from '@zimage/domain';
 import { normalizeReferenceUploadFile, withReferenceImage } from '@/gateways/reference-upload-file';
 import { prepareGarmentUpload } from '@/gateways/garment-upload';
-import { promotePhoto } from './groups';
+import { preferFirstProof, promotePhoto } from './groups';
 import { garmentVersion, moved, titleFor, type Form, type Change, type Photo } from './draft';
 
 type Role = Photo['role'];
@@ -55,7 +55,19 @@ export function useUploads(
   current: MutableRefObject<Form>,
   change: Change,
   ensure: EnsureSession,
+  offerFirst = false,
 ) {
+  // Upload may outlive a permission request or a route change. Never write
+  // an empty draft or upgrade the user's choice after the first upload.
+  const initialGateway = useRef(gateway);
+  const allowed = useRef(false);
+  const decided = useRef(false);
+  useLayoutEffect(() => {
+    allowed.current = offerFirst && gateway === initialGateway.current;
+    return () => {
+      allowed.current = false;
+    };
+  }, [gateway, offerFirst]);
   const files = useRef(new Map<string, File>());
   const jobs = useRef<Photo[]>([]);
   const active = useRef(0),
@@ -110,7 +122,22 @@ export function useUploads(
       );
       if (!isCurrent()) return;
       files.current.delete(photo.key);
-      setPhoto(photo.key, { id: refId, error: undefined, ...(garment && { name: prepared.name }) });
+      change((d) => {
+        const target = d.photos.find((p) => p.key === photo.key);
+        if (!target) return d;
+        const ready = { ...target, id: refId, error: undefined, ...(garment && { name: prepared.name }) };
+        const next = { ...d, photos: d.photos.map((p) => (p === target ? ready : p)) };
+        if (decided.current || target.role !== 'product' || target.extract || target.purpose === 'excluded')
+          return next;
+        decided.current = true;
+        if (
+          !allowed.current ||
+          d.photos.some((p) => p.role === 'product' && p.id && !p.extract) ||
+          !preferFirstProof(next, ready)
+        )
+          return next;
+        return { ...next, retouchMode: 'first' };
+      });
     } catch (error) {
       if (isCurrent()) setPhoto(photo.key, { error: messageOf(error, '上传失败，请重试这一张。') });
     }

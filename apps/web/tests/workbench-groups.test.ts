@@ -8,6 +8,7 @@ import {
   splitProducts,
   groupProblem,
   switchSource,
+  preferFirstProof,
 } from '@/features/commerce/workbench/groups';
 const photo = () => refPhoto(id(), 'product');
 describe('commerce evidence and groups', () => {
@@ -255,4 +256,47 @@ it('keeps same-position history ahead of a repeat in a different position even w
   });
   expect(new Set(best.order)).toEqual(new Set(avoid));
   expect(allocateScenes(choices, 5, avoid, previous, planned)).toEqual(best);
+});
+
+describe('first shot preference before checkout', () => {
+  it('keeps manual sets, old plans, split groups and linked evidence untouched', () => {
+    const d = draft('product-set'),
+      root = d.photos[0]!;
+    expect(preferFirstProof(d, root)).toBe(true);
+    for (const patch of [
+      { manual: true },
+      { creativeMain: false },
+      { keepMood: false },
+      { taskId: id() },
+      { backgroundOnly: true },
+      { family: id() },
+      { detail: { ...d.detail, package: true } },
+      { set: { ...d.set, edits: { ...d.set.edits, listing: ['手动构图'] } } },
+      { photos: [root, photo()] },
+    ]) {
+      expect(preferFirstProof({ ...d, ...patch }, root)).toBe(false);
+    }
+    expect(preferFirstProof(d, { ...root, view: 'detail' })).toBe(false);
+    expect(preferFirstProof(d, { ...root, bindTo: id() })).toBe(false);
+    d.set.mode = 'custom';
+    expect(preferFirstProof(d, root)).toBe(false);
+    const a = draft('apparel-catalog');
+    a.apparel.legacyCamera = true;
+    expect(preferFirstProof(a, a.photos[0]!)).toBe(false);
+    a.apparel.legacyCamera = false;
+    a.apparel.selected = ['size', 'outfit'];
+    expect(preferFirstProof(a, a.photos[0]!)).toBe(false);
+  });
+  it('applies only the explicit batch choice when moving apparel into its own tool', () => {
+    const d = draft('product-set', 2);
+    d.photos[1]!.purpose = 'apparel';
+    d.description = '';
+    expect(splitProducts(d).map((g) => g.retouchMode)).toEqual([undefined, undefined]);
+    d.retouchMode = 'first';
+    const children = splitProducts(d);
+    expect(children.map((g) => g.tool)).toEqual(['product-set', 'apparel-catalog']);
+    expect(children.map((g) => g.retouchMode)).toEqual(['first', 'first']);
+    d.set.mode = 'custom';
+    expect(() => splitProducts(d)).toThrow(/当前方案不支持美化首图/);
+  });
 });

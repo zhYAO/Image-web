@@ -32,7 +32,7 @@ import { outputCount, buildPlan, formProblem, includesSizing } from './plans';
 import { type EnsureSession, messageOf, useUploads } from './uploads';
 import { draftLink, persistForm, forgetForm } from './storage';
 import { ProductGroups, groupQuote, Siblings } from './ProductGroups';
-import { needsSplit, splitProducts, groupProblem } from './groups';
+import { needsSplit, splitProducts, groupProblem, supportsFirstProof } from './groups';
 import { useSampleReports } from './useSampleReports';
 import { RetouchOptions } from './RetouchOptions';
 import { hasUnconfirmedView, needsGarmentComparison } from './retouch-order';
@@ -47,6 +47,7 @@ export type Navigate = (href: string, replace?: boolean) => void;
 export type EditorProps = {
   routeMode?: SetMode;
   linkedDraftId?: string;
+  newUpload?: boolean;
   owner: string;
   gateway: CommerceGateway;
   initial: Form;
@@ -79,13 +80,21 @@ export function Editor({
   onNew,
   routeMode,
   linkedDraftId,
+  newUpload = false,
 }: EditorProps) {
   const state = useDraft(owner, initial);
   const { form, current, change, alive, recovery, receipt, record, complete, storageError, check } = state;
   const { saved, creation, packageRecovery } = recovery;
-  const uploads = useUploads(gateway, current, change, ensureSession);
   const credits = useCredits();
   const access = useRetouch(owner, gateway);
+  const mayBuyProof = !!(access?.enabled && access.submit);
+  const uploads = useUploads(
+    gateway,
+    current,
+    change,
+    ensureSession,
+    newUpload && !linkedDraftId && mayBuyProof && !storageError && !Object.keys(recovery).length,
+  );
   const [busy, setBusy] = useState('');
   const lock = useRef(false);
   const [error, setError] = useState('');
@@ -124,15 +133,27 @@ export function Editor({
     owner,
     current,
   );
+  const incompatible = (count > 0 || split) && form.retouchMode === 'first' && !supportsFirstProof(form);
   const preview = useMemo(() => {
     const problem = formProblem(form);
     if (problem || !outputCount(form)) return { problem };
+    if (incompatible) return { problem: '请恢复全貌首图或选择直接用原片。' };
     try {
       return { plan: buildPlan(form, packages ? order : undefined) };
     } catch (cause) {
-      return { problem: messageOf(cause, '请核对分镜要求与原图。') };
+      // A failed proof must not turn into a purchasable base order.
+      // Keep the latter only to explain what the other radio choices support.
+      let base: CommercePlan | undefined;
+      if (form.retouchMode && !packages) {
+        try {
+          base = buildPlan({ ...form, retouchMode: undefined });
+        } catch {
+          /* incomplete base as well */
+        }
+      }
+      return { base, problem: messageOf(cause, '请核对分镜要求与原图。') };
     }
-  }, [form, order, packages]);
+  }, [form, order, packages, incompatible]);
   const goal = preview.plan?.retouch?.goal ?? preview.plan;
   const changed = preview.plan && !packages ? chargeableSlots(form, preview.plan) : undefined;
   const savingOnly = !!changed && changed.length === 0;
@@ -148,8 +169,10 @@ export function Editor({
     !saved;
   const verified = checkedSource === preview.plan;
   const problem =
-    (form.retouchMode && gateway.retouchAccess && !access ? '正在核对美化权限…' : undefined) ??
-    (form.retouchMode && !access?.submit ? '先美化尚未开放或已暂停，可切换为直接用原片。' : undefined) ??
+    (!free && form.retouchMode && gateway.retouchAccess && !access ? '正在核对美化权限…' : undefined) ??
+    (!free && form.retouchMode && !mayBuyProof
+      ? '先美化尚未开放或已暂停，可切换为直接用原片。'
+      : undefined) ??
     preview.problem ??
     (reports.pending && !saved && !orderLocked ? '请先核对样品观察。' : undefined) ??
     (checkSource && !verified ? '请在商品展示方式中核对可见面与遮挡。' : undefined);
@@ -158,7 +181,9 @@ export function Editor({
       ? preview.plan.slots
           .filter((s) => changed.includes(s.id))
           .map((s) => imageCreditItem({ ...s, count: 1 }))
-      : formItems(form);
+      : form.retouchMode && !preview.plan
+        ? []
+        : formItems(form);
   const paidCount = items.length;
   const currentQuote = quote(credits.catalog, items);
   const total = currentQuote && formatCredits(currentQuote.totalMinor);
@@ -445,8 +470,9 @@ export function Editor({
     !conflict &&
     !form.description.trim() &&
     idsFor(form, 'product').length > 0;
-  const proofCost =
-    form.retouchMode === 'reference'
+  const proofCost = !count
+    ? undefined
+    : form.retouchMode === 'reference'
       ? '本次仅美化 1 张，整套另行确认'
       : form.retouchMode === 'first'
         ? count > 1
@@ -477,6 +503,7 @@ export function Editor({
       return;
     const created: Form[] = [];
     try {
+      if (incompatible) return;
       const children = splitProducts(current.current);
       for (const child of children) {
         persistForm(owner, child);
@@ -522,6 +549,7 @@ export function Editor({
             !!busy ||
             reports.pending ||
             !!storageError ||
+            incompatible ||
             !!groupProblem(form) ||
             !!form.taskId ||
             form.photos.some((p) => usesPhoto(form, p) && (!p.id || !!p.error))
@@ -582,7 +610,13 @@ export function Editor({
             <>
               <Coins size={20} />
               <strong aria-live="polite">
-                {total ? '预计 ' + total + ' 积分' : count ? '正在获取报价…' : '待选择图片'}
+                {total
+                  ? '预计 ' + total + ' 积分'
+                  : count && form.retouchMode && !preview.plan
+                    ? '方案确认后核价'
+                    : count
+                      ? '正在获取报价…'
+                      : '待选择图片'}
               </strong>
               {count > 0 && (
                 <small>
@@ -724,7 +758,8 @@ export function Editor({
                 change={change}
                 plan={preview.plan}
                 catalog={credits.catalog}
-                available={!!access?.submit}
+                basePlan={preview.base}
+                available={mayBuyProof}
                 split={split}
                 sourceCheck={
                   checkSource

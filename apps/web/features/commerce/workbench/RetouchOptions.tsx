@@ -11,7 +11,7 @@ import {
 import { PhotoCorrection } from './PhotoCorrection';
 import { garmentProofCheck, hasUnconfirmedView } from './retouch-order';
 import { quote } from './billing';
-import { originalGarments, garmentGroupKey, primaries } from './groups';
+import { originalGarments, garmentGroupKey, primaries, supportsFirstProof } from './groups';
 import { cameraUpgradeForProof, type Change, type Form } from './draft';
 import { outputCount } from './plans';
 import s from './workbench.module.css';
@@ -88,6 +88,7 @@ export function RetouchOptions({
   gateway,
   change,
   plan,
+  basePlan,
   catalog,
   available,
   split,
@@ -97,6 +98,7 @@ export function RetouchOptions({
   gateway: CommerceGateway;
   change: Change;
   plan?: CommercePlan;
+  basePlan?: CommercePlan;
   catalog?: CreditCatalog;
   available: boolean;
   split: boolean;
@@ -116,11 +118,10 @@ export function RetouchOptions({
   const noWhole =
     apparel && !form.apparel.selected.some((id) => id === 'hero' || id === 'angles' || id === 'outfit');
   const special = form.clone.mode === 'faithful' && form.tool === 'clone';
-  const firstSupported = apparel
-    ? form.apparel.selected.some((id) => id === 'hero' || id === 'angles')
-    : form.tool === 'product-set' && form.set.mode !== 'custom';
+  const firstSupported = supportsFirstProof(form);
+  const incompatible = (count > 0 || split) && form.retouchMode === 'first' && !firstSupported;
   const showPrice = count > 0 && !noWhole && !special && (form.retouchMode !== 'first' || firstSupported);
-  const source = goal ?? plan;
+  const source = goal ?? plan ?? basePlan;
   function check(mode: RetouchMode) {
     // The user can still be filling out an incomplete draft. Check the real
     // plan as soon as it is available without making mode changes a dead end.
@@ -138,11 +139,19 @@ export function RetouchOptions({
   const first = firstSupported ? check('first') : undefined;
   const reference = check('reference');
   const warnings = [...new Set([first?.issue, reference?.issue].filter(Boolean))];
+  const recommend = firstSupported && available && !first?.issue && !special && !form.taskId;
+  const direct = { id: 'direct', name: '直接用原片', note: '按原方案生成全部图位' } as const;
+  const cover = {
+    id: 'first',
+    name: '美化首图',
+    note: recommend ? '推荐 · 先拍一张，采用后计入成品' : '先拍一张，采用后计入成品',
+  } as const;
   const options = [
-    { id: 'direct', name: '直接用原片', note: '按原方案生成全部图位' },
-    ...(firstSupported && !special
-      ? ([{ id: 'first', name: '美化首图', note: '先拍一张，采用后计入成品' }] as const)
-      : []),
+    ...(recommend
+      ? [cover, direct]
+      : firstSupported || (incompatible && available)
+        ? [direct, cover]
+        : [direct]),
     ...(!noWhole && !special
       ? ([{ id: 'reference', name: '单独美化作参考', note: '先预拍一张，费用另计' }] as const)
       : []),
@@ -164,6 +173,38 @@ export function RetouchOptions({
     <div className={v.options}>
       {apparel && <Grouping form={form} change={change} />}
       <PhotoCorrection gateway={gateway} photos={form.photos} />
+      {incompatible && <p role="status">当前方案不支持美化首图，请恢复全貌首图或选择直接用原片。</p>}
+      {split && (form.retouchMode === 'reference' || incompatible) ? (
+        <div className={v.terms}>
+          {form.retouchMode === 'reference' && (
+            <p>当前仅估算成品费用。各款单独美化作参考的预拍费用另计，拆分后逐件确认。</p>
+          )}
+          <button
+            type="button"
+            className={s.link}
+            onClick={() => change((d) => ({ ...d, retouchMode: undefined }))}
+          >
+            改为直接用原片
+          </button>
+        </div>
+      ) : (
+        split &&
+        firstSupported &&
+        !form.backgroundOnly &&
+        (available || form.retouchMode === 'first') && (
+          <label className={v.confirmation}>
+            <input
+              type="checkbox"
+              checked={form.retouchMode === 'first'}
+              onChange={(e) => {
+                const enabled = e.currentTarget.checked;
+                change((d) => ({ ...d, retouchMode: enabled ? 'first' : undefined }));
+              }}
+            />
+            每款先美化首图，拆分免费，各款另行确认。预拍成功即计费，采用后计入成品。
+          </label>
+        )
+      )}
       {!split && (count > 0 || form.retouchMode) && (
         <>
           <div className={v.heading}>
@@ -181,7 +222,7 @@ export function RetouchOptions({
                   checked={current === option.id}
                   disabled={
                     (option.id !== 'direct' && !available) ||
-                    (option.id === 'first' && !!first?.issue) ||
+                    (option.id === 'first' && (incompatible || !!first?.issue)) ||
                     (option.id === 'reference' && !!reference?.issue)
                   }
                   onChange={() =>

@@ -61,7 +61,15 @@ export function savedDrafts(owner: string): SavedDraft[] {
   try {
     for (const name of Object.keys(sessionStorage)) {
       if (!name.startsWith(prefix(owner))) continue;
-      const saved = JSON.parse(sessionStorage.getItem(name) ?? 'null');
+      // A corrupt entry must not hide a later saved choice or pending receipt.
+      const raw = sessionStorage.getItem(name);
+      if (!raw) continue;
+      let saved;
+      try {
+        saved = JSON.parse(raw);
+      } catch {
+        continue;
+      }
       const parsed = formSchema.safeParse(saved?.draft);
       if (!parsed.success || !Number.isFinite(saved?.savedAt) || key(owner, parsed.data) !== name) continue;
       const draft = parsed.data;

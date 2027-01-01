@@ -1320,3 +1320,111 @@ describe('partially available scene history', () => {
     expect(submit).not.toHaveBeenCalled();
   });
 });
+describe('first proof on new product uploads', () => {
+  const choose = (name = '衣服.png') =>
+    fireEvent.change(document.querySelector('[data-upload="product"] input[type=file]')!, {
+      target: { files: [file(name)] },
+    });
+  const direct = () => screen.getByRole('radio', { name: /直接用原片/ });
+  const first = () => screen.getByRole('radio', { name: /美化首图/ });
+  const ask = { enabled: true, submit: true };
+  it('separates a batch for free and keeps first-shot selection explicit per draft', async () => {
+    const { data, initial, ready, create, submit, quote } = props();
+    ready();
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue(ask);
+    initial.photos.push(refPhoto(id(), 'product', 1));
+    render(<Editor {...data} />);
+    const proof = await screen.findByRole('checkbox', { name: /每款先美化首图/ });
+    expect(proof).not.toBeChecked();
+    fireEvent.click(proof);
+    expect(proof).toBeChecked();
+    expect(screen.getByText(/每款先美化首图/)).toHaveTextContent(/预拍成功即计费/);
+    expect(button('拆分为 2 份草稿')).toBeEnabled();
+    click('拆分为 2 份草稿');
+    const drafts = savedDrafts(data.owner).map((d) => d.draft);
+    expect(drafts).toHaveLength(2);
+    expect(drafts.map((d) => d.retouchMode)).toEqual(['first', 'first']);
+    for (const operation of [create, submit, quote]) expect(operation).not.toHaveBeenCalled();
+  });
+  it('shows direct for paused access and keeps a disabled preview from being auto selected', async () => {
+    const { data, create, submit } = props('apparel-catalog');
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue({ ...ask, submit: false });
+    render(<NewDraft {...data} tool="apparel-catalog" capabilities={IMAGE_PROVIDER_CAPABILITIES} />);
+    await act(async () => {});
+    choose();
+    await waitFor(() => expect(first()).toBeDisabled());
+    expect(direct()).toBeChecked();
+    expect(submit).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+  it.each(['apparel-catalog', 'product-set'] as const)(
+    'offers first only on a new %s draft, without storing an empty proof or changing a manual choice',
+    async (tool) => {
+      const { data, submit, create, upload, quote } = props(tool);
+      data.gateway.retouchAccess = vi.fn().mockResolvedValue(ask);
+      const view = render(<NewDraft {...data} tool={tool} capabilities={IMAGE_PROVIDER_CAPABILITIES} />);
+      await act(async () => {});
+      fireEvent(window, new Event('pagehide'));
+      expect(savedDrafts(data.owner)).toHaveLength(0);
+      choose();
+      await waitFor(() => expect(first()).toBeChecked());
+      expect(button('确认美化 1 张')).toBeInTheDocument();
+      expect(screen.getByText(/预拍成功即计费/)).toBeVisible();
+      fireEvent.click(direct());
+      expect(direct()).toBeChecked();
+      fireEvent(window, new Event('pagehide'));
+      const old = savedDrafts(data.owner)[0]!.draft;
+      expect(old.retouchMode).toBeUndefined();
+      view.unmount();
+      render(<NewDraft {...data} tool={tool} capabilities={IMAGE_PROVIDER_CAPABILITIES} />);
+      expect(await screen.findByRole('radio', { name: /直接用原片/ })).toBeChecked();
+      expect(upload).toHaveBeenCalledOnce();
+      expect(quote).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+  it('never upgrades a completed upload when permission arrives late', async () => {
+    const { data, upload } = props('apparel-catalog');
+    let grant!: (access: typeof ask) => void;
+    data.gateway.retouchAccess = () =>
+      new Promise((r) => {
+        grant = r;
+      });
+    render(<NewDraft {...data} tool="apparel-catalog" capabilities={IMAGE_PROVIDER_CAPABILITIES} />);
+    choose();
+    await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    await act(async () => grant(ask));
+    expect(direct()).toBeChecked();
+  });
+  it('keeps an auto proof from silently becoming a full-set purchase on a route change', async () => {
+    const { data, create, quote } = props();
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue(ask);
+    const draft = (mode: 'compact' | 'custom') => (
+      <NewDraft {...data} tool="product-set" mode={mode} capabilities={IMAGE_PROVIDER_CAPABILITIES} />
+    );
+    const view = render(draft('compact'));
+    await act(async () => {});
+    choose();
+    await waitFor(() => expect(first()).toBeChecked());
+    view.rerender(draft('custom'));
+    await screen.findByText(/当前方案不支持美化首图/);
+    expect(button('确认美化 1 张')).toBeDisabled();
+    expect(direct()).not.toBeChecked();
+    fireEvent.click(direct());
+    expect(direct()).toBeChecked();
+    expect(create).not.toHaveBeenCalled();
+    expect(quote).not.toHaveBeenCalled();
+  });
+  it('restores a valid draft after an earlier broken record, without replacing the chosen mode', async () => {
+    const { data, initial } = props('apparel-catalog');
+    data.gateway.retouchAccess = vi.fn().mockResolvedValue(ask);
+    sessionStorage.setItem('zimage:commerce-draft:v21:' + data.owner + ':apparel-catalog:' + id(), '{');
+    initial.apparel.productName = '留在草稿的外套';
+    persistForm(data.owner, initial);
+    render(<NewDraft {...data} tool="apparel-catalog" capabilities={IMAGE_PROVIDER_CAPABILITIES} />);
+    expect(screen.getByDisplayValue('留在草稿的外套')).toBeVisible();
+    choose();
+    expect(await screen.findByRole('radio', { name: /直接用原片/ })).toBeChecked();
+  });
+});

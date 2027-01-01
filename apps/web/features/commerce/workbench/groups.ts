@@ -22,6 +22,50 @@ export function freshSet(form: Form) {
   );
 }
 
+export function supportsFirstProof(form: Form) {
+  return form.tool === 'apparel-catalog'
+    ? form.apparel.selected.some((id) => id === 'hero' || id === 'angles')
+    : form.tool === 'product-set' && form.set.mode !== 'custom';
+}
+
+// This is a preference on the first successful original upload, never a
+// purchase. A complete plan still goes through the same checks and quote.
+export function preferFirstProof(form: Form, photo: Photo) {
+  if (
+    !supportsFirstProof(form) ||
+    form.taskId ||
+    form.previousPlan ||
+    form.reused ||
+    form.family ||
+    form.backgroundOnly ||
+    form.retouchMode ||
+    form.detail.package ||
+    photo.role !== 'product' ||
+    !photo.id ||
+    photo.error ||
+    photo.extract ||
+    photo.sourceScene ||
+    photo.purpose === 'excluded' ||
+    photo.bindTo ||
+    photo.garmentView === 'detail' ||
+    photo.view === 'detail' ||
+    photo.view === 'packaging' ||
+    needsSplit(form)
+  )
+    return false;
+  if (form.tool === 'apparel-catalog')
+    return (
+      !form.apparel.legacyCamera && !form.manual && !Object.values(form.apparel.edits).some((e) => e.trim())
+    );
+  return (
+    freshSet(form) &&
+    form.creativeMain !== false &&
+    !form.alternatives &&
+    !form.set.edits[form.set.mode].some((e) => e.trim()) &&
+    !form.photos.some((p) => p.role === 'style' || p.role === 'background')
+  );
+}
+
 export function freshStudio(form: Form) {
   return freshSet(form) && form.retouchMode === 'first';
 }
@@ -344,6 +388,7 @@ function garmentDraft(form: Form, root: Photo): Form {
     description: original ? form.description : '',
     apparel: { ...apparel, fabricFocus: photos.some((p) => p.id && p.id === focus?.id) ? focus : undefined },
     retouchMode: form.retouchMode,
+    backgroundOnly: form.backgroundOnly,
   };
 }
 export function productGroup(form: Form, root: Photo): Form {
@@ -368,6 +413,7 @@ export function productGroup(form: Form, root: Photo): Form {
       sessionId: form.sessionId,
       description,
       photos: [product, ...others].map(garmentPhoto),
+      retouchMode: form.retouchMode,
     };
   }
   const child: Form = {
@@ -417,6 +463,8 @@ export function splitProducts(form: Form): Form[] {
   if (!needsSplit(form)) return [productGroup(form, roots[0]!)];
   if (form.photos.some((p) => usesPhoto(form, p) && (!p.id || p.error))) throw Error('请先完成上传。');
   if (form.taskId || form.revision) throw Error('调整已有任务只能保留一个商品，请新建方案或明确同款关系。');
+  if (form.retouchMode === 'first' && !supportsFirstProof(form))
+    throw Error('当前方案不支持美化首图，请恢复全貌首图或选择直接用原片。');
   if (form.tool === 'apparel-catalog')
     return roots.map((root, i) => ({
       ...garmentDraft(form, root),
