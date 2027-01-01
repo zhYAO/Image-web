@@ -1,5 +1,6 @@
 import {
   rankedDirections,
+  sceneFamilies,
   sequenceOf,
   productRegionSchema,
   type DirectionPlan,
@@ -23,6 +24,13 @@ export function freshSet(form: Form) {
 
 export function freshStudio(form: Form) {
   return freshSet(form) && form.retouchMode === 'first';
+}
+
+// A white cover locks only its own background. Avoid unsuitable sets on
+// the remaining shots without spending a preferred location on white.
+export function setSceneFit(form: Form, fit?: SceneFit): SceneFit | undefined {
+  if (form.creativeMain !== false) return fit;
+  return fit?.avoidTrack ? { preferred: [], avoidTrack: true } : undefined;
 }
 
 const isRoot = (p: Photo) =>
@@ -207,8 +215,16 @@ export function allocateScenes(
   if (!Number.isInteger(count) || count < 1 || count > 5 || !choices.length) {
     throw Error('每组可策划 1 至 5 张，请检查张数和拍摄方向。');
   }
+  // With no history or competing products the frozen sequencer already
+  // handles most sets. Keep that plan compact unless a slot needs repair.
+  const unsuitable =
+    fit?.avoidTrack &&
+    (avoid.length > 0 ||
+      planned.length > 0 ||
+      positions.some((r) => r.length) ||
+      sequenceOf(choices[0]!, avoid, count, series).some((n) => sceneFamilies[n] === 'stadium'));
   if (
-    fit?.avoidTrack ||
+    unsuitable ||
     (series && (planned.length || positions[0]?.length)) ||
     earlier.some((r) => r.length) ||
     others.some((r) => r.length)
@@ -410,7 +426,7 @@ export function splitProducts(form: Form): Form[] {
       p.report?.earlierPositions,
       p.report?.otherPositions,
       !custom,
-      form.creativeMain !== false ? ranks.fit : undefined,
+      setSceneFit(form, ranks.fit),
     );
     reserved.set(p.key, best.order);
     // Persist split-set assignments even if the user later changes

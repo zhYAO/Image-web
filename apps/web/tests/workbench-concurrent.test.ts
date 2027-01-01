@@ -127,6 +127,53 @@ describe('concurrent first-time product plans', () => {
       }
     },
   );
+  it.each([undefined, 'reference', 'first'] as const)(
+    'keeps a fixed white cover and chooses relevant remaining scenes in the %s path',
+    (mode) => {
+      const form = product();
+      form.creativeMain = false;
+      form.set.mode = 'listing';
+      form.retouchMode = mode;
+      form.description = '玻璃花瓶';
+      const root = form.photos[0]!;
+      expect(proposeDraftScenes(form, root, [])).toBeUndefined();
+      for (const digit of ['0', '3', '7', 'a']) {
+        root.report!.profile.structure = digit + 'a'.repeat(15);
+        const plan = buildPlan(form);
+        const goal = plan.retouch?.goal ?? plan;
+        expect(goal.slots[0]!.shoot?.source).toBe('white');
+        expect(goal.slots.slice(1).map((s) => sceneFamilies[s.shoot!.environment])).not.toContain('stadium');
+      }
+    },
+  );
+  it.each([true, false])(
+    'reserves relevant scenes for six split products with creativeMain=%s',
+    (creativeMain) => {
+      for (const facts of ['玻璃花瓶', '运动鞋']) {
+        const form = product();
+        form.creativeMain = creativeMain;
+        form.set.mode = 'listing';
+        form.description = '';
+        form.photos = Array.from({ length: 6 }, () => ({ ...product().photos[0]!, facts }));
+        const children = splitProducts({ ...form, retouchMode: 'first' });
+        expect(children).toHaveLength(6);
+        const reversed = splitProducts({ ...form, photos: form.photos.slice().reverse() }).reverse();
+        const rows = children.map((child, i) => {
+          expect(child.arrangement).toEqual(reversed[i]!.arrangement);
+          const goal = buildPlan(child).retouch!.goal;
+          expect(goal.slots[0]!.shoot?.source).toBe(creativeMain ? 'sample' : 'white');
+          const row = goal.slots.map((s) => s.shoot!.environment);
+          expect(row).toEqual(child.arrangement);
+          expect(new Set(row).size).toBe(5);
+          return row;
+        });
+        for (let slot = 0; slot < 5; slot++) expect(new Set(rows.map((r) => r[slot])).size).toBe(6);
+        // A white first slot may reserve an eligible location without displaying it.
+        const reservations = rows.flat().map((n) => sceneFamilies[n]);
+        expect(reservations.includes('stadium')).toBe(facts === '运动鞋');
+      }
+    },
+  );
   it('uses studio twelve on new first frames and can reopen a paid trial close-up without re-planning it', () => {
     const form = product();
     form.description = '';

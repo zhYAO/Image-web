@@ -41,6 +41,7 @@ import {
   freshStudio,
   groupProblem,
   needsSplit,
+  setSceneFit,
   splitProducts,
   evidenceFor,
   preferFraming,
@@ -308,7 +309,7 @@ function automaticDirection(
           root.report?.otherPositions,
           freshStudio(draft) ||
             (!!otherDraftScenes?.length && freshSet(draft) && draft.creativeMain !== false),
-          draft.creativeMain !== false ? ranks.fit : undefined,
+          setSceneFit(draft, ranks.fit),
         )
       : undefined;
   return {
