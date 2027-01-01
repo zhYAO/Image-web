@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(25);
+    expect(proof.apparel?.presentation?.version).toBe(26);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1858,6 +1858,75 @@ describe('front proof geometry without a pose override', () => {
     ]) {
       p.brief.description = text;
       expect(() => hero(p)).toThrow(/门襟|穿搭细节/);
+    }
+  });
+});
+
+describe('v26 front fastening evidence', () => {
+  const coat = '蓝色菱纹短外套';
+  const sample: Photo = { ...front, onBody: true, detailState: 'print' };
+  const marked: Photo = {
+    ...sample,
+    wornDetails: { placket: 'open', leftCuff: 'outer', rightCuff: 'inner' },
+  };
+  const cue = '单侧一列就只留这一列';
+  it('replays the original unmarked proof, open cuffs, supporting crop and outfit in v25', () => {
+    const frozen = [[sample], [marked], [sample, detail(sample)]].map((photos) => {
+      const plan = catalog(coat, photos, ['hero', 'outfit'], { version: 25 });
+      return [
+        ...render(plan),
+        ...render(retouchPreview(plan, 'first')),
+        ...render(retouchPreview(plan, 'reference')),
+      ];
+    });
+    expect(createHash('sha256').update(JSON.stringify(frozen)).digest('hex')).toBe(
+      '14fcd46002aab5bb7175477efa94dea199d21611e2bb7dcac051b639da631763',
+    );
+  });
+  it('reads buttonholes, single rows and double rows on their own edges once throughout adoption', () => {
+    for (const photos of [[sample], [marked], [sample, detail(sample)]]) {
+      const plan = catalog(coat, photos, ['hero', 'outfit']);
+      const proof = retouchPreview(plan, 'first');
+      const accepted = applyRetouch(proof, {
+        taskId: crypto.randomUUID(),
+        revision: 1,
+        generationId: crypto.randomUUID(),
+        selectionVersion: 1,
+        referenceId: crypto.randomUUID(),
+      });
+      expect(render(accepted)[0]).toBe(render(proof)[0]);
+      for (const t of [...render(plan), ...render(accepted), ...render(retouchPreview(plan, 'reference'))]) {
+        expect(t.split(cue)).toHaveLength(2);
+        expect(t).toContain('双排');
+        expect(t).toContain('扣眼');
+        expect(t).toContain('袋扣');
+        expect(t).toContain('原间距');
+        expect(t).not.toMatch(/逐边数清可见明扣|逐侧数明扣/);
+      }
+    }
+  });
+  it('leaves unrelated views, competing evidence and authored directions alone', () => {
+    for (const [name, inputs] of [
+      ['长袖衬衫', [marked]],
+      ['长袖连衣裙', [marked]],
+      [coat, [marked, back]],
+      [coat, [front]],
+      [coat, [worn]],
+      [coat, [{ ...profile, onBody: true }]],
+      [coat, [{ ...front, view: 'auto' }]],
+    ] as [string, Photo[]][]) {
+      expect(render(catalog(name, inputs, ['hero', 'outfit'])).join(''), name).not.toContain(cue);
+    }
+    expect(render(catalog(coat, [sample], ['hero', 'angles']))[1]).not.toContain(cue);
+    for (const description of ['按原机位拍摄', '前襟全部扣好']) {
+      const p = catalog(coat, [sample], ['hero']);
+      p.brief.description = description;
+      expect(render(p)[0]).not.toContain(cue);
+    }
+    for (const style of ['flat', 'hanger'] as const) {
+      const p = catalog(coat, [marked], ['hero']);
+      p.apparel!.presentation!.heroStyle = style;
+      expect(render(p)[0]).not.toContain(cue);
     }
   });
 });

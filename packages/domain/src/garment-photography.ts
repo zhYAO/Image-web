@@ -1,5 +1,5 @@
 import { affirmative, garmentKind } from './garment-kind';
-import { onlyWhole, visibleWear } from './garment-worn';
+import { frontButtons, onlyWhole, visibleWear } from './garment-worn';
 export { garmentKind } from './garment-kind';
 import type { RetouchEdition } from './commerce-retouch';
 import {
@@ -1177,7 +1177,8 @@ function frontProof(p: GarmentPresentation, frame: ReturnType<typeof garmentFram
     frame.sleeve !== 'pose'
   )
     return (
-      '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。逐边数清可见明扣与扣眼，分清袋扣和门襟扣。' +
+      '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。' +
+      (p.version >= 26 ? frontButtons : '逐边数清可见明扣与扣眼，分清袋扣和门襟扣。') +
       '按画面左右逐侧看卷边。保留每侧自己的翻折宽度与层数，露出正面花纹的一侧保留原花纹，露出反面的一侧才显里色。未翻折处保持原样。'
     );
   if (

@@ -101,7 +101,8 @@ export function hiddenCuff(details?: WornDetails) {
 }
 // 24 records the photographed opening, cuffs, profile and temporary hem lift.
 // 25 refines unmarked front proofs without changing saved directions.
-export const GARMENT_PHOTO_VERSION = 25;
+// 26 preserves the position of visible buttons independently on each edge.
+export const GARMENT_PHOTO_VERSION = 26;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -129,6 +130,7 @@ export const garmentPresentationSchema = z
       22,
       23,
       24,
+      25,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),

@@ -47,7 +47,7 @@ describe('OpenAPI document', () => {
     expect(task).toContain('Styling 12');
     expect(task).toContain('complete to confirm both');
     expect(task).toContain('1056x1408');
-    expect(task).toContain('v24 and v25 3:4 1K');
+    expect(task).toContain('v24, v25 and v26 3:4 1K');
     expect(paths['/api/creative-tasks/{id}/download']?.post?.description).toContain('check expiry again');
   });
 

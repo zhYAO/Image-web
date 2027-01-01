@@ -163,6 +163,9 @@ const opening = {
   closed: '前襟按原扣位闭合，保持原有重叠宽度和盖合方向。',
   partial: '只有实拍相接的那一段扣合。其余部分保留原开口、宽窄和落点。',
 };
+export const frontButtons =
+  '按画面左右分别核对门襟。明扣按实拍原侧、原数、原间距保留。单侧一列就只留这一列，对边照实留扣眼或空白，不镜像。确有双排才保留双排。袋扣、暗扣、拉链和反光都不算门襟明扣。';
+
 function front(d: WornDetails | undefined, w: Wear) {
   if (!d?.placket && w.pose !== 'front') return;
   const intro = d?.placket
@@ -175,7 +178,8 @@ function front(d: WornDetails | undefined, w: Wear) {
       : w.support === 'model'
         ? '内搭仍在原有空隙后。'
         : '取走内搭，开口处露出原有内衬和自然暗面。') +
-    '逐侧数明扣与扣眼，按原间距对准各自襟边。'
+    // A placket annotation alone can also belong to a dress or a shirt.
+    (w.version >= 26 && w.pose === 'front' ? frontButtons : '逐侧数明扣与扣眼，按原间距对准各自襟边。')
   );
 }
 
