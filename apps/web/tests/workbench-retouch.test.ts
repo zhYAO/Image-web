@@ -235,6 +235,14 @@ describe('retouch quote and recovery', () => {
     expect(proofSelection(revision)).toEqual(check);
     expect(retouchRemainder({ ...revision, selections: [] })).toEqual([]);
     expect(proofSelection({ ...revision, slotHashes: { [check.slotId]: 'changed' } })).toBeUndefined();
+    const original = t.retouch!.goal.brief.productReferenceIds[0]!;
+    for (const dates of [undefined, {}, { [original]: new Date(0).toISOString() }, { [original]: 'bad' }]) {
+      await expect(adoptionInput(gateway, { ...t, referenceExpiresAt: dates }, check)).rejects.toThrow(
+        /原片/,
+      );
+    }
+    expect(promote).not.toHaveBeenCalled();
+    t.referenceExpiresAt = { [original]: item.assetExpiresAt! };
     const a = await adoptionInput(gateway, t, check);
     const b = await adoptionInput(gateway, t, check);
     expect(b).toEqual(a);

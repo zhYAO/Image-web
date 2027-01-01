@@ -104,16 +104,15 @@ function proofSource(
     .flatMap((run) => run.items)
     .filter((item) => item.slotId === r.sampleId)
     .at(-1);
-  if (
-    !last ||
-    last.generationId !== r.generationId ||
-    last.status !== 'succeeded' ||
-    last.expired ||
-    last.needsReview ||
-    !last.assetExpiresAt ||
-    !(Date.parse(last.assetExpiresAt) > Date.now())
-  )
+  if (!last || last.generationId !== r.generationId || last.status !== 'succeeded' || last.needsReview)
     conflict();
+  if (last.expired || !last.assetExpiresAt || !(Date.parse(last.assetExpiresAt) > Date.now()))
+    throw new ApiRouteError({
+      code: 'asset_expired',
+      status: 410,
+      retryable: false,
+      message: '美化图已过期或不可用，请核对原任务后再继续。',
+    });
   if (task.revision === r.revision || r.mode === 'first') {
     const pick = task.selections.find((v) => v.slotId === r.sampleId);
     if (
@@ -127,13 +126,10 @@ function proofSource(
   }
 }
 
-// Old committed receipts may omit this map. A fresh guided night preview
-// requires the live reference metadata returned by get, including its guide
-// after adoption. Already admitted request IDs bypass this purchase guard.
+// Old receipts stay readable. Only a fresh adoption or purchase reaches
+// this guard, after the owner-scoped read and any legacy hydration.
 function requireLiveInputs(task: CommerceTask, references: string[]) {
   const dates = task.referenceExpiresAt;
-  const r = task.retouch;
-  if (!dates && !(r?.goal.editor?.direction?.styling === 21 && r.guideSlotIds.length)) return;
   const now = Date.now();
   for (const id of references) {
     const expires = dates?.[id];

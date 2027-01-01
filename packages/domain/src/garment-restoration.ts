@@ -9,7 +9,7 @@ import {
 import type { RetouchEdition } from './commerce-retouch';
 import { accessories, design } from './garment-retouch';
 import { affirmative } from './garment-kind';
-import { onlyWhole } from './garment-worn';
+import { onlyWhole, specialFastening } from './garment-worn';
 
 type Photo = GarmentPresentation['inputs'][number];
 type WornPose = 'front' | 'rear' | 'settle' | undefined;
@@ -57,6 +57,7 @@ export function wornPose(
     !subject.belt &&
     !sleeve &&
     (p.heroStyle === 'auto' || p.heroStyle === 'volume') &&
+    !(p.version >= 31 && (specialFastening(facts) || directedMovement(facts))) &&
     !frontInstructions.some((request) => request.test(facts.normalize('NFKC')))
   )
     return 'front';
@@ -77,9 +78,22 @@ export function wornPose(
 export const shortSleeve =
   /短袖|半袖|[三四五六七八九3-9]分袖|中袖|无袖|吊带|背心|马甲|抹胸|背带|披风|斗篷|袖子很短|[tＴ][ -]?恤|\b(?:short[- ]sleeve[d]?|sleeveless|tank top|vest|strapless|tee|t[- ]?shirts?|cape|poncho)\b/iu;
 
+// An arm label can also locate a print. Require a gesture before or
+// after it, including a negated gesture. A general pose is separate.
+const armAction =
+  /(?:[左右单](?:边|侧)?臂|(?:左|右|单)?胳膊)(?:[要不请勿需能可再用别许准仍略微轻稍慢地向往朝上下前后外内方侧]|自然|保持|继续|水平){0,10}[抬举放垂伸弯屈曲摆展压收扶撑夹拢]|[抬举放垂伸弯屈摆展压收扶撑夹拢](?:高|起|低|下|开|直|曲|好|回|平|拢|着|一点|一下)?(?:模特的?|她的?|他的?)?(?:[左右单](?:边|侧)?臂|[左右单]?胳膊)|\bforearms?\b/iu;
+export function directedMovement(text: string) {
+  return /动态|动感|走动|行走|奔跑|跑动|坐着|坐下|坐姿|转身|侧身|抓拍|跳跃|挥动|\b(?:walking|running|sitting|seated|jumping|in motion|turning)\b/iu.test(
+    affirmative(text).replace(
+      /(?:适合|适用于|便于|方便)(?:日常|户外|长时间)?(?:走动|行走|奔跑|跑动|跳跃)/gu,
+      '',
+    ),
+  );
+}
+
 // A shirt under a jacket is not evidence that the jacket has short sleeves.
 // A negative arm instruction still controls the pose, unlike a negated cut.
-export function sleeveDirection(name: string, facts: string, requests: string) {
+export function sleeveDirection(name: string, facts: string, requests: string, worn = false) {
   const stated = (text: string) =>
     affirmative(
       text
@@ -101,6 +115,7 @@ export function sleeveDirection(name: string, facts: string, requests: string) {
   )
     return 'short';
   if (
+    (worn && [name, facts, requests].some((v) => armAction.test(v.normalize('NFKC')))) ||
     /直袖|垂袖|伸直|举起|挥手|抬手|背手|插腰|袖(?:子|管)?.{0,5}(?:自然垂|垂下|垂放|下垂)|手臂|双臂|前臂|上臂|双手|左手|右手|手腕|手肘|肘部|手插|[弯屈抬抱伸摆]肘|[伸抬举垂抱展摆曲屈]臂|插[袋兜]|叉腰|背手|姿势|姿态|动作|\b(?:arms?|hands?|elbows?|wrists?|pose|pockets?)\b/iu.test(
       facts + '。' + requests,
     )
@@ -315,7 +330,9 @@ function upperPanels(
         : '按后领、肩缝和后摆的关系定位后片，背部图案和袖口装饰留在原来的面。'
       : side
         ? '按近侧袖窿和侧缝定位已见衣片，远侧继续被遮挡。'
-        : '先按领边、肩缝和衣摆的近远关系辨认实拍面向。背向仍拍背面，斜侧只展示原来露出的衣片。',
+        : version >= 31 && source.view === 'front' && coat
+          ? '按实拍正面的领边、肩缝和衣摆辨认近远关系，保持遮挡。'
+          : '先按领边、肩缝和衣摆的近远关系辨认实拍面向。背向仍拍背面，斜侧只展示原来露出的衣片。',
     !rear &&
       !side &&
       '沿衣物边界分开目标与内搭。衣内真实贴边和衬里保留，只露原有宽度，分清明暗两面与异色里料。',
@@ -324,6 +341,7 @@ function upperPanels(
           !rear &&
             !side &&
             !(version >= 24 && source.wornDetails?.placket) &&
+            !(version >= 31 && source.view === 'front' && specialFastening(facts)) &&
             '仅当看得见前片时，逐边追踪领尖到下摆。原本敞开的保持敞开，闭合段保持闭合。沿主襟逐排数明扣与扣眼，双排分开，以横拼缝为界保持每组间隔和上下次序。',
           version >= 29 && rear && pose === 'rear'
             ? '只保留可见的五金和单侧细节。'

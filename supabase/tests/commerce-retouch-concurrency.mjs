@@ -19,11 +19,11 @@ export async function retouchConcurrency(one, two) {
   } = await one.query(
     "select pg_temp.rid('owner') owner, pg_temp.rv('accepted')->>'id' task, pg_temp.rid('look') slot",
   );
-  const purchase = async () => {
+  const purchase = async (slotId = slot) => {
     const input = {
       taskId: task,
       revision: 2,
-      slotIds: [slot],
+      slotIds: [slotId],
       retouch: { stage: 'accepted' },
       requestId: randomUUID(),
     };
@@ -37,6 +37,14 @@ export async function retouchConcurrency(one, two) {
   };
   const submit = async (c, body) =>
     (await c.query("select public.credit_dispatch($1,'commerce',$2) as task", [owner, body])).rows[0].task;
+  // A legacy/direct request has no retouch key at all. The stored accepted
+  // revision must refuse it before any reservation, including for the proof.
+  const unmarked = await purchase();
+  delete unmarked.retouch;
+  await assert.rejects(submit(one, unmarked), { message: 'retouch_conflict' });
+  const cover = await purchase((await one.query("select pg_temp.rid('hero') id")).rows[0].id);
+  delete cover.retouch;
+  await assert.rejects(submit(two, cover), { message: 'retouch_conflict' });
   const a = await purchase();
   const b = await purchase();
   const both = await Promise.allSettled([submit(one, a), submit(two, b)]);

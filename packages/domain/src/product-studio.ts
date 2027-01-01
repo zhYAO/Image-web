@@ -162,9 +162,59 @@ const purposes: Record<Subject, string> = {
   accessory: '利用首饰台面的细微反射展示连接和边缘，不新增镶嵌或重复件',
   packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
 };
+// The side-resting item uses the original sixteen studio spaces (not
+// the room index). Its bearing edge must survive every lighting change.
+const studioLights = [
+  '圆形光区落在后方，前侧宽柔光照出原有表面纹理',
+  '高窗透光，窗框只在地面边缘投出窄影',
+  '双层纱幕将后方光线扩散，轮廓边缘明晰，正面轻柔提亮',
+  '窄幅侧光照亮折墙一面，近处用反射光显出实拍细节',
+  '长条柔光沿曲面拉出弧线，前方弱光压住刺眼反射',
+  '高处顶侧光打在厚板前沿，板下保持深暗',
+  '低位侧光沿真实触地点投出长影，阴影内仍有细节',
+  '侧后漫射光射入圆拱，拱口亮，内壁渐暗',
+  '远处窄条投影越过墙角，商品在一整块宽亮区内',
+  '光从矮墙后面透入，墙顶有一线亮边，正面柔和补光',
+  '贴墙掠光刻画浮雕起伏，弱反光照亮近侧',
+  '窗内逆光，窗边留暗，主体与近处前景明度分开',
+  '漫射天光从正上方落下，墙面柔亮，落点发暗',
+  '两束窄光只在背景交叠，商品由大面积侧光照亮',
+  '横向掠光扫过岩面，前侧反射光表现原有质地',
+  '柔和侧光沿弧线铺开，远端渐暗，明暗交界远离商品',
+] as const;
+
+const sideStudies = [
+  [
+    '漫射顶光',
+    '无缝浅灰背景，只在远端渐变到',
+    '细哑面铺满画面，无墙角或地平线',
+    '顶光大面积散射，地面四周均匀',
+  ],
+  [
+    '柔雾逆光',
+    '平整的磨砂面向后渐亮，画角微微透出',
+    '半透磨砂平面连续延伸到画外',
+    '后上方柔光漫过轮廓，正面有淡淡的反光补偿',
+  ],
+  [
+    '柔光纸面',
+    '两侧均匀提亮的柔白纸面，边缘大色域取',
+    '无缝细纹纸面，保留微小纸纤维',
+    '正面柔光填满，色调明快，原有暗部不泛白',
+  ],
+  [
+    '浅绒侧光',
+    '整面低反光的细绒面由近到远轻微变暗，环境取',
+    '细绒地面连续不断，没有接缝与台沿',
+    '一侧宽软光照出浅绒起伏，另一侧中性补光',
+  ],
+] as const;
+const sideStudy = (i: number) => sideStudies[i % sideStudies.length]!;
+
 export function studioName(environment: number, style: Styling, shot?: ShotDesign) {
   if (isFramedStudy(style.version)) return detailSet(shot, environment).name;
   if (isNightEdition(style.version)) return nightSet(environment).name;
+  if (style.version === 13 && style.sceneLight) return sideStudy(environment)[0] + ' · 短接触影';
   if (style.version === 13)
     return !shot?.sideRest && environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
@@ -394,6 +444,15 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
   }
   if (style.version === 13 && shot.photo) {
     const colors = coverColors[shot.photo.tone];
+    if (style.sceneLight) {
+      const [, background, floor, main] = sideStudy(shot.environment);
+      return {
+        name: studioName(shot.environment, style, shot),
+        scene: background + colors[shot.environment % colors.length] + '，颜色只施于背景。' + subject,
+        surface: floor,
+        lighting: main + '，只在真实着地点留一小片柔和的短接触影',
+      };
+    }
     const arc = !shot.sideRest && shot.environment % 2;
     return {
       name: studioName(shot.environment, style, shot),
@@ -426,6 +485,11 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
       style.version >= 3 && graphic && style.look === 'precise'
         ? '低反光的细磨砂平面，暗部与物件之间有一圈清晰轮廓光'
         : surface,
-    lighting: looks[style.look][1],
+    lighting: style.sceneLight
+      ? studioLights[shot.environment]! +
+        (shot.staging?.kind === 'context'
+          ? '，保留前后景层次，实物侧边保持接地'
+          : '，落影从实际接触处延伸，侧面纹理清楚')
+      : looks[style.look][1],
   };
 }

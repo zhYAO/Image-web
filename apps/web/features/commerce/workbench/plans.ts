@@ -18,6 +18,7 @@ import {
   hasSizing,
   productSetPlan,
   productOrientation,
+  isGuidedNightEdition,
   studioBase,
   commerceImageInputs,
   compileCommerceSlot,
@@ -594,7 +595,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
         ? measuredNightRim(inputs[0]?.profile)
           ? automatic
-            ? 21
+            ? 22
             : 17
           : 15
         : 12;
@@ -605,9 +606,9 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         ? 5
         : // Reopening an unmodified preview also sets draft.variant.
           // Only a changed variant or a different primary leaves its recipe.
-          previous?.styling === 21 && (!sameSubject || variant !== previous.variant)
+          isGuidedNightEdition(previous?.styling) && (!sameSubject || variant !== previous.variant)
           ? 17
-          : previous?.styling === 21 && set.mode !== 'compact'
+          : isGuidedNightEdition(previous?.styling) && set.mode !== 'compact'
             ? 19
             : previous?.styling;
     plan.editor.direction = {
@@ -657,6 +658,21 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       override: Object.keys(override).length ? override : undefined,
     };
     const direction = plan.editor.direction;
+    // A reopened preview carries its own lighting, including its absence.
+    // Only the individual unedited slots can opt into the physical lights.
+    if (
+      automaticSet &&
+      first &&
+      (set.mode === 'compact' ||
+        (set.mode === 'listing' && originalPlan?.slots[0]?.shoot?.styling?.sceneLight)) &&
+      inputs.length === 1 &&
+      direction.creativeMain &&
+      (direction.styling === 12 || direction.styling === 13 || direction.styling === 20) &&
+      (previous
+        ? previous.sceneLight && sameSubject && previous.variant === variant
+        : freshStudio(draft) && automatic)
+    )
+      direction.sceneLight = 1;
     // Preserve the pose rules chosen when the proof was created. Never
     // reinterpret an older order based on its current description.
     if (direction.styling) {
@@ -706,6 +722,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       if (shift) direction.studyShift = shift;
       if (shift || upgradeStudy) slot.shoot = planShot(plan, slot, i);
     });
+    // A restricted order must not silently opt in after a later edit.
+    if (!plan.slots.some((slot) => slot.shoot?.styling?.sceneLight)) delete direction.sceneLight;
   }
   const parsed = commercePlanSchema.safeParse(plan);
   if (!parsed.success) throw Error(parsed.error.issues[0]?.message ?? '请检查方案。');

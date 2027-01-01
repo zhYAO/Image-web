@@ -200,7 +200,11 @@ export function readTask(value: unknown): CommerceTask {
 /** During pre-migration QA, supplement the owner-checked RPC response with
  * expiry data. Missing capability fields never imply permission to regenerate. */
 export async function readLegacyAvailability(client: SupabaseClient, userId: string, task: CommerceTask) {
-  if (process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE !== 'true' || !task.editor || task.referenceExpiresAt)
+  if (
+    process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE !== 'true' ||
+    (!task.editor && !task.apparel) ||
+    task.referenceExpiresAt
+  )
     return task;
   const guide = task.retouch?.stage === 'accepted' ? task.retouch.referenceId : undefined;
   const original = task.retouch?.goal.brief ?? task.brief;

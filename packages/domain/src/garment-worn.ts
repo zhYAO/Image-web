@@ -30,6 +30,22 @@ type Wear = {
   requests: string;
 };
 
+// A snap on a pocket or an inner layer is not the front fastening.
+export function specialFastening(text: string) {
+  return affirmative(text)
+    .split('。')
+    .some(
+      (clause) =>
+        (/前襟|门襟|主襟|\b(?:front|placket)\b/iu.test(clause) ||
+          !/内搭|打底|叠穿|里面穿|口袋|袋盖|袖袢|袖扣|袖口|衣领|领口|腰带|\b(?:underlayer|underneath|pockets?|collar|belt|cuffs?)\b/iu.test(
+            clause,
+          )) &&
+        /暗扣|暗纽|暗摁扣|暗门襟|隐[形藏]扣|按扣|摁扣|盘扣|搭扣|魔术贴|粘扣|四合扣|磁吸扣|牛角扣|\b(?:snaps?|toggles?|velcro|frog closures?|hook[- ]and[- ]loop|(?:hidden|concealed)\s+(?:buttons?|fastenings?|fasteners?))\b/iu.test(
+          clause,
+        ),
+    );
+}
+
 // Only an explicit split across the two ends is evidence of partial closure.
 // Test any other clauses separately so a later “全部扣好” still conflicts.
 function splitFastening(text: string) {
@@ -256,10 +272,39 @@ export function frontLandmarks(model: boolean, details?: WornDetails, version = 
   const sleeve = (side: '左' | '右', mark: WornDetails['leftCuff']) => {
     const start = '画面' + side + '袖';
     if (mark === 'straight') return start + '未翻起，照原长保留可见收边。';
+    if (mark === 'inner' && version >= 31) return '画面' + side + edge.inner + '，正面花纹止于折线。';
     if (mark === 'outer' || mark === 'inner') return '画面' + side + edge[mark] + '。';
+    if (version >= 31) return start + '单独按实拍可见边缘的布色和纹理还原。';
     return start + '单独按实拍袖缘最外一小段的颜色和纹理还原。';
   };
   const marked = details?.leftCuff && details.rightCuff;
+  if (version >= 31) {
+    // Measure on the clothing, not on the frame. A new crop must not change
+    // the opening or turn the two forearms into equal, vertical sleeves.
+    const state = details?.placket;
+    const placket = state
+      ? opening[state]
+      : '先沿画面左右两条前襟从领口向下。闭合或部分扣合处按原扣位重叠，只在连续露出内搭处保留开口。';
+    return (
+      (model
+        ? '穿搭正面。新模特照第1张穿着，原来可见的手腕仍在原位。'
+        : '正面空衣。人离开后用隐形内撑定住第1张的衣形。') +
+      (state ? '沿领根至下摆等高对照。' : '以前中线为轴，沿领根至下摆等高对照。') +
+      placket +
+      (state === 'closed'
+        ? ''
+        : '若有开口，分别比对胸、腰、下摆处两襟间隔占同处衣身宽度的比例，照原宽分开。' +
+          (model ? '内搭只露原来可见的部分。' : '移走内搭，原间隔内只露衣里暗面。')) +
+      '分画面左右，逐侧对准可见的肩、肘、袖端，保持原弯向。按手腕与袖缘交界保留两袖端相对下摆和腰线的高度、高低次序及腰侧空隙。直袖仍伸直，袖缘被挡时按原轮廓遮住，不补手腕和收边。' +
+      (marked ? '' : '卷边沿各自的折线辨认，露反面处正面印花止于折线，未翻折处照旧。') +
+      sleeve('左', details?.leftCuff) +
+      sleeve('右', details?.rightCuff) +
+      (details?.buttonRow
+        ? ''
+        : '逐颗核对明扣和扣眼，沿襟边按原间距排列。单侧一列就只留这一列，对边有扣眼才留。实拍双排才留双排。') +
+      '左右胸口和腰间分四个区域，单独核对袋盖，袋扣不并入门襟，遮挡处不补对称。'
+    );
+  }
   if (version >= 30) {
     // Preserve the silhouette left behind by the wearer before straightening
     // fabric. A fastening count does not tell us which buttons are done up.
@@ -307,7 +352,7 @@ export function frontLandmarks(model: boolean, details?: WornDetails, version = 
   );
 }
 
-function front(d: WornDetails | undefined, w: Wear) {
+function front(d: WornDetails | undefined, w: Wear, alternative: boolean) {
   if (!d?.placket && w.pose !== 'front') return;
   const intro = d?.placket
     ? opening[d.placket]
@@ -320,7 +365,7 @@ function front(d: WornDetails | undefined, w: Wear) {
         ? '内搭仍在原有空隙后。'
         : '取走内搭，开口处露出原有内衬和自然暗面。') +
     // A placket annotation alone can also belong to a dress or a shirt.
-    (d?.buttonRow
+    (d?.buttonRow || alternative
       ? ''
       : w.version >= 26 && w.pose === 'front'
         ? frontButtons
@@ -377,6 +422,8 @@ export function visibleWear(input: Photo, w: Wear) {
   const side = input.view === 'side' && (model || w.support === 'volume') && !w.motion;
   const hasCuffs = !!(d?.leftCuff || d?.rightCuff);
   const rear = rearOutline(d, w);
+  const alternative =
+    w.version >= 31 && w.kind === 'top' && input.view === 'front' && specialFastening(w.requests);
   const traceCuffs = w.version >= 27 && w.pose === 'front' && !hasCuffs && !w.explicitArms && !w.short;
   const directions = [
     side &&
@@ -402,7 +449,8 @@ export function visibleWear(input: Photo, w: Wear) {
       w.pose === 'rear' &&
       !hasCuffs &&
       '背面朝镜头。沿两侧肩线逐侧看轮廓。袖口不可见且止在弯肘的一侧，肘下是背景，前臂折向胸前并由衣身遮住。另一侧按它自己的轮廓摆放。原片中直袖和已露出的袖缘保留原长。肩袖条带到可见边缘为止，不沿用领口或下摆的色序。',
-    front(d, w),
+    alternative && '按实拍保留开合件及原有遮挡，不补明扣或扣眼。',
+    front(d, w, alternative),
     (w.pose === 'front' || d?.placket) &&
       !hasCuffs &&
       !w.explicitArms &&
@@ -424,6 +472,7 @@ export function visibleWear(input: Photo, w: Wear) {
     .join('');
   return {
     directions,
+    alternative,
     panel: w.version >= 30 && input.view === 'front' && hasFrontMarks(d) ? frontPanelNotes(d) : undefined,
     side,
     hasCuffs,

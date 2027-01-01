@@ -138,7 +138,8 @@ export function hiddenCuff(details?: WornDetails) {
 // 28 follows the photographed wrists and pocket rows on an automatic front cover.
 // 29 keeps confirmed cuff faces at the observed wrists and preserves rear occlusion.
 // 30 binds observed fasteners to the photographed front panel only.
-export const GARMENT_PHOTO_VERSION = 30;
+// 31 preserves the opening and arm positions of a single worn front.
+export const GARMENT_PHOTO_VERSION = 31;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -171,6 +172,7 @@ export const garmentPresentationSchema = z
       27,
       28,
       29,
+      30,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),

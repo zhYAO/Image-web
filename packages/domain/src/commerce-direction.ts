@@ -106,13 +106,19 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+const studioEdition = z.literal([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+]);
 
-export function requiresNightRim(version?: number): version is 17 | 19 | 21 {
-  return version === 17 || version === 19 || version === 21;
+export function isGuidedNightEdition(version?: number): version is 21 | 22 {
+  return version === 21 || version === 22;
 }
 
-export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 | 21 {
+export function requiresNightRim(version?: number): version is 17 | 19 | 21 | 22 {
+  return version === 17 || version === 19 || isGuidedNightEdition(version);
+}
+
+export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 | 21 | 22 {
   return version === 14 || version === 15 || requiresNightRim(version);
 }
 
@@ -166,6 +172,7 @@ export const directionSchema = z
     // Only the new opt-in route can select a purpose-compatible studio.
     styling: studioEdition.optional(),
     footwearPose: z.literal(1).optional(),
+    sceneLight: z.literal(1).optional(),
     // Only the selected adjustment travels with a purchase, not mutable history.
     studyShift: z.literal([1, 2, 3]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
@@ -187,6 +194,7 @@ export const shotDesignSchema = z
     styling: z
       .strictObject({
         version: studioEdition,
+        sceneLight: directionSchema.shape.sceneLight,
         marks: sampleProfileSchema.shape.marks,
         subject: z.enum(['unknown', 'vessel', 'wrist', 'footwear', 'packaging', 'accessory']),
         look: z.enum(['neutral', 'edge', 'contrast', 'diffuse', 'warm', 'precise', 'natural']),
@@ -292,8 +300,8 @@ export function usesCoverProjection(shot: ShotDesign | undefined, cover: ShotDes
 // automatic facing, the single uncut primary and the absence of a set lock.
 export function usesNightCoverProjection(shot?: ShotDesign, cover?: ShotDesign) {
   return (
-    cover?.styling?.version === 21 &&
-    shot?.styling?.version === 21 &&
+    isGuidedNightEdition(cover?.styling?.version) &&
+    shot?.styling?.version === cover.styling.version &&
     cover.staging?.kind === 'signature' &&
     shot.staging?.kind === 'context' &&
     !cover.sideRest &&

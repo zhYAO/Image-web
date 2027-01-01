@@ -288,6 +288,9 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
         }
       };
       const purchase = operation === 'submit' ? commerceSubmitSchema.parse(input) : undefined;
+      // Direct purchases go straight to the atomic dispatcher, which checks
+      // the stored stage under lock even if the buyer omits retouch. A second
+      // read could block recovery of a receipt from an earlier revision.
       if (purchase && (purchase.retouch || process.env.ZIMAGE_COMMERCE_LEGACY_STORAGE==='true')) {
         const current=await loadCurrent(purchase.requestId);
         const admitted=current.runs.some(r=>r.requestId===purchase.requestId);

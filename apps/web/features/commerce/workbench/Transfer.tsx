@@ -6,7 +6,7 @@ import type { CommerceGateway, CommerceTask } from '@zimage/domain';
 import { fromTask, transferDetail, type Form } from './draft';
 import { draftLink, latestDraft, lockedDraft, replaceDraft } from './storage';
 import { deadlinePassed, taskActions } from './useTask';
-import { canReplan, originalIds, replanFromOriginals } from './replan';
+import { canReplan, originalIds, replanFromOriginals, replanPriceNotice } from './replan';
 import { toolFor } from './tools';
 import { Reference } from './Fields';
 import { messageOf } from './uploads';
@@ -156,9 +156,7 @@ export function Transfer({
       ) : (
         <>
           {replan ? (
-            <p>
-              重新观察本次原图，保留商品、参考图和手写要求，尽量错开已用取景。打开草稿免费，确认生成后按整组重新计费。原订单和选图保持不变。
-            </p>
+            <p>重新观察本次原图，保留商品、参考图和手写要求，尽量错开已用取景。{replanPriceNotice(task)}</p>
           ) : detail ? (
             <p>只带入有效商品原图和已确认的商品描述。打开草稿不扣费。</p>
           ) : (

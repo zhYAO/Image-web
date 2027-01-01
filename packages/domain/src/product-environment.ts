@@ -451,6 +451,75 @@ const physicalSets = sets.map(([, [name, , , base], , landmark], i) => {
   return original;
 });
 
+// Indexed by the same physical room as locations. Compose each shot
+// independently, including when the accepted cover is the only paid view.
+const setLights: readonly [signature: string, context: string][] = [
+  [
+    '右上小面光贴着纸纹，拱带内侧留下薄月牙影，正面柔补',
+    '透过纸拱的低亮背光区分两层色纸，切边细影清楚，实物由前上方照亮',
+  ],
+  [
+    '从框后透射出清楚的叶脉轮廓，正面大柔光照亮素色丝印板，投影只在框内',
+    '后方直射光将整片叶脉投到墙上，框与墙的距离使远处叶缘虚化，商品所在平面均匀明净',
+  ],
+  [
+    '一道斜向亮带掠过受光铝板，正面大柔光压低眩光',
+    '左板接天光、右板背光，拉丝纹间一道高光渐退，实物暗面仅作微弱反光补偿',
+  ],
+  [
+    '低位海面反光提亮岩台后缘，侧向日光擦出岩粒，底部贴地',
+    '阴天海湾的散射天光从上方铺开，岩壁深、浪花亮，投影短而浅',
+  ],
+  [
+    '玻璃边折出一条亮线，隔窗柔光从侧后包住轮廓，前面中性补光',
+    '天空从玻璃廊道尽头透入，远楼低反差，近处玻璃叠边加深，正面明度独立',
+  ],
+  [
+    '低位阳光穿过格栅照亮木梁和相邻暗缝，实物在宽亮区内',
+    '夕照只落在长廊远端，密集的格影随透视收窄，近景借木墙漫反射提亮',
+  ],
+  [
+    '上方一束圆形聚光紧贴商品外缘，绒幕深暗，暗面留微光',
+    '远处幕布吸光，台口截出椭圆光池，光池边缘渐暗，实物被柔化顶光笼住',
+  ],
+  [
+    '亮天空从拱侧大面积反射入内壁，拱缘陡暗，实物由前面补光',
+    '内庭处于开阔阴影，门外高亮，拱门的弧影留在远处陶土墙脚',
+  ],
+  [
+    '清亮的午间直射光照出跑道细粒，短影落在底边后方',
+    '看台层层受光，白色弯线在均匀的云层漫光下穿过远处，近处保留细小接触影',
+  ],
+  [
+    '树梢间的日光斑只落在栈道远端，近处板缝和实物由林间散光照亮',
+    '逆光穿过林间薄雾，树干层层变浅，斑驳树影停在画角，木栈道中心在淡青色的开阔阴影中',
+  ],
+  [
+    '低角度水面反光照亮拱桥腹部，近岸用干净的顶侧光显出质感',
+    '高处日光照亮石桥上半部，桥洞深暗、水面泛亮，前景岸沿在柔和背光下',
+  ],
+  [
+    '高处天窗打出一段清楚的桁架棱影，侧下方柔光照亮商品暗面',
+    '冷白天光从天井顶端直落，梁影在远墙转折，近处只留来自侧墙的宽反光',
+  ],
+  [
+    '纱后的逆窗光透出两层织纹，商品前侧柔和提亮，底影边缘散开',
+    '大窗将整片纱幕照透，远处亮白，垂落的缝边形成竖向灰阶，地面没有硬光界',
+  ],
+  [
+    '高处方形柔光源在瓷釉上形成一块高光，砖缝保留暗线，阴影短',
+    '正上方大面漫射，瓷砖接缝规整清楚，凹处稍暗，只有圆润釉边闪光，不投斜影',
+  ],
+  [
+    '水面折光在远墙铺出细曲线，商品前方柔光，干燥落点清楚',
+    '庭院反射天光柔和铺满地面，亮暗水波只映在池对面墙上，近处光线稳定',
+  ],
+  [
+    '晴空侧光擦亮砖墙齿边，窗内压暗，正面由天空反光填充',
+    '城市天空作为明亮背景，屋顶砖面背光，近处实物由开阔天光均匀照亮',
+  ],
+];
+
 const negativeLights = [
   '侧逆光勾出实物一侧，留白处渐暗，正面柔和补光，不能形成剪影',
   '窄幅顶光只照亮肩部轮廓，暗部保留细节，净空侧只有均匀底色',
@@ -498,6 +567,13 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
         : '轮廓四周留出透气的边界';
   const distant = shot.staging?.kind === 'context';
   const balance = shot.staging?.kind === 'balance';
+  const local = location && shot.styling?.sceneLight ? setLights[i] : undefined;
+  const palette = (i + lightShift[look]) % colors.length;
+  const backdrop = !local
+    ? colors[palette]
+    : distant
+      ? '场地材料原色铺满前中景，只在远处小面积点入' + colors[(palette + 1) % colors.length]
+      : colors[palette] + '区分背景主色与少量辅色，保留场地固有材质色';
   const set = distant
     ? wide +
       (series
@@ -518,20 +594,22 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
       '。' +
       clearance +
       '。布景用' +
-      colors[(i + lightShift[look]) % colors.length] +
+      backdrop +
       '，实物保持本色，接触阴影从实际着地点生根。' +
       ((stagedCover || location) && shot.styling!.subject === 'unknown'
         ? '布景与商品分开，只有原图的商品是主体，保留原有材质与所有可见部件'
         : subject),
     surface,
-    lighting: distant
-      ? series
-        ? seriesLights[(shot.light + lightShift[look]) % seriesLights.length]!
-        : wideLights[(i + lightShift[look]) % wideLights.length]!
-      : balance
+    lighting: local
+      ? local[distant ? 1 : 0]
+      : distant
         ? series
-          ? negativeLights[(shot.light + lightShift[look]) % negativeLights.length]!
-          : '一条侧逆光分离真实边缘，正面保留可见色块和标识，不拍成黑色剪影'
-        : light,
+          ? seriesLights[(shot.light + lightShift[look]) % seriesLights.length]!
+          : wideLights[(i + lightShift[look]) % wideLights.length]!
+        : balance
+          ? series
+            ? negativeLights[(shot.light + lightShift[look]) % negativeLights.length]!
+            : '一条侧逆光分离真实边缘，正面保留可见色块和标识，不拍成黑色剪影'
+          : light,
   };
 }

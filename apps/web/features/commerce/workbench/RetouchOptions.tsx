@@ -13,7 +13,7 @@ import { garmentProofCheck, hasUnconfirmedView, nightProofCheck } from './retouc
 import { quote } from './billing';
 import { originalGarments, garmentGroupKey, primaries, supportsFirstProof } from './groups';
 import { cameraUpgradeForProof, type Change, type Form } from './draft';
-import { outputCount } from './plans';
+import { buildPlan, outputCount } from './plans';
 import s from './workbench.module.css';
 import v from './retouch.module.css';
 
@@ -130,8 +130,14 @@ export function RetouchOptions({
     const upgrade = cameraUpgradeForProof(form);
     if (upgrade) return { issue: upgrade };
     try {
+      // A delivered cover can use a camera that is intentionally unavailable
+      // for separate references. Validate the actual switch, not its old lens.
+      const target =
+        mode === 'reference' && proof?.mode === 'first' && (source.editor?.direction?.styling ?? 0) >= 6
+          ? buildPlan({ ...form, retouchMode: mode }).retouch!.goal
+          : source;
       return {
-        route: retouchRoute(source, mode, proof?.mode === mode ? form.previousPlan?.retouch : undefined),
+        route: retouchRoute(target, mode, proof?.mode === mode ? form.previousPlan?.retouch : undefined),
       };
     } catch (e) {
       return { issue: e instanceof Error ? e.message : '请先核对实拍和画面要求。' };

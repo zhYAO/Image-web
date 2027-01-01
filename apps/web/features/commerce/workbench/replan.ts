@@ -1,9 +1,15 @@
 import { shotCamera, studioRoom, studyArea, type CommerceTask } from '@zimage/domain';
 import { fromTask, initialDraft, type Form } from './draft';
-import { deadlinePassed, taskActions } from './useTask';
+import { taskActions } from './useTask';
 
 export function originalIds(task: CommerceTask) {
   return [...task.brief.productReferenceIds, ...task.brief.styleReferenceIds];
+}
+
+export function replanPriceNotice(task: CommerceTask) {
+  return task.retouch?.mode === 'first'
+    ? '打开草稿免费。先确认一张新首图的费用，采纳后再确认余图费用。原订单和选图保持不变。'
+    : '打开草稿免费，确认生成后按整组重新计费。原订单和选图保持不变。';
 }
 
 // A fresh shoot is distinct from replacing a failed result, editing a
@@ -22,7 +28,15 @@ export function canReplan(task: CommerceTask) {
   )
     return false;
   const refs = originalIds(task);
-  if (!refs.length || refs.some((id) => deadlinePassed(task.referenceExpiresAt?.[id]))) return false;
+  // A pre-retouch receipt can lack a map. Transfer rechecks each URL.
+  // New proof orders and partial maps must verify every original up front.
+  const now = Date.now();
+  if (
+    !refs.length ||
+    ((task.retouch || task.referenceExpiresAt) &&
+      refs.some((id) => !(Date.parse(task.referenceExpiresAt?.[id] ?? '') > now)))
+  )
+    return false;
   return task.slots.some((s) => {
     const source = s.shoot?.source;
     if (!source || source === 'white' || source === 'faithful' || source === 'recommended') return false;
@@ -60,6 +74,7 @@ export function replanFromOriginals(task: CommerceTask): Form {
   return {
     ...initialDraft(restored.tool, restored.settings, restored.set.mode),
     sessionId: task.sessionId,
+    retouchMode: task.retouch?.mode === 'first' ? 'first' : undefined,
     template: restored.template,
     description: restored.description,
     keepMood: restored.keepMood,
@@ -73,6 +88,6 @@ export function replanFromOriginals(task: CommerceTask): Form {
     set: restored.set,
     clone: restored.clone,
     detail: restored.detail,
-    notice: '已带入本次原图和拍摄要求。请核对新的分镜，确认后按整组计费。原订单和选图保持不变。',
+    notice: '已带入本次原图和拍摄要求，请核对新的分镜。' + replanPriceNotice(task),
   };
 }

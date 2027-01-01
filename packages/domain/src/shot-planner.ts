@@ -2,6 +2,7 @@ import { sceneFamilies } from './product-environment';
 import type { CommercePlan, CommerceSlot } from './commerce';
 import {
   physicalSet,
+  isGuidedNightEdition,
   isNightEdition,
   requiresNightRim,
   isAutoStudy,
@@ -558,6 +559,11 @@ function allowsWholeStudy(text: string) {
   );
 }
 
+// Keep the wider vocabulary local to the new lights. Changing the older
+// camera parser would reinterpret already purchased studies and projections.
+const directedLight =
+  /泳池|橱窗|奶油风|工业风|咖啡馆|货架|木架|午后|茶几|餐桌|吧台|厨房|书房|窗台|卧室|客厅|花园|草坪|海滩|露台|天台|街头|街边|大理石|水泥地|木桌|清晨|黎明|晚霞|薄暮|正午|落日|日落|色温|反差|对比度|饱和度?|曝光|柔焦|渐变|[冷暖亮暗]调|单色|[高低]调|[霾雾雨雪阴晴]天|日出|斜阳|朝阳|夕阳|晨曦|黄昏|柔?光箱|软箱|棚(?:内|外|拍)|无缝(?:[彩白黑灰]色?)?纸|[色彩]底|底[板纸布幕]|(?:按|照搬|沿用|参照)(?:这张|该|原始?)?(?:照片|图)|\b(?:golden hour|sunlit|wooden shelf|caf[eé]|poolside|garden|lawn|beach|terrace|marble|kitchen|living room|windowsill|dawn|dusk|twilight|noon|soft[- ]?box(?:es)?|rim[- ]?lit|flash|reflector|diffus(?:er|e|ed)|sun(?:light|rise|set)|daylight|foggy|rainy|overcast|gradient|seamless|contrast|saturation|colou?r temperature|(?:under|over)?expos(?:ure|ed)|low[- ]key|high[- ]key|soft focus)\b/iu;
+
 const levelElevation =
   '重拍同一可见面的立面，舍弃原片的俯拍透视。先把相机降低到实物上缘高度，水平中长焦，竖轴找正。改变占幅只调整距离。仅当实物为直立容器，顶面的投影应窄到近似一条横线，高度不超过口沿宽度的十分之一，上表面细节因视点降低自然隐去。保留原来的盖体厚度、侧面开合件和手柄朝向，底部浅弧与上缘同轴。其他形态沿实拍可见面保留姿态。按实物核对宽高比、腰身曲线和底宽，底缘落地，接触阴影从底缘生根。';
 
@@ -939,6 +945,42 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
       !frame.view?.keepLight &&
       confirmedShoeSide(plan.brief.description ?? '', d.orientation);
   }
+  // Resolve the paid light from this slot alone. The cover is also
+  // compiled on its own at preview; a later wide edit cannot change it.
+  if (
+    d.sceneLight &&
+    styling &&
+    (d.styling === 12 || d.styling === 13 || d.styling === 20) &&
+    current &&
+    ((plan.editor?.mode === 'compact' && plan.slots.length === 3) ||
+      (plan.editor?.mode === 'listing' && plan.slots.length === 5 && i === 0 && kind === 'signature')) &&
+    singleSubjectSample &&
+    !ref &&
+    !camera &&
+    !slot.module &&
+    !product[0]?.view &&
+    d.creativeMain &&
+    d.keepMood &&
+    d.inputs.length === 1 &&
+    !d.edited.includes(slot.id) &&
+    d.override?.[slot.id] === undefined &&
+    !slot.instruction.trim() &&
+    !plan.brief.visualStrategy?.trim() &&
+    !plan.brief.sellingPoints?.trim() &&
+    !plan.brief.facts?.trim() &&
+    !directedLight.test(text.normalize('NFKC')) &&
+    allowsWholeStudy(location)
+  ) {
+    const physical =
+      d.styling !== 13 &&
+      styling.version === 12 &&
+      sample?.geometry?.busy === false &&
+      (kind === 'signature' || kind === 'context');
+    const resting =
+      shot.sideRest &&
+      (kind === 'signature' || kind === 'context' || (styling.version === 13 && kind === 'study'));
+    if (physical || resting) styling.sceneLight = 1;
+  }
   return shot;
 }
 
@@ -1177,6 +1219,8 @@ const placement = (text: string, positionOnly = false) => {
 export function photoDirection(shot: ShotDesign) {
   const p = shot.photo;
   if (!p || shot.source === 'white' || shot.source === 'faithful') return '';
+  if (shot.styling?.sceneLight)
+    return '实拍只作商品本色、表面反射与磨损的依据。替换原背景和承托面，按本场地重新受光，环境色不染到商品上。';
   const chroma = {
     warm: '暖色与中性色的层次',
     cool: '冷色调与轻透高光',
@@ -1242,9 +1286,10 @@ export function shotCamera(brief: CommercePlan['brief'], slot: CommerceSlot, slo
       frame: view.frame,
       detail: view.focus,
       // Every A+ module must use light that also works on the tabletop.
-      lighting: isNightEdition(shot.styling?.version)
-        ? style.lighting
-        : (close?.lighting ?? adaptLighting(shot, style.lighting, view.graphic || !!slot.module)),
+      lighting:
+        shot.styling?.sceneLight || isNightEdition(shot.styling?.version)
+          ? style.lighting
+          : (close?.lighting ?? adaptLighting(shot, style.lighting, view.graphic || !!slot.module)),
     };
     return {
       description,
@@ -1347,7 +1392,8 @@ function compileComposition(
   // Axis describes the photograph, not the identity or posture of the subject.
   const levelNight = requiresNightRim(shot.styling?.version);
   const wideNight =
-    (shot.styling?.version === 19 || shot.styling?.version === 21) && shot.staging?.kind === 'context';
+    (shot.styling?.version === 19 || isGuidedNightEdition(shot.styling?.version)) &&
+    shot.staging?.kind === 'context';
   const nightCamera = levelNight || shot.styling?.version === 15;
   const framedStudy = isFramedStudy(shot.styling?.version) && macro;
   const cropOnly = isCropOnlyStudy(shot.styling?.version) && macro;
@@ -1369,10 +1415,21 @@ function compileComposition(
     closeArea === 'middle' &&
       '超近景，只取中段的一小段连续表面。沿实拍走向紧贴主体取景，两端都在画外，近处的真实纹理或接缝清晰可辨。',
     shot.sideRest &&
-      '鞋侧承重，整只鞋按原片的角度侧躺。鞋底侧立，鞋面和后跟随鞋底一起倾斜。只沿鞋侧原来的着地点落接触影，远处投影依本张灯光。不要扶正、翻面或在鞋下再加一层平底。保留可见结构与磨损，看不见的底纹、系带和配件不补画。',
+      '鞋侧承重，整只鞋按原片的角度侧躺。鞋底侧立，鞋面和后跟随鞋底一起倾斜。' +
+        (shot.styling?.sceneLight && shot.styling.version === 13
+          ? '仅在鞋侧原来的着地点留短接触影。'
+          : '只沿鞋侧原来的着地点落接触影，远处投影依本张灯光。') +
+        '不要扶正、翻面或在鞋下再加一层平底。保留可见结构与磨损，看不见的底纹、系带和配件不补画。',
+    shot.styling?.version === 22 &&
+      (wideNight
+        ? '核对原片承重姿态。直立高侧壁实物沿同一可见面水平后移相机取全景，不抬高视点。'
+        : '水平重拍直立高侧壁实物，与原片保持同一可见面。') +
+        '用水平长焦，镜头正对实物中段。平直顶面的远近边落在同一水平线，顶面只留一道水平窄边，顶部文字随角度自然隐去。保留上沿实际厚度、侧面部件朝向和接地底弧，竖轴平行画面侧边。斜沿、圆顶、凸起和提手照实保留。平放物或侧壁不清时沿用原承托面与原角度。场景线条仅在背景，不能改变机位。',
     wideNight &&
+      shot.styling?.version !== 22 &&
       '核对原片承重姿态。只有直立且有高侧壁的实物按以下远景重拍。相机固定在实物中腰高度，镜头对正可见侧壁，水平后移取全景。主体缩小但机位不升高，视平线仍穿过实物中点。盖面前后沿几乎重合，水平顶面只留一道细边，可见高度不超过宽的十分之一。盖体厚度照实，竖轴与画面侧边平行，底弧极浅，接触影紧贴底缘。保留圆顶、凸起和提手，随视点消失的顶部压印不补画。平放或侧壁不明确时，沿用原承托面与原角度。',
     levelNight &&
+      shot.styling?.version !== 22 &&
       !wideNight &&
       '水平重拍直立主体的可见立面。镜头降到主体中段，视平线穿过中点，竖轴与画面侧边平行。重新推算透视，原片俯视才看得到的水平顶面只留一条窄边，可见高度不超过宽的十分之一。上、下沿同轴，底弧浅而贴地。圆顶、凸起和提手照实保留。若为平放物或看不出直立侧壁，保留原来的承托面与角度。',
     '单幅' +

@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(30);
+    expect(proof.apparel?.presentation?.version).toBe(GARMENT_PHOTO_VERSION);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -2225,12 +2225,19 @@ describe('wrist and pocket landmarks on a worn front jacket', () => {
     });
     expect(render(purchase(marked)).join('')).not.toContain('手腕与袖缘');
   });
-  it('keeps neutral, direct, multi-view and directed shots on their original instructions', () => {
+  it('leaves older cameras intact and removes only the uncertainty about a known front on the new direct and neutral views', () => {
     const p = catalog(name, [face], ['hero', 'outfit']);
     const neutral = purchase(p, 'reference');
     const original = catalog(name, [face], ['hero', 'outfit'], { version: 27 });
-    expect(render(p)).toEqual(render(original));
-    expect(render(neutral)).toEqual(render(purchase(original, 'reference')));
+    const older = catalog(name, [face], ['hero', 'outfit'], { version: 30 });
+    expect(render(older)).toEqual(render(original));
+    expect(render(purchase(older, 'reference'))).toEqual(render(purchase(original, 'reference')));
+    const known = (t: string) =>
+      t
+        .replace('仅按能看清的一面拍摄，不推定为正面。', '只取实拍可见范围。')
+        .replace('用穿搭实拍确认衣身朝向', '不沿用它的背景或构图。用穿搭实拍确认衣身朝向');
+    expect(render(p)).toEqual(render(original).map(known));
+    expect(render(neutral)).toEqual(render(purchase(original, 'reference')).map(known));
     for (const [label, photos] of [
       [name, [face, detail(face)]],
       ['短袖夹克', [face]],
@@ -2290,9 +2297,168 @@ describe('front fasteners observed on a worn photo', () => {
     expect(createHash('sha256').update(JSON.stringify(answers)).digest('hex')).toBe(
       '4e377f52e62c5c07d8e5b677e9a257c3b5db91bf18d21d478f5b71775a8bea7d',
     );
+    const v30 = [...views, [marked], [marked, detail(marked)]].map((inputs) =>
+      sequence(catalog(jacket, inputs, ['hero', 'outfit'], { version: 30 })),
+    );
+    expect(createHash('sha256').update(JSON.stringify(v30)).digest('hex')).toBe(
+      'b511f5b37170ae6d88d38433acf0552141c1f7c06472d06f74eb20e7d64de834',
+    );
+  });
+  it('keeps the width and height measurements tied to the same observed jacket on both views', () => {
+    for (const source of [first, marked]) {
+      const p = catalog('条纹菱格短外套', [source], ['hero', 'outfit'], {}, crypto.randomUUID());
+      const [direct, worn, sample, neutral, still, model] = sequence(p);
+      expect(still).toBe(sample);
+      for (const t of [direct, worn, neutral]) expect(t).not.toContain('袖端相对下摆');
+      for (const t of [still!, model!]) {
+        expect(t).toContain('占同处衣身宽度');
+        expect(t).toContain('袖端相对下摆');
+        expect(t).toContain('肩、肘、袖端');
+        expect(t).toContain('若有条纹');
+        expect(t).toContain('字距');
+        expect(t).not.toMatch(/不推定为正面|不能推定为正面|找正形体|35%|27%|18%/);
+      }
+      expect(still).toContain('内撑');
+      expect(model).toContain('不复制人物身份和街景');
+      expect(model).toContain('第2张是已确认的美化图');
+      expect(model).toContain('不沿用它的背景');
+      expect(model).not.toMatch(/内撑|移走内搭|人离开后/);
+    }
+  });
+  it('draws no gap on an explicitly fastened jacket, and never opens the unobserved side', () => {
+    const closed: Photo = { ...first, wornDetails: { placket: 'closed', rightCuff: 'straight' } };
+    for (const t of sequence(catalog(jacket, [closed], ['hero', 'outfit'])).slice(-2)) {
+      expect(t).toContain('按原扣位闭合');
+      expect(t).toContain('画面右袖未翻起');
+      expect(t).not.toMatch(/占同处衣身宽度|空隙里|两片前襟从领口到下摆完全分开/);
+    }
+  });
+  it('yields to explicit gestures in either word order, motion and concealed fasteners only on new orders', () => {
+    const preview = (text: string, version = GARMENT_PHOTO_VERSION as GarmentPresentation['version']) => {
+      const p = catalog(jacket, [first], ['hero', 'outfit'], { version });
+      p.brief.description = text;
+      return sequence(p).slice(-2);
+    };
+    for (const direction of [
+      '请把左臂向上抬',
+      '右臂不要抬起',
+      '缓缓放下左臂',
+      '不要弯曲右胳膊',
+      '将单臂向前伸',
+      'walking pose',
+      'model sitting',
+      '自然走动',
+      '坐着',
+      '正面抓拍',
+      '暗扣',
+      '盘扣',
+      '隐形扣',
+      '魔术贴',
+      'concealed snaps',
+    ]) {
+      for (const t of preview(direction)) {
+        expect(t, direction).not.toMatch(/袖端相对下摆|双袖仍由内撑固定|手腕仍在原位/);
+      }
+    }
+    for (const detail of ['左臂有刺绣', '右臂有小标志', '衣料有弹性']) {
+      expect(preview(detail)[0]).toContain('袖端相对下摆');
+    }
+    expect(preview('不要转身')[0]).toContain('袖端相对下摆');
+    expect(preview('不要转身')[1]).not.toContain('手臂按明确要求摆放');
+    expect(preview('请把左臂向上抬', 30)[0]).toContain('双袖仍由内撑固定');
+    const edited = catalog(jacket, [first], ['hero', 'outfit']);
+    edited.slots[1]!.instruction = '请把左臂向上抬';
+    const [cover, model] = sequence(edited).slice(-2);
+    expect(cover).toContain('袖端相对下摆');
+    expect(model).toContain('请把左臂向上抬');
+    expect(model).not.toMatch(/沿画面左右两条前襟|沿原弯向|双袖仍由内撑|手腕仍在原位|双手垂放/);
+  });
+  it('distinguishes concealed closures from fastenings on pockets, cuffs and the inner layer', () => {
+    for (const description of [
+      '暗扣',
+      '暗门襟',
+      '磁吸扣',
+      '四合扣',
+      '隐形扣',
+      '盘扣',
+      '魔术贴',
+      'concealed snaps',
+    ]) {
+      for (const photo of [first, { ...first, wornDetails: { placket: 'closed' as const } }]) {
+        const p = catalog(jacket, [photo], ['hero', 'outfit']);
+        p.brief.description = description;
+        for (const t of sequence(p).slice(-2)) {
+          expect(t, description).not.toMatch(
+            /逐排数明扣|逐侧数明扣|背向仍拍背面|不推定为正面|不能推定为正面/,
+          );
+          expect(t, description).toContain('不补明扣或扣眼');
+        }
+      }
+    }
+    for (const description of ['袋盖暗扣', '左胸口袋按扣', '内搭暗扣', '不要暗扣', '适合日常行走']) {
+      const p = catalog(jacket, [first], ['hero', 'outfit']);
+      p.brief.description = description;
+      expect(sequence(p).at(-1), description).toContain('袖端相对下摆');
+    }
+  });
+  it('does not transfer a pattern past an inner cuff, or manufacture an obscured one', () => {
+    for (const source of [marked, { ...first, wornDetails: { rightCuff: 'inner' as const } }]) {
+      const p = catalog(jacket, [source], ['hero', 'outfit']);
+      for (const t of sequence(p).slice(-2)) {
+        expect(t).toContain('画面右袖翻边露出反面');
+        expect(t).toContain('正面花纹止于折线');
+        expect(t).not.toContain('纹样随布面转折');
+      }
+    }
+    for (const t of sequence(catalog(jacket, [first], ['hero', 'outfit'])).slice(-2)) {
+      expect(t).toContain('袖缘被挡时');
+      expect(t).toContain('袋扣不并入门襟');
+    }
+  });
+  it('keeps an edited model pose independent of the sample and avoids inferring a white cover', () => {
+    for (const edit of [
+      '请把左臂朝上抬',
+      '请把右臂向上方抬',
+      '左臂水平展开',
+      '放下她的右胳膊',
+      'raise her left forearm',
+    ]) {
+      const p = catalog(jacket, [first], ['hero', 'outfit']);
+      p.slots[1]!.instruction = edit;
+      const [still, model] = sequence(p).slice(-2);
+      expect(still).toContain('袖端相对下摆');
+      expect(model).toContain(edit);
+      expect(model, edit).not.toMatch(
+        /沿画面左右两条前襟|以实拍可见范围为限|手腕仍在原位|沿原有方向自然屈肘|不推定为正面/,
+      );
+    }
+    const p = catalog(jacket, [first], ['hero', 'outfit']);
+    p.brief.description = '浅蓝背景';
+    const [still, model] = sequence(p).slice(-2);
+    expect(still).not.toContain('袖端相对下摆');
+    expect(model).not.toMatch(/不沿用它的白底|袖端相对下摆|不推定为正面/);
+    const obj = catalog(jacket, [first], ['hero', 'outfit']);
+    obj.slots[1]!.instruction = '柔和自然光';
+    const edited = sequence(obj).at(-1)!;
+    expect(edited).toContain('柔和自然光');
+    expect(edited).not.toMatch(/不推定为正面|不能推定为正面/);
+    expect(edited).toContain('不沿用它的背景');
+  });
+  it('leaves crops and multi-view evidence out of the single-photo treatment', () => {
+    const crop = detail(marked);
+    const p = catalog(jacket, [marked, crop], ['hero', 'outfit']);
+    for (const t of sequence(p).slice(-2)) {
+      expect(t).toContain('第2张是第1张的实拍裁片');
+      expect(t).not.toContain('袖端相对下摆');
+    }
+    const other = { id: crypto.randomUUID(), view: 'detail' as const };
+    const goal = catalog(jacket, [marked, other], ['hero', 'outfit']);
+    expect(render(retouchPreview(goal, 'first', undefined, [marked.id, other.id]))[0]).not.toContain(
+      '袖端相对下摆',
+    );
   });
   it('keeps hand positions when removing the wearer but never tells the model to remove itself', () => {
-    const p = catalog(jacket, [first], ['hero', 'outfit']);
+    const p = catalog(jacket, [first], ['hero', 'outfit'], { version: 30 });
     const proof = retouchPreview(p, 'first');
     const accepted = applyRetouch(proof, {
       taskId: crypto.randomUUID(),

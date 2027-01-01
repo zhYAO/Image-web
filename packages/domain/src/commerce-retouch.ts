@@ -5,6 +5,7 @@ import { retouchEvidenceProblem } from './garment-evidence';
 export { retouchEvidenceProblem } from './garment-evidence';
 import { garmentFinish } from './garment-retouch';
 import {
+  isGuidedNightEdition,
   isNightEdition,
   studioBase,
   usesCoverProjection,
@@ -255,7 +256,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
   const first = mode === 'first' ? main.id : undefined;
   const original = goal.brief.productReferenceIds[0];
   const nightProjection =
-    d.styling === 21 &&
+    isGuidedNightEdition(d.styling) &&
     !!first &&
     !!cover &&
     !cover.userFrame &&
@@ -291,7 +292,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       const camera = viewFor(s);
       if (!camera || camera.macro) return false;
       // Never fall through to the general guide rule after a camera edit.
-      if (d.styling === 21)
+      if (isGuidedNightEdition(d.styling))
         return nightProjection && !camera.userFrame && usesNightCoverProjection(s.shoot, main.shoot);
       // A styled guide can make even a wide shot repeat the first set.
       // Only reuse a verified level view of this exact same single input.

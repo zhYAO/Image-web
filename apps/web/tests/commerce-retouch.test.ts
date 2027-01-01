@@ -27,6 +27,7 @@ function fixture(mode: 'first' | 'reference' = 'first') {
   const task: CommerceTask = {
     ...t,
     ...proof,
+    referenceExpiresAt: { [goal.brief.productReferenceIds[0]!]: future() },
     slotHashes: { [sampleId]: item.compatibilityHash },
     runs: [{ ...t.runs[0]!, items: [item] }],
     selections: [
@@ -46,7 +47,12 @@ function fixture(mode: 'first' | 'reference' = 'first') {
     selectionVersion: 3,
     referenceId: guide,
   });
-  const next = { ...task, ...plan, revision: 2 };
+  const next = {
+    ...task,
+    ...plan,
+    revision: 2,
+    referenceExpiresAt: { ...task.referenceExpiresAt, [guide]: future() },
+  };
   const remaining = plan.slots.filter((s) => s.id !== sampleId).map((s) => s.id);
   const buy = commerceSubmitSchema.parse({
     revision: 2,
@@ -58,6 +64,18 @@ function fixture(mode: 'first' | 'reference' = 'first') {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe('retouch admission', () => {
+  it('rejects missing evidence for a new adoption or purchase, even without a night guide', () => {
+    const { task, plan, next, buy } = fixture();
+    expect(() => guardAdoption({ ...task, referenceExpiresAt: undefined }, plan, 1)).toThrow(/过期/);
+    expect(() => guardPurchase({ ...next, referenceExpiresAt: undefined }, buy)).toThrow(/过期/);
+  });
+  it('reports a proven expired sample separately from a changed selection', () => {
+    const { task, item, plan } = fixture();
+    item.assetExpiresAt = new Date(0).toISOString();
+    expect(() => guardAdoption(task, plan, 1)).toThrow(expect.objectContaining({ status: 410 }));
+    item.generationId = id();
+    expect(() => guardAdoption(task, plan, 1)).toThrow(expect.objectContaining({ status: 409 }));
+  });
   it('checks live input deadlines before adoption and before purchasing the dependent outputs', () => {
     const { task, plan, next, buy, guide } = fixture();
     const original = task.brief.productReferenceIds[0]!;
@@ -153,6 +171,10 @@ describe('retouch admission', () => {
     vi.stubEnv('ZIMAGE_COMMERCE_LEGACY_STORAGE', 'true');
     const { next, plan, guide, item } = fixture();
     Reflect.deleteProperty(item, 'assetExpiresAt');
+    Reflect.deleteProperty(next, 'referenceExpiresAt');
+    Reflect.deleteProperty(plan, 'editor');
+    Reflect.deleteProperty(next, 'editor');
+    Reflect.deleteProperty(next.retouch!.goal, 'editor');
     const expires = future();
     const result = { data: next, error: null };
     const rpc = vi.fn().mockResolvedValue(result);
@@ -222,13 +244,11 @@ describe('retouch admission', () => {
     expect(rpc).toHaveBeenCalledTimes(2);
   });
   it('carries a selected proof across a no-cost revision, without making it an unpaid slot', () => {
-    const { task, plan, buy, item } = fixture();
+    const { task, plan, buy, item, next } = fixture();
     const updated = { ...task, revision: 2 };
     const approved = { ...plan, retouch: { ...plan.retouch!, revision: 2 } };
     expect(() => guardAdoption(updated, approved, 2)).not.toThrow();
-    expect(() =>
-      guardPurchase({ ...updated, ...approved, revision: 3 }, { ...buy, revision: 3 }),
-    ).not.toThrow();
+    expect(() => guardPurchase({ ...next, ...approved, revision: 3 }, { ...buy, revision: 3 })).not.toThrow();
     const purchase = { ...buy, slotIds: [item.slotId], retouch: { stage: 'preview' as const } };
     expect(() => guardPurchase({ ...updated, selections: [] }, purchase)).toThrow();
     expect(() =>

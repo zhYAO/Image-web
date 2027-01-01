@@ -49,7 +49,11 @@ describe('proof options before any purchase', () => {
       recent: [],
       historyAvailable: true,
     };
-    const { submit } = show(form);
+    const { change, submit } = show(form);
+    const switchMode = screen.getByRole('radio', { name: /单独美化作参考/ });
+    expect(switchMode).toBeEnabled();
+    fireEvent.click(switchMode);
+    expect(buildPlan(change.mock.calls[0]![0](form)).retouch?.mode).toBe('reference');
     expect(screen.getByText(/暗场远景会沿用首图/)).toHaveTextContent('若有偏差，请勿采用');
     expect(screen.getByText(/占用一次上传额度/)).toBeVisible();
     expect(submit).not.toHaveBeenCalled();
@@ -66,7 +70,7 @@ describe('proof options before any purchase', () => {
     d.retouchMode = 'first';
     expect(() => buildPlan(d)).toThrow(/升级拍摄方式/);
     d.apparel.latestCamera = true;
-    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(30);
+    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(31);
     expect(submit).not.toHaveBeenCalled();
   });
   it.each(['detail', 'clone', 'product-set'] as const)(

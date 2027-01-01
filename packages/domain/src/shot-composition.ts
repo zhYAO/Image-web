@@ -1,5 +1,6 @@
 import type { CommerceSlot } from './commerce';
 import {
+  isGuidedNightEdition,
   isNightEdition,
   requiresNightRim,
   isAutoStudy,
@@ -662,7 +663,7 @@ export function composeFrame(
           view('沿有实拍依据的一面退远取景，后景结构清楚可辨');
           size('完整商品最长边占画幅约四成');
           place(
-            shot.styling?.version === 19 || shot.styling?.version === 21
+            shot.styling?.version === 19 || isGuidedNightEdition(shot.styling?.version)
               ? '实物中心与画面中线等高，在' + side + '侧三分线上，另一侧展开远景'
               : '实物落在' + side + '下方三分交点，另一侧展开远景',
           );
@@ -730,8 +731,14 @@ export function composeFrame(
         if (shot.styling?.version === 13) {
           place('实物重心在画面' + side + '下方的三分线交点');
           size('完整实物的长边不到一半，约占画幅四成');
-          add('贴地长投影伸向另一侧的大片净空，实物从头到尾清晰，不在画面正中');
-          focus ||= '可见部件的色差、边界与整体投影';
+          add(
+            shot.styling.sceneLight
+              ? '实物从头到尾清晰，另一侧留大片连续净空，仅在着地处保留短接触影'
+              : '贴地长投影伸向另一侧的大片净空，实物从头到尾清晰，不在画面正中',
+          );
+          focus ||= shot.styling.sceneLight
+            ? '可见部件的色差、边界与着地关系'
+            : '可见部件的色差、边界与整体投影';
           break;
         }
         place('主体在' + side + '半幅');

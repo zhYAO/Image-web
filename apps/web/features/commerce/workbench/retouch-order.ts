@@ -264,6 +264,14 @@ export async function adoptionInput(
     pick.version !== reviewed.version
   )
     throw Error('当前选图已经变化或失效，请刷新后重新核对。');
+  const { productReferenceIds, styleReferenceIds } = task.retouch!.goal.brief;
+  const now = Date.now();
+  if (
+    [...productReferenceIds, ...styleReferenceIds].some(
+      (id) => !(Date.parse(task.referenceExpiresAt?.[id] ?? '') > now),
+    )
+  )
+    throw Error('原片或参考图已过期或无法核实，请刷新后再采纳。');
   const key = [task.id, task.revision, pick.generationId, pick.version].join(':');
   const requestId = approvalId(key);
   const reference = task.retouch!.guideSlotIds.length

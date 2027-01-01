@@ -196,6 +196,13 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
     } else if (apparel) issue('仅服装商品图使用服装模块。', 'apparel');
     if (editor?.direction) {
       const direction = editor.direction;
+      if (direction.sceneLight &&
+          (!slots.some((s) => s.shoot?.styling?.sceneLight) ||
+            !(editor.mode === 'compact' && slots.length === 3 ||
+              editor.mode === 'listing' && slots.length === 5 && slots[0]?.shoot?.styling?.sceneLight) ||
+            ![12, 13, 20].includes(direction.styling ?? 0) || direction.inputs.length !== 1 ||
+            !direction.creativeMain || direction.manual || !direction.keepMood))
+        issue('请核对商品套图的场景布光设置。', 'editor');
       if (direction.footwearPose && !direction.styling) issue('请核对商品分镜的摆放设置。', 'editor');
       if (direction.styling && (direction.cameraVersion !== 4 || (scene !== 'product-set' && !direction.sampleScene)))
         issue('仅当前版自动商品分镜支持按样品选景。', 'editor');
