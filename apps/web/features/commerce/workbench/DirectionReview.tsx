@@ -204,7 +204,8 @@ export function DirectionReview({
                 onClick={() => {
                   const position = choices.indexOf(d.variant);
                   const variant = position === -1 ? next : choices[(position + 1) % choices.length];
-                  change((f) => ({ ...f, variant, alternatives: undefined }));
+                  // A hand-picked direction is no longer an automatic split assignment.
+                  change((f) => ({ ...f, variant, arrangement: undefined, alternatives: undefined }));
                 }}
               >
                 {locked ? '更换整组取景' : '换一种风格'}
@@ -218,7 +219,12 @@ export function DirectionReview({
                   aria-label="策划方向"
                   value={d.variant}
                   onChange={(e) =>
-                    change((f) => ({ ...f, variant: Number(e.target.value), alternatives: undefined }))
+                    change((f) => ({
+                      ...f,
+                      variant: Number(e.target.value),
+                      arrangement: undefined,
+                      alternatives: undefined,
+                    }))
                   }
                 >
                   {[...new Set([d.variant, ...choices.slice(0, 3), ...(report?.recent ?? [])])].map((v) => (

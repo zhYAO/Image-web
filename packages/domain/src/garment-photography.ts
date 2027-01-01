@@ -9,6 +9,8 @@ import {
   wornPose,
   poseDirections,
   shortSleeve,
+  sleeveDirection,
+  visibleOutline,
 } from './garment-restoration';
 import { finishFromEvidence } from './garment-retouch';
 import { retouchEvidenceProblem } from './garment-evidence';
@@ -159,12 +161,13 @@ export function garmentSlotFrame(
   slot: CommerceSlot | undefined,
   description?: string,
   edition: RetouchEdition | undefined = slot?.retouch?.version,
+  facts?: string,
 ) {
   if (!apparel?.presentation || !slot) return;
   const mod = apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (!mod || mod.kind !== 'ai') return;
   return {
-    ...garmentFrame(apparel, mod.id, description?.trim() ?? '', slot.instruction.trim(), edition),
+    ...garmentFrame(apparel, mod.id, description?.trim() ?? '', slot.instruction.trim(), edition, facts),
     id: mod.id,
   };
 }
@@ -640,10 +643,17 @@ export function garmentFrame(
   const personFree = noModel.test(requests) || children.test(name + '。' + requests) || !!rules?.noPerson;
   const localStyle = requestedStyle(local);
   const specified = localStyle ?? requestedStyle(common);
+  const sleeve = p.version >= 22 ? sleeveDirection(name, facts, requests) : undefined;
   const onBody = p.version >= 21 && !locked && id !== 'fabric' && !!p.inputs[index]?.onBody;
   const subject =
     p.version >= 8 && !cutout
-      ? garmentConstruction(kind, name, view, requests, precise ? { positive, onBody } : undefined)
+      ? garmentConstruction(
+          kind,
+          name,
+          view,
+          requests,
+          precise ? { positive, onBody, release: p.version >= 22 } : undefined,
+        )
       : undefined;
   const hero = specified ?? (p.heroStyle === 'auto' && subject?.flatCover ? 'flat' : p.heroStyle);
   const legacyStyle =
@@ -663,7 +673,7 @@ export function garmentFrame(
       : undefined;
   const pose =
     onBody && (setup?.support === 'volume' || (id === 'outfit' && !personFree && !forced))
-      ? wornPose(p, index, kind, subject, [name, facts, requests].join('。'))
+      ? wornPose(p, index, kind, subject, [name, facts, requests].join('。'), sleeve)
       : undefined;
   // The same material can be shown on a table without changing its visible
   // face. A requested viewing height, support or retained pose takes priority.
@@ -728,7 +738,7 @@ export function garmentFrame(
         (current && id === 'angles' ? '强调可见侧缝、层叠边缘和厚度，以掠射柔光展示松量。' : ''),
     };
   } else if (setup) {
-    frame = sourceCamera(setup, id === 'angles', pose);
+    frame = sourceCamera(setup, id === 'angles', pose, p.version >= 22);
   } else if (id === 'hero') {
     if (rules && kind === 'auto' && hero === 'auto' && !rules.blockedStyles.length) {
       frame = {
@@ -840,6 +850,7 @@ export function garmentFrame(
     ...frame,
     sideCover,
     pose,
+    sleeve,
     setup,
     worn: wornPhoto(source),
     namedCoat,
@@ -1272,12 +1283,16 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     !frame.motion &&
     (frame.worn || frame.view === 'auto') &&
     (frame.kind === 'top' || frame.coat) &&
-    !/短袖|无袖|吊带|背心|抹胸|袖子很短|\b(?:short[- ]sleeve[d]?|sleeveless|tank top|vest|strapless)\b/iu.test(
-      apparel.productName ?? '',
-    ) &&
-    (p.version < 21 || !shortSleeve.test([apparel.productName, brief.facts, description, edit].join('。'))) &&
+    (p.version >= 22
+      ? frame.sleeve !== 'short'
+      : !/短袖|无袖|吊带|背心|抹胸|袖子很短|\b(?:short[- ]sleeve[d]?|sleeveless|tank top|vest|strapless)\b/iu.test(
+          apparel.productName ?? '',
+        ) &&
+        (p.version < 21 ||
+          !shortSleeve.test([apparel.productName, brief.facts, description, edit].join('。')))) &&
     !garmentStructureConfirmed(p.inputs[structure]!);
   return [
+    p.version >= 22 && visibleOutline(frame.pose, onModel, frame.sleeve === 'pose'),
     styling?.directions,
     protect &&
       (frame.worn || frame.view === 'auto') &&
@@ -1295,18 +1310,21 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     observed &&
       design &&
       '以观看者的左右定位图案和肩袖条带，核对各行起止、行间符号和色块数量。只还原固定在衣片上的部分，配饰、反光和阴影不当作印花。',
-    poseDirections(frame.pose, onModel),
+    p.version < 22 && poseDirections(frame.pose, onModel),
     uncertainCuffs &&
       frame.pose !== 'rear' &&
       '逐侧核对袖长和装饰，已拍到的袖口照实保留。若袖口不可见，禁止照搬领口或下摆的条纹、颜色和罗纹。' +
-        (onModel
-          ? '手臂沿原有方向自然屈肘，让未拍到的手腕留在衣身远侧，不靠裁图隐藏。'
-          : '将该侧空袖沿原弯向自然收至衣身远侧，不露未知收边，保留实物袖长、肩线和松量。'),
+        (frame.sleeve === 'pose'
+          ? '手臂按明确要求摆放，保持实物袖长及可见范围，禁止添加收边。'
+          : onModel
+            ? '手臂沿原有方向自然屈肘，让未拍到的手腕留在衣身远侧，不靠裁图隐藏。'
+            : '将该侧空袖沿原弯向自然收至衣身远侧，不露未知收边，保留实物袖长、肩线和松量。'),
     protect &&
       onModel &&
       !frame.locked &&
       !frame.motion &&
       frame.pose !== 'rear' &&
+      frame.sleeve !== 'pose' &&
       '所选面朝向镜头，人物自然站立，双手、头发和配饰避开关键结构与纹样，不用新搭配遮住原物。',
     p.version >= 18 &&
       frame.worn &&

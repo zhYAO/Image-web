@@ -896,6 +896,27 @@ describe('automatic studio detail areas', () => {
     run.items[1]!.status = 'failed';
     expect(remembered).toThrow(/原任务已变化/);
   });
+  it('rotates the detail in an automatically assigned batch but never after the user picks a direction', () => {
+    const d = shoot();
+    d.photos.push({ ...structuredClone(d.photos[0]!), id: id(), key: id() });
+    const split = splitProducts(d);
+    expect(split).toHaveLength(2);
+    for (const child of split) {
+      const target = () => buildPlan(child).retouch!.goal;
+      expect(child.arrangement?.[0]).toBe(child.variant);
+      const shot = target().slots[1]!.shoot!;
+      child.photos[0]!.report!.recentStudies = [studyArea(shot)!];
+      expect(target().editor!.direction!.studyShift).toBeGreaterThan(0);
+      child.variant = (child.variant! + 1) % 16;
+      delete child.photos[0]!.report!.recentStudies;
+      const fresh = target();
+      child.photos[0]!.report!.recentStudies = [studyArea(fresh.slots[1]!.shoot!)!];
+      expect(target().editor!.direction!.studyShift).toBeUndefined();
+      expect(rendered(target())).toEqual(rendered(fresh));
+      child.arrangement = undefined;
+      expect(target().editor!.direction!.studyShift).toBeUndefined();
+    }
+  });
   it('cannot unlock a limited image by passing old detail observations', () => {
     const d = shoot();
     d.photos[0]!.report!.profile.clarity = 'limited';

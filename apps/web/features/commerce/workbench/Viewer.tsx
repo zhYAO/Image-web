@@ -175,7 +175,13 @@ export const comparisons = (task: CommerceTask, item: Output, expired: string[] 
   const { productReferenceIds: products, styleReferenceIds: styles } = task.brief;
   const presentation = task.apparel?.presentation;
   const inputs = presentation?.inputs;
-  const frame = garmentSlotFrame(task.apparel, item.slot, task.brief.description);
+  const frame = garmentSlotFrame(
+    task.apparel,
+    item.slot,
+    task.brief.description,
+    undefined,
+    task.brief.facts,
+  );
   const first = frame && inputs?.[frame.index]?.id;
   // The upload that owns a focused crop remains available for comparison.
   // It is not sent to the provider with that macro.
@@ -275,7 +281,13 @@ export function Viewer({
     side &&
     (options.find((o) => o.label === side) ??
       options.find((o) => !task.apparel?.presentation || task.brief.productReferenceIds.includes(o.id)));
-  const frame = garmentSlotFrame(task.apparel, selected.slot, task.brief.description);
+  const frame = garmentSlotFrame(
+    task.apparel,
+    selected.slot,
+    task.brief.description,
+    undefined,
+    task.brief.facts,
+  );
   const canFitDetail = garmentAllowsDetail(task.apparel, selected.slot, task.brief.description);
   const canExportOriginal =
     task.scene === 'apparel-catalog' && garmentAllowsOriginal(task.apparel, selected.slot);

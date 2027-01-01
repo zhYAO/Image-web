@@ -53,7 +53,13 @@ export function garmentProofCheck(plan: CommercePlan) {
   const notes: string[] = [];
   if (r.stage === 'preview' && (hasUnconfirmedView(plan) || needsGarmentComparison(plan))) {
     const slot = plan.slots.find((s) => s.id === r.sampleId);
-    const frame = garmentSlotFrame(plan.apparel, slot, plan.brief.description, slot?.retouch?.version);
+    const frame = garmentSlotFrame(
+      plan.apparel,
+      slot,
+      plan.brief.description,
+      slot?.retouch?.version,
+      plan.brief.facts,
+    );
     const back = frame?.view === 'back' || frame?.sideFacing === 'back';
     if (frame?.trousers)
       notes.push(
@@ -101,6 +107,7 @@ export function garmentProofCheck(plan: CommercePlan) {
       slot,
       goal.brief.description,
       r.version === 1 ? undefined : r.version,
+      goal.brief.facts,
     );
     if (frame?.oblique && frame.support === 'volume' && frame.kind !== 'bottom') {
       notes.push(

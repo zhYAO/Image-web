@@ -276,6 +276,8 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
       plan?.apparel,
       plan?.slots.find((s) => s.id === slotId),
       plan?.brief.description,
+      undefined,
+      plan?.brief.facts,
     );
     const presentation = plan?.apparel?.presentation;
     const inputs = presentation?.inputs;

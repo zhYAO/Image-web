@@ -615,7 +615,10 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
           originalPlan.slots.length === plan.slots.length
         )
           shift = previous.studyShift;
-      } else if (freshStudio(draft) && (draft.variant === undefined || draft.family)) {
+      } else if (
+        freshStudio(draft) &&
+        (draft.variant === undefined || (draft.family && draft.arrangement?.[0] === draft.variant))
+      ) {
         const prior = root.priorShoot?.study,
           recent = root.report?.recentStudies ?? [];
         shift = studyShift(

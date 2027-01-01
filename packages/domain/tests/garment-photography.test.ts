@@ -1297,7 +1297,7 @@ describe('v20 observed garment, separate structure and pattern evidence', () => 
   });
 });
 
-describe('v21 visible outline on worn garments', () => {
+describe('visible outline on worn garments', () => {
   const rear: Photo = { ...back, onBody: true, detailState: 'print' };
   const gown: Photo = { ...front, onBody: true };
 
@@ -1305,7 +1305,7 @@ describe('v21 visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(21);
+    expect(proof.apparel?.presentation?.version).toBe(22);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1388,5 +1388,90 @@ describe('v21 visible outline on worn garments', () => {
       expect(render(t)[0], name! + request).not.toContain('无风');
     }
     expect(render(catalog('吊带连衣裙', [gown], ['hero'], { version: 20 }))[0]).not.toContain('无风');
+  });
+});
+
+describe('v22 pose evidence and explicit directions', () => {
+  const rear: Photo = { ...back, onBody: true, detailState: 'print' };
+  const dress: Photo = { ...front, onBody: true };
+
+  it('prioritizes the actual visible outline before decorative detail without inventing the rest', () => {
+    const t = catalog('绣字夹克', [rear], ['hero', 'outfit']);
+    for (const shot of [...render(t), ...render(retouchPreview(t, 'first'))]) {
+      expect(shot.slice(0, 170)).toContain('肘下');
+      expect(shot).not.toContain('隐形人台');
+      expect(shot).toContain('直袖');
+      expect(shot).toContain('条带');
+      expect(shot).not.toContain('衣摆是最低点');
+    }
+    for (const description of [
+      '不是短袖，不要内搭T恤',
+      '并非短袖',
+      '不要短袖',
+      'not a short sleeve jacket',
+      '里面搭白色T恤',
+    ]) {
+      t.brief.description = description;
+      for (const shot of render(t)) expect(shot).toContain('肘下');
+    }
+  });
+
+  it.each([
+    '手臂自然垂放',
+    '不要弯肘',
+    '不要屈肘',
+    '双臂下垂',
+    '双手插袋',
+    'arms down',
+    '手腕交叉',
+    '保持直袖',
+    '袖子自然垂下',
+    '手插口袋',
+  ])('does not impose a second pose over the explicit request %s', (description) => {
+    const t = catalog('绣字夹克', [rear], ['hero', 'outfit']);
+    t.brief.description = description;
+    for (const shot of render(t)) {
+      expect(shot).not.toMatch(/肘下|前臂在身前|手臂沿原有方向自然屈肘|上臂落至弯肘/);
+      expect(shot).toContain(description);
+    }
+  });
+
+  it('distinguishes a request to let go from an intentionally gathered skirt', () => {
+    const t = catalog('红色长连衣裙', [dress], ['hero', 'outfit']);
+    for (const description of [
+      '放下手提的裙摆',
+      '松开提起的裙角',
+      '原图模特提起裙角，这次静止垂落',
+      '放下被提起的裙摆',
+      'let go of the skirt',
+    ]) {
+      t.brief.description = description;
+      for (const shot of render(t)) expect(shot.slice(0, 160)).toContain('无风');
+    }
+    for (const description of [
+      '双手轻轻提起裙摆',
+      '按原图手提裙摆',
+      '保持原图模特提起裙角的姿势',
+      '模特一手提起裙角，另一手放下',
+      '请保留不对称拖尾',
+    ]) {
+      t.brief.description = description;
+      for (const shot of render(t)) expect(shot).not.toContain('无风静止');
+    }
+  });
+
+  it('keeps explicit model gestures independent of the drape correction', () => {
+    const t = catalog('连衣裙', [dress], ['outfit']);
+    t.brief.description = '右手叉腰，左手抬起';
+    const [outfit] = render(t);
+    expect(outfit).toContain(t.brief.description);
+    expect(outfit).not.toContain('双手放松');
+  });
+
+  it('replays the v21 proof exactly with its previous pose rule', () => {
+    const t = catalog('绣字夹克', [rear], ['hero', 'outfit'], { version: 21 });
+    expect(render(retouchPreview(t, 'first'))[0]).toContain('仅当该侧原本向身前屈曲');
+    t.brief.description = '不是短袖，不要内搭T恤';
+    expect(render(t)[0]).not.toContain('弯肘');
   });
 });

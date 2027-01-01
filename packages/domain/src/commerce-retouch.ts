@@ -49,7 +49,14 @@ export type RetouchRoute = {
 function frameFor(plan: CommerceTarget, slot: CommerceSlot, edition?: RetouchEdition) {
   const part = plan.apparel?.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (part?.kind === 'ai' && plan.apparel?.presentation)
-    return garmentFrame(plan.apparel, part.id, plan.brief.description ?? '', slot.instruction, edition);
+    return garmentFrame(
+      plan.apparel,
+      part.id,
+      plan.brief.description ?? '',
+      slot.instruction,
+      edition,
+      plan.brief.facts,
+    );
 }
 
 function firstGarmentPart(a: NonNullable<CommerceTarget['apparel']>) {
@@ -75,6 +82,7 @@ function apparelRoute(plan: CommerceTarget, mode: RetouchMode, previous?: Retouc
         plan.brief.description ?? '',
         '',
         camera,
+        plan.brief.facts,
       );
   if (frame.problem || frame.cutout || frame.locked)
     throw Error(frame.problem || '已锁定视图或只换背景，请直接按原图生成。');
@@ -184,7 +192,7 @@ function routeFor(
     route.edition !== 10 &&
     goal.slots.some((s) => {
       if (!guided.includes(s.id)) return false;
-      const frame = garmentSlotFrame(a, s, goal.brief.description, 10);
+      const frame = garmentSlotFrame(a, s, goal.brief.description, 10, goal.brief.facts);
       const facts = [a.productName, goal.brief.facts, goal.brief.description, s.instruction].join('。');
       return frame && !!garmentFinish(frame, frame.id, facts);
     });

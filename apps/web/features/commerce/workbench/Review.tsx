@@ -132,7 +132,10 @@ export function reviewChecks(owner: string, task: CommerceTask, items: Output[])
     .slice(0, 2);
   const result: Record<string, string[]> = {};
   const frames = new Map(
-    items.map((row) => [row.id, garmentSlotFrame(task.apparel, row.slot, task.brief.description)]),
+    items.map((row) => [
+      row.id,
+      garmentSlotFrame(task.apparel, row.slot, task.brief.description, undefined, task.brief.facts),
+    ]),
   );
   const shapePair = (a: string, b: string) => {
     const one = frames.get(a),
@@ -371,7 +374,13 @@ export function Review({
 }
 
 function GarmentCheck({ task, item }: { task: CommerceTask; item: Output }) {
-  const frame = garmentSlotFrame(task.apparel, item.slot, task.brief.description);
+  const frame = garmentSlotFrame(
+    task.apparel,
+    item.slot,
+    task.brief.description,
+    undefined,
+    task.brief.facts,
+  );
   if (!frame) return null;
   const bottom = !frame.cutout && !frame.macro && frame.kind === 'bottom';
   const placement =

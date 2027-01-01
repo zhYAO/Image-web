@@ -30,6 +30,9 @@ describe('garment photo evidence', () => {
     const form = worn('back');
     form.retouchMode = 'first';
     expect(garmentProofCheck(buildPlan(form))).toContain('两侧弯肘');
+    form.apparel.fabric = '纯棉，袖口罗纹';
+    expect(garmentProofCheck(buildPlan(form))).not.toContain('两侧弯肘');
+    form.apparel.fabric = '';
     form.photos[0]!.detailState = 'complete';
     expect(garmentProofCheck(buildPlan(form))).not.toContain('两侧弯肘');
     const dress = worn('front');
@@ -46,7 +49,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(21);
+    expect(p.version).toBe(22);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);

@@ -31,7 +31,7 @@ export function garmentConstruction(
   name: string,
   view: GarmentView,
   request: string,
-  intent?: { positive: string; onBody?: boolean },
+  intent?: { positive: string; onBody?: boolean; release?: boolean },
 ): Construction | undefined {
   if (kind === 'set') return;
   const knit =
@@ -74,11 +74,25 @@ export function garmentConstruction(
       /(?:保留|保持|表现|拍出|需要|希望|让|要有|呈现|展示|带有).{0,10}(?:风吹|飘动|飞扬|扬起|飘起|飘逸感|动态|动感)|(?:裙摆|裙角)(?:随风|飘动|飞扬|扬起)|\b(?:windswept|blowing in the wind|keep (?:the )?motion)\b/iu.test(
         intent.positive,
       );
+    // A description of the input or a request to let go is not a new
+    // posing instruction. Retain explicit requests to repeat that pose.
+    const lifting = intent?.release
+      ? intent.positive
+          .split('。')
+          .filter(
+            (part) =>
+              !/(?:放下|松开|放开|松手|放低|解除).{0,12}(?:裙|摆|衣角|提拉)|(?:裙角|裙边|裙摆).{0,8}(?:放下|松开|放开)|\b(?:release|let go of|lower) (?:the |her )?(?:hem|skirt|dress)\b/iu.test(
+                part,
+              ) &&
+              !/^(?:在)?(?:原图|原片|实拍|照片|参考图)(?!.*(?:保留|保持|继续|还原|照旧))/u.test(part.trim()),
+          )
+          .join('。')
+      : intent?.positive;
     // Keep deliberate skirt lifting distinct from a temporary pull in a worn photo.
     const held =
       intent?.onBody &&
       /(?:保留|保持|展示|呈现|需要|模特|双手|一手|手指).{0,10}(?:手提|提裙|拎裙|提起|拎起|提着|拉起|捏住)|(?:提起|提着|拎起|拎着|拉起|捏住|手提|掀起|扬起).{0,5}(?:裙角|裙边|裙摆)|\b(?:hold(?:ing)?|lift(?:ing)?|gather(?:ing)?) (?:up )?(?:the |her )?(?:hem|skirt|dress)\b/iu.test(
-        intent.positive,
+        lifting ?? '',
       );
     const designed =
       !!intent &&
