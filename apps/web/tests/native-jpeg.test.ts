@@ -121,7 +121,7 @@ describe.skipIf(!python)('native compact JPEG dispatch', () => {
       ] as const) {
         writeFileSync(tool, `#!/bin/sh\nprintf '%s' '${output}'\nexit ${code}\n`, { mode: 0o700 });
         const result = spawnSync(python!, ['-IB', 'scripts/native-raster.py'], {
-          env: { ZIMAGE_NATIVE_DJPEG: tool },
+          env: { NODE_ENV: 'test', ZIMAGE_NATIVE_DJPEG: tool },
           timeout: 5000,
           input,
         });
@@ -136,7 +136,7 @@ describe.skipIf(!python)('native compact JPEG dispatch', () => {
   it.skipIf(!decoder)('checks the configured decoder against Pillow before deployment', () => {
     const check = (cli: string) =>
       spawnSync(python!, ['-IB', 'scripts/native-raster.py', '--check'], {
-        env: { ZIMAGE_NATIVE_DJPEG: cli },
+        env: { NODE_ENV: 'test', ZIMAGE_NATIVE_DJPEG: cli },
         timeout: 5000,
       }).status;
     expect(check(decoder!)).toBe(0);
