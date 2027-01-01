@@ -1,5 +1,6 @@
 import {
   garmentPrintSource,
+  hiddenCuff,
   garmentStructureConfirmed,
   wornPhoto,
   type GarmentPresentation,
@@ -8,6 +9,7 @@ import {
 import type { RetouchEdition } from './commerce-retouch';
 import { accessories, design } from './garment-retouch';
 import { affirmative } from './garment-kind';
+import { onlyWhole } from './garment-worn';
 
 type Photo = GarmentPresentation['inputs'][number];
 type WornPose = 'front' | 'rear' | 'settle' | undefined;
@@ -41,6 +43,7 @@ export function wornPose(
 ): WornPose {
   const input = p.inputs[index]!;
   if (p.version < 21 || !input.onBody || subject?.motion) return;
+  if (p.version >= 24 && hiddenCuff(input.wornDetails)) return 'rear';
   if (subject?.hem === 'natural' && (kind === 'dress' || kind === 'bottom')) return 'settle';
   // Knowing the face is not the same as knowing whether the garment was
   // fastened. A manual request (including a prohibition) owns that decision.
@@ -48,7 +51,7 @@ export function wornPose(
     p.version >= 23 &&
     (shot === 'hero' || shot === 'outfit') &&
     input.view === 'front' &&
-    p.inputs.length === 1 &&
+    onlyWhole(p) === input &&
     kind === 'top' &&
     subject?.coat &&
     !subject.belt &&
@@ -59,7 +62,7 @@ export function wornPose(
     return 'front';
   if (
     input.view !== 'back' ||
-    p.inputs.length !== 1 ||
+    onlyWhole(p) !== input ||
     !(kind === 'top' || subject?.coat) ||
     garmentStructureConfirmed(input) ||
     (p.version >= 22 ? !!sleeve : shortSleeve.test(facts)) ||
@@ -318,6 +321,7 @@ function upperPanels(
       ? [
           !rear &&
             !side &&
+            !(version >= 24 && source.wornDetails?.placket) &&
             '仅当看得见前片时，逐边追踪领尖到下摆。原本敞开的保持敞开，闭合段保持闭合。沿主襟逐排数明扣与扣眼，双排分开，以横拼缝为界保持每组间隔和上下次序。',
           '袋盖扣、领扣与袖袢另算，单侧细节不补成一对，远侧看不清的五金保持隐藏。',
           belt && '按原有穿绕方式保留腰带结和带尾的长短与方向。',

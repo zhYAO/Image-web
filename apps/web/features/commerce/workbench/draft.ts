@@ -3,6 +3,7 @@ import {
   directionSchema,
   garmentViewSchema,
   garmentDetailStateSchema,
+  wornDetailsSchema,
   sideFacingSchema,
   garmentFocusSchema,
   GARMENT_PHOTO_VERSION,
@@ -45,6 +46,7 @@ export const photoSchema = z.object({
   sideFacing: sideFacingSchema.optional(),
   onBody: z.literal(true).optional(),
   detailState: garmentDetailStateSchema.optional(),
+  wornDetails: wornDetailsSchema.optional(),
   extract: garmentFocusSchema.optional(),
   report: sampleReportSchema.optional(),
   // Public camera choices only, never the source receipt or its prices.
@@ -193,6 +195,7 @@ export const garmentInputs = (form: Form) =>
               garmentVersion(form) >= 12 && { sideFacing: p.sideFacing }),
             ...(p.onBody && { onBody: p.onBody }),
             ...(p.detailState && { detailState: p.detailState }),
+            ...(p.wornDetails && { wornDetails: p.wornDetails }),
             ...(p.extract && { extract: p.extract }),
           },
         ]
@@ -227,7 +230,7 @@ export function withSubjectUpdate(before: Form, next: Form): Form {
     const photos = next.photos
       .filter((p) => !p.extract || whole.has(p.extract.id))
       .map((p) => {
-        if (!p.onBody && !p.detailState) return p;
+        if (!p.onBody && !p.detailState && !p.wornDetails) return p;
         const old = before.photos.find((item) => item.key === p.key);
         if (
           (old?.id && old.id !== p.id) ||
@@ -236,7 +239,18 @@ export function withSubjectUpdate(before: Form, next: Form): Form {
           p.extract ||
           p.garmentView === 'detail'
         )
-          return { ...p, onBody: undefined, detailState: undefined };
+          return { ...p, onBody: undefined, detailState: undefined, wornDetails: undefined };
+        if (
+          p.wornDetails &&
+          (!p.onBody ||
+            !p.id ||
+            old?.id !== p.id ||
+            old.garmentView !== p.garmentView ||
+            old.sideFacing !== p.sideFacing ||
+            !old.onBody ||
+            garmentVersion(next) < 24)
+        )
+          return { ...p, wornDetails: undefined };
         return p;
       });
     if (photos.length !== next.photos.length || photos.some((p, i) => p !== next.photos[i]))
@@ -556,6 +570,7 @@ export function fromTask(task: CommerceTask, action: 'adjust' | 'reuse', include
         photo.sideFacing = input?.sideFacing;
         if (input?.onBody) photo.onBody = true;
         if (input?.detailState) photo.detailState = input.detailState;
+        if (input?.wornDetails) photo.wornDetails = { ...input.wornDetails };
         if (input?.extract) photo.extract = input.extract;
       }
       Object.assign(draft.apparel, {

@@ -83,7 +83,24 @@ export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema
 export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing', 'clear', 'complete']);
 // 21 distinguishes the visible outline of a worn garment from a temporary pose.
 // 22 follows each visible edge. 23 keeps fastening, cuff and trim evidence independent of pose.
-export const GARMENT_PHOTO_VERSION = 23;
+// A pose belongs to an uploaded view. It is never evidence of a hidden
+// construction, print, body measurement or garment category.
+const cuffSchema = z.enum(['outer', 'inner', 'straight', 'tucked']);
+export const wornDetailsSchema = z
+  .strictObject({
+    placket: z.enum(['open', 'closed', 'partial']).optional(),
+    leftCuff: cuffSchema.optional(),
+    rightCuff: cuffSchema.optional(),
+    facing: z.enum(['left', 'right']).optional(),
+    hemLifted: z.literal(true).optional(),
+  })
+  .refine((value) => Object.values(value).some(Boolean), '请标明一项实拍细节或清除标注。');
+export type WornDetails = z.infer<typeof wornDetailsSchema>;
+export function hiddenCuff(details?: WornDetails) {
+  return details?.leftCuff === 'tucked' || details?.rightCuff === 'tucked';
+}
+// 24 records the photographed opening, cuffs, profile and temporary hem lift.
+export const GARMENT_PHOTO_VERSION = 24;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -109,6 +126,7 @@ export const garmentPresentationSchema = z
       20,
       21,
       22,
+      23,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),
@@ -122,6 +140,7 @@ export const garmentPresentationSchema = z
           sideFacing: sideFacingSchema.optional(),
           onBody: z.literal(true).optional(),
           detailState: garmentDetailStateSchema.optional(),
+          wornDetails: wornDetailsSchema.optional(),
           extract: garmentFocusSchema.optional(),
         }),
       )
@@ -130,6 +149,35 @@ export const garmentPresentationSchema = z
   })
   .superRefine(({ version, inputs }, ctx) => {
     inputs.forEach((photo, i) => {
+      const d = photo.wornDetails;
+      if (d) {
+        const facing = photo.view;
+        const unavailable =
+          version < 24 ||
+          !photo.onBody ||
+          photo.extract ||
+          !(facing === 'front' || facing === 'side' || facing === 'back');
+        if (
+          unavailable ||
+          (d.placket && facing !== 'front') ||
+          (d.facing && facing !== 'side') ||
+          (d.hemLifted && facing === 'back') ||
+          ((d.leftCuff || d.rightCuff) && facing === 'side') ||
+          (hiddenCuff(d) && facing !== 'back')
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['inputs', i, 'wornDetails'],
+            message: '穿搭细节须与本张原片的视图对应，请重新核对。',
+          });
+        } else if (hiddenCuff(d) && garmentStructureConfirmed(photo)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['inputs', i, 'detailState'],
+            message: '袖口收在身前时不能确认关键结构完整可见，请核对穿搭细节或补图。',
+          });
+        }
+      }
       if (!photo.onBody && !photo.detailState) return;
       if (
         version < 18 ||

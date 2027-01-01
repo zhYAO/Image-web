@@ -49,7 +49,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(23);
+    expect(p.version).toBe(24);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);
@@ -414,4 +414,95 @@ describe('v23 fastening checks and missing garment evidence', () => {
       expect(() => buildPlan(d)).not.toThrow();
     });
   }
+});
+
+describe('v24 location and lifecycle of worn details', () => {
+  it('shows the exact facing and fastening for the proof under review', () => {
+    const d = worn('front');
+    d.retouchMode = 'first';
+    d.photos[0]!.wornDetails = { placket: 'open', rightCuff: 'inner' };
+    expect(garmentProofCheck(buildPlan(d))).toMatch(/从上到下敞开.*袖口的正反面/);
+    const side = worn('side');
+    side.retouchMode = 'first';
+    side.photos[0]!.wornDetails = { facing: 'right' };
+    expect(garmentProofCheck(buildPlan(side))).toContain('应朝画面右方');
+  });
+  it('only accepts nonempty observations matching an original named view and the current camera', () => {
+    const p = buildPlan(worn('front')).apparel!.presentation!;
+    const valid = (attributes: object, version = 24) =>
+      garmentPresentationSchema.safeParse({
+        ...p,
+        version,
+        inputs: [{ id: id(), view: 'front', onBody: true, ...attributes }],
+      }).success;
+    const fields = { wornDetails: { placket: 'open', leftCuff: 'inner' } };
+    expect(valid(fields)).toBe(true);
+    expect(valid(fields, 23)).toBe(false);
+    expect(valid({}, 23)).toBe(true);
+    expect(valid({ view: 'side', wornDetails: { facing: 'right', hemLifted: true } })).toBe(true);
+    expect(valid({ view: 'back', wornDetails: { rightCuff: 'tucked' } })).toBe(true);
+    for (const patch of [
+      { ...fields, onBody: undefined },
+      { ...fields, view: 'detail' },
+      { ...fields, view: 'auto' },
+      { ...fields, view: 'worn' },
+      { ...fields, view: 'side' },
+      { ...fields, view: 'back' },
+      { ...fields, extract: { id: id(), box: { x: 0, y: 0, w: 0.3, h: 0.3 } } },
+      { wornDetails: {} },
+      { wornDetails: { hemLifted: false } },
+      { wornDetails: { leftCuff: 'tucked' } },
+      { wornDetails: { rightCuff: 'crop' } },
+      { wornDetails: { anything: 'yes' } },
+      { wornDetails: { facing: 'right' } },
+      { view: 'back', wornDetails: { hemLifted: true } },
+      { view: 'side', wornDetails: { leftCuff: 'inner' } },
+      { view: 'back', wornDetails: { leftCuff: 'tucked' }, detailState: 'clear' },
+      { view: 'back', wornDetails: { rightCuff: 'tucked' }, detailState: 'complete' },
+    ])
+      expect(valid(patch), JSON.stringify(patch)).toBe(false);
+  });
+  it('binds each choice to its own original, preserves reorder and invalidates confirmation and stale marks', () => {
+    const d = worn('front');
+    d.photos[0]!.wornDetails = { placket: 'open', leftCuff: 'outer' };
+    expect(garmentInputs(fromTask(completed(formSchema.parse(d)), 'adjust'))).toEqual(garmentInputs(d));
+    expect(garmentInputs(d)[0]?.wornDetails?.placket).toBe('open');
+    d.photos.push(worn('back').photos[0]!);
+    d.approvedOriginalIds = d.photos.map((p) => p.id!);
+    const reorder = withSubjectUpdate(d, { ...d, photos: [...d.photos].reverse() });
+    expect(reorder.photos[1]?.wornDetails).toEqual(d.photos[0]!.wornDetails);
+    expect(reorder.approvedOriginalIds).toBeUndefined();
+    for (const patch of [
+      { purpose: 'excluded' },
+      { onBody: undefined },
+      { id: id() },
+      { role: 'logo' },
+      { garmentView: 'back' },
+      { garmentView: 'detail' },
+    ] as const) {
+      const next = withSubjectUpdate(d, { ...d, photos: [{ ...d.photos[0]!, ...patch }, d.photos[1]!] });
+      expect(next.photos[0]!.wornDetails).toBeUndefined();
+      expect(next.approvedOriginalIds).toBeUndefined();
+    }
+    const edited = withSubjectUpdate(d, {
+      ...d,
+      photos: [{ ...d.photos[0]!, wornDetails: { placket: 'closed' } }, d.photos[1]!],
+    });
+    expect(edited.approvedOriginalIds).toBeUndefined();
+    const side = worn('side');
+    side.photos[0]!.wornDetails = { facing: 'right' };
+    expect(
+      withSubjectUpdate(side, { ...side, photos: [{ ...side.photos[0]!, sideFacing: 'front' }] }).photos[0]!
+        .wornDetails,
+    ).toBeUndefined();
+  });
+  it('does not turn an unconfirmed print or a missing part into new evidence', () => {
+    for (const state of ['missing', 'partial-print'] as const) {
+      const d = worn('back');
+      d.retouchMode = 'first';
+      d.photos[0]!.wornDetails = { leftCuff: 'tucked', rightCuff: 'tucked' };
+      d.photos[0]!.detailState = state;
+      expect(() => buildPlan(d)).toThrow(/补|遮挡|缺/);
+    }
+  });
 });

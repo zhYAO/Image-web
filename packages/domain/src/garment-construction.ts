@@ -14,6 +14,7 @@ type Construction = {
   hangingDress?: boolean;
   hem?: 'natural' | 'designed' | 'conditional';
   motion?: boolean;
+  held?: boolean;
   caution?: string;
   rearPants?: boolean;
   trousers?: boolean;
@@ -104,6 +105,7 @@ export function garmentConstruction(
       hangingDress: kind === 'dress' && !motion && !strapless,
       strapless,
       motion,
+      held,
       hem: intent && !motion && observed ? (designed || held ? 'designed' : 'natural') : undefined,
       caution:
         intent && observed

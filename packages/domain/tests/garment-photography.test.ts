@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(23);
+    expect(proof.apparel?.presentation?.version).toBe(24);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1336,7 +1336,7 @@ describe('visible outline on worn garments', () => {
       ['夹克', [rear], '双臂自然下垂'],
       ['夹克', [rear], '直袖，袖口完整可见'],
       ['夹克', [rear], '短袖款'],
-      ['夹克', [rear, detail(rear)], ''],
+
       ['夹克', [rear, { ...back, id: crypto.randomUUID() }], ''],
       ['夹克', [rear, { ...back, id: crypto.randomUUID(), detailState: 'complete' }], ''],
       ['夹克', [{ ...rear, detailState: 'clear' }], ''],
@@ -1350,6 +1350,10 @@ describe('visible outline on worn garments', () => {
       t.brief.description = instruction;
       expect(render(t)[0], name + instruction).not.toContain('弯肘');
     }
+  });
+
+  it('preserves v23 decisions that treated an extra crop as a competing pose', () => {
+    expect(render(catalog('夹克', [rear, detail(rear)], ['hero'], { version: 23 }))[0]).not.toContain('弯肘');
   });
 
   it('keeps archived v20 prompts intact and treats unknown structure as unknown', () => {
@@ -1562,5 +1566,150 @@ describe('v23 front construction and edge order', () => {
     }
     expect(render(catalog('长连衣裙', [worn], ['hero'], { version: 22 }))[0]).toContain('向外飞起');
     expect(render(catalog('高低摆连衣裙', [worn], ['hero']))[0]).not.toContain('连续的落边');
+  });
+});
+
+describe('v24 observed worn arrangements and physical views', () => {
+  const wearing: Photo = { ...front, onBody: true, detailState: 'print' };
+  const casual: Photo = {
+    ...wearing,
+    wornDetails: { placket: 'open', leftCuff: 'outer', rightCuff: 'inner' },
+  };
+  const tucked: Photo = {
+    ...wearing,
+    id: back.id,
+    view: 'back',
+    wornDetails: { leftCuff: 'tucked', rightCuff: 'tucked' },
+  };
+  const skirt: Photo = { ...wearing, detailState: undefined, wornDetails: { hemLifted: true } };
+  const side: Photo = {
+    ...profile,
+    onBody: true,
+    sideFacing: 'front',
+    detailState: 'print',
+    wornDetails: { facing: 'left' },
+  };
+  it('keeps the verified opening and individual cuff surfaces near the start of the preview and outfit', () => {
+    const plan = catalog('菱纹短外套', [casual], ['hero', 'outfit']);
+    for (const photo of [...render(plan), ...render(retouchPreview(plan, 'first'))]) {
+      expect(photo.slice(0, 220)).toContain('两片前襟从领口到下摆完全分开');
+      expect(photo).toContain('画面左袖翻边露出正面');
+      expect(photo).toContain('画面右袖翻边露出反面');
+      expect(photo).not.toMatch(/若中间连续|自然展开到袖口|部分扣合|两袖整理成对称/);
+    }
+    for (const [value, match] of [
+      ['closed', '前襟按原扣位闭合'],
+      ['partial', '只有实拍相接的那一段扣合'],
+    ] as const) {
+      const t = catalog('短外套', [{ ...wearing, wornDetails: { placket: value } }], ['hero']);
+      expect(render(t)[0]!.slice(0, 200)).toContain(match);
+    }
+  });
+  it('does not draw cuffs behind a bent arm, or treat real attached crops as a new pose', () => {
+    const t = catalog('绣字夹克', [tucked, detail(tucked)], ['hero', 'outfit', 'fabric']);
+    const [cover, model, macro] = render(t);
+    for (const photo of [cover, model, ...render(retouchPreview(t, 'first'))]) {
+      expect(photo!.slice(0, 220)).toContain('两边都只见上臂和弯肘');
+      expect(photo).toContain('下摆最外一道');
+      expect(photo).not.toMatch(/左右袖缘各自|双手垂放|伸直手臂|展开到袖口/);
+    }
+    expect(macro).not.toMatch(/只见上臂|最外一道/);
+    const one: Photo = { ...tucked, wornDetails: { rightCuff: 'tucked', leftCuff: 'straight' } };
+    const split = render(catalog('外套', [one], ['hero']))[0]!;
+    expect(split).toContain('画面右侧只见上臂和弯肘');
+    expect(split).toContain('画面左袖平放至可见袖缘');
+    expect(split).not.toContain('两边都');
+    const original = { ...tucked, wornDetails: undefined };
+    for (const source of [[original], [detail(original), original]]) {
+      const automatic = render(catalog('绣字夹克', source, ['hero', 'outfit']));
+      for (const shot of automatic) expect(shot.slice(0, 200)).toContain('肘下是背景');
+    }
+    expect(render(catalog('短袖上衣', [original], ['hero']))[0]).not.toContain('肘下是背景');
+  });
+  it('keeps the visible shoulder and arm occlusion through a new model and does not mirror the chosen profile', () => {
+    for (const facing of ['left', 'right'] as const) {
+      const t = catalog('蕾丝连衣裙', [{ ...side, wornDetails: { facing } }], ['hero', 'outfit']);
+      for (const shot of [...render(t), ...render(retouchPreview(t, 'first'))]) {
+        expect(shot.slice(0, 180)).toContain(facing === 'left' ? '衣身朝画面左方' : '衣身朝画面右方');
+        expect(shot).toContain('近肩');
+        expect(shot).not.toMatch(/脸或姿态|所选面朝向镜头|左右保留裙摆和手臂|双手放松离开裙边|身份、姿势/);
+      }
+      const outfit = render(t)[1]!;
+      expect(outfit).toContain('新的成年模特');
+      expect(outfit).toContain('远臂');
+    }
+    const plain = render(catalog('礼服长裙', [{ ...side, wornDetails: undefined }], ['outfit']))[0]!;
+    expect(plain).toContain('近肩');
+    expect(plain).not.toMatch(/衣身朝画面[左右]方/);
+  });
+  it('releases captured gusts without shortening the garment or imposing a static pose on explicit movement', () => {
+    for (const src of [skirt, { ...skirt, wornDetails: undefined }]) {
+      const t = catalog('长连衣裙', [src], ['hero', 'outfit']);
+      for (const shot of [...render(t), ...render(retouchPreview(t, 'first'))]) {
+        expect(shot.slice(0, 210)).toContain('两侧最外层都落到裙脚');
+        expect(shot).toContain('层差');
+      }
+    }
+    const t = catalog('连衣裙', [{ ...skirt, wornDetails: undefined }], ['hero']);
+    t.brief.description = '表现裙摆随风飞扬';
+    expect(render(t)[0]).not.toContain('两侧最外层都落到裙脚');
+    const high = catalog('高低摆连衣裙', [skirt], ['hero']);
+    expect(render(high)[0]).not.toContain('两侧最外层都落到裙脚');
+  });
+  it('keeps added facts off other photos, a locked view, macro and a superseding clear structure shot', () => {
+    const locks = catalog('短外套', [casual], ['hero']);
+    locks.brief.description = '按原机位拍摄';
+    expect(render(locks)[0]).not.toContain('两片前襟从领口到下摆完全分开');
+    const two = catalog('夹克', [casual, tucked], ['hero', 'angles', 'outfit']);
+    const [hero, other, model] = render(two);
+    expect(hero).not.toContain('两边都只见上臂');
+    expect(other).toContain('两边都只见上臂');
+    expect(other).not.toContain('两片前襟从领口到下摆完全分开');
+    expect(model).not.toContain('两边都只见上臂');
+    const complete: Photo = { id: crypto.randomUUID(), view: 'front', detailState: 'complete' };
+    const replaced = render(catalog('短外套', [casual, complete], ['hero']));
+    expect(replaced[0]).not.toContain('两片前襟从领口到下摆完全分开');
+  });
+  it('keeps accessory fastenings, light direction, underlayers and the far shoulder independent', () => {
+    const t = catalog('短外套', [casual], ['hero', 'outfit']);
+    t.brief.description = '搭配吊带内搭，口袋扣好，前襟保持全开。';
+    for (const shot of render(t)) expect(shot).toContain('从领口到下摆完全分开');
+    const g = catalog('侧面长裙', [side], ['outfit']);
+    g.brief.description = '光线由左向右，人物朝左。';
+    expect(render(g)[0]).toContain('朝画面左方');
+    const trouser = catalog('牛仔长裤', [side], ['hero', 'outfit']);
+    for (const shot of render(trouser)) {
+      expect(shot).not.toMatch(/近肩|远肩|远臂|裙摆最低处/);
+      expect(shot).toContain('腰胯');
+    }
+    const one = catalog('外套', [{ ...tucked, wornDetails: { leftCuff: 'tucked' } }], ['outfit']);
+    expect(render(one)[0]).not.toContain('两手保持在身前');
+  });
+  it('stops mutually inconsistent visible facts rather than taking a paid guess', () => {
+    for (const [src, name, text] of [
+      [tucked, '夹克', '请把双臂伸直放下'],
+      [tucked, '夹克', '挂拍'],
+      [tucked, '夹克', '平铺'],
+      [tucked, '短袖上衣', ''],
+      [casual, '外套', '前襟全部扣好'],
+      [casual, '外套', '不要敞开'],
+      [casual, '外套', 'close the jacket'],
+      [side, '礼服长裙', '模特面向画面右侧'],
+      [skirt, '连衣裙', '保留裙摆随风飞扬'],
+      [skirt, '短袖上衣', ''],
+      [skirt, '牛仔长裤', ''],
+      [casual, '夹克', '左右袖口都不卷起'],
+      [casual, '夹克', '前襟扣好，不改变口袋位置'],
+      [casual, '夹克', '前襟不要全开'],
+      [{ ...casual, wornDetails: { placket: 'closed' } }, '夹克', '请不要扣上'],
+      [{ ...casual, wornDetails: { placket: 'closed' } }, '夹克', 'open the jacket'],
+    ] as const) {
+      const t = catalog(name, [src], ['hero']);
+      t.brief.description = text;
+      expect(() => render(t), name + text).toThrow(/穿搭细节/);
+    }
+    const kept = catalog('外套', [casual], ['hero']);
+    kept.brief.description = '前襟保持敞开，不要扣好。';
+    expect(render(kept)[0]).toContain('两片前襟从领口到下摆完全分开');
   });
 });

@@ -1,0 +1,106 @@
+'use client';
+
+import { garmentStructureConfirmed, hiddenCuff, wornDetailsSchema, type WornDetails } from '@zimage/domain';
+import type { Photo } from './draft';
+import s from './workbench.module.css';
+
+const cuffs = {
+  outer: '翻边露出正面',
+  inner: '翻边露出反面',
+  straight: '未翻起，袖缘可见',
+  tucked: '收在身前，只见弯肘',
+};
+const placket = { open: '敞开', partial: '部分扣合', closed: '扣合' };
+const facing = { left: '朝画面左方', right: '朝画面右方' };
+
+export function WornFields({
+  photo,
+  number,
+  onChange,
+}: {
+  photo: Photo;
+  number: number;
+  onChange: (value: WornDetails | undefined) => void;
+}) {
+  const view = photo.garmentView;
+  if (
+    !photo.onBody ||
+    !photo.id ||
+    photo.extract ||
+    photo.purpose === 'excluded' ||
+    !(view === 'front' || view === 'side' || view === 'back')
+  )
+    return null;
+  const d = photo.wornDetails;
+  function update(key: keyof WornDetails, value?: string | true) {
+    const next = { ...d };
+    if (value) Object.assign(next, { [key]: value });
+    else delete next[key];
+    onChange(Object.keys(next).length ? wornDetailsSchema.parse(next) : undefined);
+  }
+  const select = (
+    key: Exclude<keyof WornDetails, 'hemLifted'>,
+    label: string,
+    items: Record<string, string>,
+  ) => (
+    <label className={s.inlineChoice}>
+      <span>{label}</span>
+      <select
+        aria-label={`第 ${number} 张的${label}`}
+        value={d?.[key] ?? ''}
+        onChange={(event) => update(key, event.currentTarget.value)}
+      >
+        <option value="">按实拍判断</option>
+        {Object.entries(items).map(([value, name]) =>
+          value === 'tucked' && view !== 'back' ? null : (
+            <option
+              key={value}
+              value={value}
+              disabled={value === 'tucked' && garmentStructureConfirmed(photo)}
+            >
+              {name}
+            </option>
+          ),
+        )}
+      </select>
+    </label>
+  );
+  return (
+    <details className={s.disclosure}>
+      <summary>
+        穿搭细节<span>{d ? `已标 ${Object.keys(d).length} 项` : '选填'}</span>
+      </summary>
+      <div className={s.group}>
+        <small>按你看到的画面分左右。只标看得清的地方，换视图会清除本张标注。</small>
+        {view === 'side' && select('facing', '衣身朝向', facing)}
+        {view === 'front' && select('placket', '前襟', placket)}
+        {view !== 'side' && (
+          <>
+            {select('leftCuff', '画面左袖', cuffs)}
+            {select('rightCuff', '画面右袖', cuffs)}
+          </>
+        )}
+        {view !== 'back' && (
+          <label className={s.inline}>
+            <input
+              type="checkbox"
+              className={s.check}
+              checked={!!d?.hemLifted}
+              onChange={(event) => update('hemLifted', event.currentTarget.checked || undefined)}
+            />
+            实拍裙摆被提起或吹起，恢复自然下垂
+          </label>
+        )}
+        {view === 'back' && garmentStructureConfirmed(photo) && (
+          <small>若只看到弯肘，请先取消关键结构完整可见的标记。</small>
+        )}
+        {hiddenCuff(d) && <small>保留弯肘遮挡。需要展示袖口时，请补充能看清袖口的同款实拍。</small>}
+        {d && (
+          <button className={s.link} type="button" onClick={() => onChange(undefined)}>
+            清除穿搭细节
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}

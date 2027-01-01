@@ -548,6 +548,49 @@ describe('V2.1 editor', () => {
     await waitFor(() => expect(screen.queryByText(/两张都.*挂拍/)).toBeNull());
     expect(submit).not.toHaveBeenCalled();
   });
+  it('binds worn details to one screen side and clears them when the source view changes', async () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '短外套';
+    initial.apparel.selected = ['hero'];
+    initial.photos[0]!.garmentView = 'front';
+    render(<Editor {...data} />);
+    const view = '第 1 张服装照片的视图';
+    const wear = screen.getByLabelText('第 1 张是穿搭照');
+    const panel = () => screen.getByText('穿搭细节').closest('details')!;
+    const open = () => {
+      if (!panel().open) fireEvent.click(panel().querySelector('summary')!);
+    };
+    expect(screen.queryByText('穿搭细节')).toBeNull();
+    fireEvent.click(wear);
+    open();
+    set('第 1 张的前襟', 'open');
+    set('第 1 张的画面左袖', 'outer');
+    set('第 1 张的画面右袖', 'inner');
+    fireEvent(window, new Event('pagehide'));
+    expect(savedDrafts(data.owner)[0]?.draft.photos[0]?.wornDetails).toEqual({
+      placket: 'open',
+      leftCuff: 'outer',
+      rightCuff: 'inner',
+    });
+    set(view, 'back');
+    open();
+    expect(screen.queryByLabelText('第 1 张的前襟')).toBeNull();
+    expect(screen.getByLabelText('第 1 张的画面左袖')).toHaveValue('');
+    set('第 1 张的画面右袖', 'tucked');
+    expect(screen.getByRole('option', { name: '关键结构完整可见' })).toBeDisabled();
+    click('清除穿搭细节');
+    expect(screen.getByRole('option', { name: '关键结构完整可见' })).toBeEnabled();
+    set(view, 'side-front');
+    open();
+    set('第 1 张的衣身朝向', 'left');
+    fireEvent.click(wear);
+    expect(screen.queryByText('穿搭细节')).toBeNull();
+    fireEvent.click(wear);
+    open();
+    expect(screen.getByLabelText('第 1 张的衣身朝向')).toHaveValue('');
+    for (const operation of [create, submit]) expect(operation).not.toHaveBeenCalled();
+  });
   it('keeps a worn angle separate from uncertain print evidence and prevents paying for a missing motif', async () => {
     const { data, ready, initial, create, submit } = props('apparel-catalog');
     ready();

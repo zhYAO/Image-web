@@ -1,0 +1,184 @@
+import { hiddenCuff, type GarmentPresentation, type WornDetails } from './commerce-apparel';
+import { affirmative } from './garment-kind';
+
+type Photo = GarmentPresentation['inputs'][number];
+
+// An attached crop can refine a seam, never change which way the wearer stood.
+export function onlyWhole(p: GarmentPresentation) {
+  const views =
+    p.version >= 24 ? p.inputs.filter((photo) => !photo.extract && photo.view !== 'detail') : p.inputs;
+  return views.length === 1 ? views[0] : undefined;
+}
+
+type Wear = {
+  kind: GarmentPresentation['garment'];
+  support?: string;
+  motion?: boolean;
+  held?: boolean;
+  trousers?: boolean;
+  short?: boolean;
+  pose?: string;
+  explicitArms?: boolean;
+  requests: string;
+};
+
+function fasteningConflicts(placket: WornDetails['placket'], text: string) {
+  if (!placket) return false;
+  const yes = affirmative(text);
+  const partly =
+    /半(?:开|扣|拉)|只(?:系|扣|拉)|部分(?:扣|合|开)|\b(?:partly|partially|half)[ -](?:open|buttoned|fastened|zipped)\b/iu;
+  const open =
+    /(?:敞开|全开|解开全部|拉链拉到底部|不扣(?:扣子)?(?:穿|[。，,]|$))|\b(?:fully open|open (?:the |a )?(?:coat|jacket|front)|unbutton(?:ed)?|unzip(?:ped)?)\b/iu;
+  const shut =
+    /(?:合上|合拢|闭合|扣(?:好|上|紧|合)|拉上拉链|拉链拉上)|\b(?:closed|close (?:the |a )?(?:coat|jacket|front)|fasten(?:ed)?|buttoned|zip(?:ped)? up)\b/iu;
+  if (partly.test(yes)) return placket !== 'partial';
+  const forbidOpen =
+    /(?:不要|禁止|不可|避免|不能|不许|不).{0,5}(?:敞开|全开|拉开|解开)|\b(?:do not|never|don't) (?:open|unfasten|unzip|unbutton)\b/iu;
+  const forbidShut =
+    /(?:不要|禁止|不可|避免|不能|不许|不).{0,5}(?:闭合|合拢|扣好|扣上|拉上)|\b(?:do not|never|don't) (?:close|fasten|button|zip)\b/iu;
+  return (
+    (placket !== 'open' && open.test(yes)) ||
+    (placket !== 'closed' && shut.test(yes)) ||
+    (placket === 'open' && forbidOpen.test(text)) ||
+    (placket === 'closed' && forbidShut.test(text))
+  );
+}
+
+function conflict(d: WornDetails, w: Wear) {
+  const text = w.requests.normalize('NFKC');
+  const clauses = text.split(/[。；，、,;!！\n]/u);
+  // Do not confuse a fastened pocket, an open collar, a sleeveless
+  // underlayer or a light from camera right with the selected details.
+  const target = clauses
+    .filter((c) => !/内搭|打底|叠穿|里面穿|\b(?:underneath|underlayer|layered)\b/iu.test(c))
+    .join('。');
+  const front = target
+    .split('。')
+    .filter(
+      (c) =>
+        /前襟|门襟|主襟|\b(?:front|placket)\b/iu.test(c) ||
+        !/口袋|袋盖|袖袢|袖扣|领口|腰带|\b(?:pockets?|collar|belt|cuffs?)\b/iu.test(c),
+    )
+    .join('。');
+  const yes = affirmative(target);
+  const cuffs = [d.leftCuff, d.rightCuff];
+  if (w.kind === 'bottom' && (d.placket || cuffs.some(Boolean))) return '下装不使用上衣的门襟和袖口';
+  if (fasteningConflicts(d.placket, front)) return '门襟开合与拍摄要求不同';
+  if (hiddenCuff(d)) {
+    if (w.support !== 'volume' && w.support !== 'model')
+      return '平铺或挂拍会露出实拍中藏起的袖口，请换立体展示或补图';
+    if (
+      w.short ||
+      /(?:手臂|双臂|袖子|袖口|两袖|双袖).{0,6}(?:伸直|下垂|垂放|展开|放下)|露出.{0,4}(?:手腕|袖口)|背手|举手|\b(?:arms? (?:down|straight)|show (?:both )?cuffs?)\b/iu.test(
+        yes,
+      )
+    )
+      return '袖长或手臂动作会露出不可见的部分';
+  }
+  if (cuffs.some(Boolean) && /无袖|背心|吊带|抹胸|sleeveless|\btank top\b/iu.test(yes))
+    return '无袖款与袖缘标记不符';
+  if (
+    cuffs.some((c) => c === 'inner' || c === 'outer') &&
+    /(?:放下|展开|拉直).{0,4}(?:袖口|两袖|袖子)|(?:袖口|两袖|袖子).{0,3}(?:放下|展开|拉直)|\bunroll (?:the )?sleeves?\b/iu.test(
+      yes,
+    )
+  )
+    return '袖口翻边与拍摄要求不符';
+  if (
+    cuffs.some((c) => c === 'inner' || c === 'outer') &&
+    /(?:不|不要|禁止|避免|不能)(?:把|将)?(?:袖口|袖子)?(?:卷|挽|翻)(?:边|起|袖)|\b(?:no|avoid) (?:rolled|folded) cuffs?\b/iu.test(
+      target,
+    )
+  )
+    return '袖口翻边与拍摄要求不符';
+  if (d.hemLifted && (w.kind === 'top' || w.trousers)) return '目标单品与裙摆标注不符';
+  if (d.hemLifted && (w.motion || w.held)) return '放下裙摆与指定动作冲突';
+  if (d.facing) {
+    const opposite =
+      d.facing === 'left'
+        ? /(?:朝|面向|向)(?:画面)?右|\bfacing (?:the )?right\b/iu
+        : /(?:朝|面向|向)(?:画面)?左|\bfacing (?:the )?left\b/iu;
+    const subject = yes
+      .split('。')
+      .filter(
+        (c) => !/光线|照明|打光|侧光|光源|背景|阴影|投影|光照|\b(?:lights?|lighting|shadows?)\b/iu.test(c),
+      );
+    if (subject.some((c) => opposite.test(c))) return '衣身方向与指定朝向不同';
+  }
+}
+
+const edge = {
+  outer: '袖翻边露出正面原有面料，纹样和色差照实保留',
+  inner: '袖翻边露出反面，保持该处里色、宽度和厚度',
+  straight: '袖平放至可见袖缘，保留原长和原有收边',
+  tucked: '侧只见上臂和弯肘，前臂折向胸前，肘下是背景',
+};
+function cuffs(d: WornDetails) {
+  if (d.leftCuff === 'tucked' && d.rightCuff === 'tucked')
+    return '两边都只见上臂和弯肘。两前臂横收在胸腹一面，背片完全挡住手和腕。两肘下方直接露出背景，衣身单独向下延伸到腰边。';
+  return (
+    (d.leftCuff ? '画面左' + edge[d.leftCuff] + '。' : '') +
+    (d.rightCuff ? '画面右' + edge[d.rightCuff] + '。' : '')
+  );
+}
+
+const opening = {
+  open: '两片前襟从领口到下摆完全分开。两条独立的边各按原弧线垂下，空隙从上贯通到下。',
+  closed: '前襟按原扣位闭合，保持原有重叠宽度和盖合方向。',
+  partial: '只有实拍相接的那一段扣合。其余部分保留原开口、宽窄和落点。',
+};
+function front(d: WornDetails | undefined, w: Wear) {
+  if (!d?.placket && w.pose !== 'front') return;
+  const intro = d?.placket
+    ? opening[d.placket]
+    : '先沿画面左右两条前襟看原有间隙。连续露出内搭处保留通到底的开口，部分扣合处只在原扣位接触。相叠处照实保留。';
+  return (
+    intro +
+    (d?.placket === 'closed'
+      ? ''
+      : w.support === 'model'
+        ? '内搭仍在原有空隙后。'
+        : '取走内搭，开口处露出原有内衬和自然暗面。') +
+    '逐侧数明扣与扣眼，按原间距对准各自襟边。'
+  );
+}
+
+// Describe what the lens can see. These statements are local to the actual
+// uploaded wearer, even when a different photo supplies the construction.
+export function visibleWear(input: Photo, w: Wear) {
+  const d = input.wornDetails;
+  const issue = d && conflict(d, w);
+  const model = w.support === 'model';
+  const side = input.view === 'side' && (model || w.support === 'volume') && !w.motion;
+  const hasCuffs = !!(d?.leftCuff || d?.rightCuff);
+  const directions = [
+    side &&
+      (d?.facing ? '衣身朝画面' + (d.facing === 'left' ? '左' : '右') + '方。' : '保留实拍的侧向。') +
+        (w.kind === 'bottom'
+          ? '以腰胯线和近侧缝为准，保留实拍中的侧转角度和前后遮挡。'
+          : '相机对着原来的近肩和侧缝。肩、胸、腰保持同一个侧转角度和原有宽度比，远肩在近肩后面，保留前后片原来的可见比例。') +
+        (w.kind !== 'bottom' && model && !w.explicitArms
+          ? '近臂按原轨迹遮住同一处衣片，远臂仍按实拍藏在衣身后，只有原本露出的部分可见。'
+          : ''),
+    d && cuffs(d),
+    w.pose === 'rear' &&
+      !hasCuffs &&
+      '背面朝镜头。沿两侧肩线逐侧看轮廓。袖口不可见且止在弯肘的一侧，肘下是背景，前臂折向胸前并由衣身遮住。另一侧按它自己的轮廓摆放。原片中直袖和已露出的袖缘保留原长。肩袖条带到可见边缘为止，不沿用领口或下摆的色序。',
+    front(d, w),
+    (w.pose === 'front' || d?.placket) &&
+      !hasCuffs &&
+      !w.explicitArms &&
+      '逐侧独立判断卷边。翻折仍露出正面纹样就保留纹样，露出反面才显里色。宽窄与层数照实，未卷处自然垂放。',
+    hiddenCuff(d) &&
+      (model ? '藏起的手留在身前。' : '用内撑固定原来弯向，隐藏支撑物。') +
+        '肩袖条带停在原来可见的肩袖上，背面未露的袖端不入镜。',
+    d?.hemLifted && '放下原片被提起的裙边。支点回到腰线，保留真实的层次与长短差。',
+    w.pose === 'settle' &&
+      '无风静止。两侧最外层都落到裙脚。沿腰褶向下，让侧边顺重力贴着同侧裙片落下，衣料余量收进竖褶，末端与下缘相接形成连续的落边。' +
+        (model && !side && !w.explicitArms ? '双手松开裙边。' : '') +
+        '按实物保留裙量、交叠、层差与真实开口。侧边没有横向受力，薄纱透光处仍是面料。',
+  ]
+    .filter(Boolean)
+    .join('');
+  return { directions, side, hasCuffs, problem: issue ? '请核对穿搭细节。' + issue + '。' : undefined };
+}

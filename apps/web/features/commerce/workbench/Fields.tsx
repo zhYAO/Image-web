@@ -17,9 +17,11 @@ import {
   garmentViews,
   garmentViewSchema,
   garmentDetailStateSchema,
+  hiddenCuff,
   type CommerceGateway,
   type CommercePlan,
 } from '@zimage/domain';
+import { WornFields } from './WornFields';
 import { CreativeTextField } from '../CreativeTextField';
 import { Modal } from './Shell';
 import { countRole, uploadLimit, type Uploads } from './uploads';
@@ -542,6 +544,7 @@ export function Pictures({
                   uploads.setPhoto(current.key, {
                     garmentView: view,
                     sideFacing,
+                    wornDetails: undefined,
                     onBody:
                       wearing && (view === 'front' || view === 'back' || view === 'side') ? true : undefined,
                     detailState: view === 'detail' ? undefined : current.detailState,
@@ -581,6 +584,7 @@ export function Pictures({
                     uploads.setPhoto(current.key, {
                       garmentView: known ? view : e.target.checked ? 'worn' : 'auto',
                       onBody: known && e.target.checked ? true : undefined,
+                      wornDetails: undefined,
                     });
                   }}
                 />
@@ -600,13 +604,25 @@ export function Pictures({
                   }
                 >
                   <option value="">未标注</option>
-                  {garmentVersion(form) >= 19 && <option value="clear">关键结构完整可见</option>}
+                  {garmentVersion(form) >= 19 && (
+                    <option value="clear" disabled={hiddenCuff(current.wornDetails)}>关键结构完整可见</option>
+                  )}
                   <option value="print">印花完整可见</option>
-                  {garmentVersion(form) >= 20 && <option value="complete">印花和关键结构均完整</option>}
+                  {garmentVersion(form) >= 20 && (
+                    <option value="complete" disabled={hiddenCuff(current.wornDetails)}>印花和关键结构均完整</option>
+                  )}
                   <option value="partial-print">印花被挡或出框</option>
                   <option value="missing">关键结构看不清</option>
                 </select>
               </label>
+              {garmentVersion(form) >= 24 && (
+                <WornFields
+                  key={current.key}
+                  photo={current}
+                  number={index + 1}
+                  onChange={(wornDetails) => uploads.setPhoto(current.key, { wornDetails })}
+                />
+              )}
               {wearing && current.garmentView === 'worn' && (
                 <small>能确定穿搭朝向时，可在视图中选正面、背面或侧向。拿不准时保留上身参考。</small>
               )}

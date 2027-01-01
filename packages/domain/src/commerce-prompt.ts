@@ -2,7 +2,7 @@ import type { CommerceBrief, CommerceSlot } from './commerce';
 import type { CommerceApparel } from './commerce-apparel';
 import { usesCoverProjection, usesRoomSeries } from './commerce-direction';
 import { roomName } from './product-environment';
-import { compileGarmentPhoto } from './garment-photography';
+import { compileGarmentPhoto, garmentSlotFrame } from './garment-photography';
 import { compileDesignedShot } from './shot-planner';
 import { directShot } from './commerce-art-direction';
 import { commerceTextMode, copyDirection } from './commerce-copy';
@@ -128,6 +128,10 @@ export function compileCommerceSlot(
     if (!apparel && (slot.shoot?.styling?.version ?? 0) >= 2)
       return checkLength([photo,
         '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅比较商品表面受光与整洁度，忽略它的环境和构图。只从实拍核对结构、数量、标识和磨损。'
+      ].join('\n'),slot.role);
+    if (apparel?.presentation && apparel.presentation.version >= 24 && garmentSlotFrame(apparel,slot,brief.description)?.wear)
+      return checkLength([photo,
+        '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅参考色调和面料受光。用穿搭实拍确认衣身朝向、袖口、开合与遮挡，实物细节逐项对照原片。'
       ].join('\n'),slot.role);
     if (apparel && (slot.retouch.version ?? 1) >= 6)
       return checkLength([
