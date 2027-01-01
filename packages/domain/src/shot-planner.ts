@@ -1,6 +1,7 @@
 import { sceneFamilies } from './product-environment';
 import type { CommercePlan, CommerceSlot } from './commerce';
 import {
+  physicalSet,
   usesRoomSeries,
   usesStagedCover,
   type DirectionPlan,
@@ -454,6 +455,11 @@ const customKinds = ['signature', 'context', 'study', 'graphic'] as const;
 const compactKinds = ['signature', 'study', 'context'] as const;
 const styleKinds = ['context', 'balance', 'graphic', 'signature'] as const;
 
+// Only first-pass automatic compact and listing sets participate.
+export function studioPosition(index: number, count: number) {
+  return physicalSet((count === 3 ? compactKinds : count === 5 ? stagingKinds : [])[index]);
+}
+
 // A tall image is a compositional cue, not proof of the product category.
 // Only reproject a supported elevation. Keep close-ups, flat lays, camera
 // locks, bundles and old paid receipts on their original path.
@@ -699,7 +705,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     styling &&
     singleSample &&
     freeFrame &&
-    (kind === 'signature' || kind === 'context' || kind === 'balance') &&
+    physicalSet(kind) &&
     !ref &&
     !camera &&
     !plan.brief.visualStrategy?.trim() &&

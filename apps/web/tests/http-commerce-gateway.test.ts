@@ -278,7 +278,7 @@ describe('free product observation', () => {
     expect(read.mock.calls[0]).toEqual(read.mock.calls[1]);
     expect(read.mock.calls[0]?.[0]).toBe('/api/creative-tasks/observe');
     expect(JSON.parse(read.mock.calls[0]?.[2].body)).toEqual({ ...input, cameraVersion: 4, readUpperArc: true });
-    expect(read.mock.calls[0]?.[2].headers).toEqual({ 'X-ZImage-Study-History': '1' });
+    expect(read.mock.calls[0]?.[2].headers).toEqual({ 'X-ZImage-Study-History': '2' });
     expect(owner).toHaveBeenCalledTimes(3);
   });
   it('does not request same-product studies for a crop, style or background', async () => {

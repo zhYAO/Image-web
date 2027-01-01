@@ -40,6 +40,7 @@ import {
   allocateScenes,
   freshSet,
   freshStudio,
+  recentStudioRooms,
   groupProblem,
   needsSplit,
   setSceneFit,
@@ -292,10 +293,23 @@ function automaticDirection(
     ranks.choices,
     prior ? [...new Set([...prior.variants, ...(peers ?? [])])] : peers,
   );
+  const rooms = automatic ? recentStudioRooms(draft, root) : undefined;
+  // An automatic split keeps its existing prefix on switching between
+  // three and five shots. Choosing a variant manually clears arrangement.
+  const resize =
+    rooms?.length &&
+    draft.family &&
+    draft.variant !== undefined &&
+    draft.arrangement?.[0] === draft.variant &&
+    draft.arrangement.length !== count &&
+    new Set(draft.arrangement).size === draft.arrangement.length
+      ? draft.arrangement
+      : undefined;
   const proposed =
-    draft.variant === undefined &&
+    (draft.variant === undefined || resize) &&
     automatic &&
-    (ranks.fit?.avoidTrack ||
+    (rooms?.length ||
+      ranks.fit?.avoidTrack ||
       positions ||
       root.report?.earlierPositions ||
       root.report?.otherPositions ||
@@ -303,7 +317,7 @@ function automaticDirection(
       ? allocateScenes(
           choices,
           count,
-          used ?? [],
+          (resize && draft.reservedScenes) || used || [],
           positions,
           otherDraftScenes,
           root.report?.earlierPositions,
@@ -311,6 +325,8 @@ function automaticDirection(
           freshStudio(draft) ||
             (!!otherDraftScenes?.length && freshSet(draft) && draft.creativeMain !== false),
           setSceneFit(draft, ranks.fit),
+          rooms,
+          resize,
         )
       : undefined;
   return {
@@ -535,7 +551,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     );
     const cameraVersion = previous ? previous.cameraVersion : 4;
     const assignment =
-      previous && sameSubject ? previous.arrangement : (draft.arrangement ?? proposed?.arrangement);
+      previous && sameSubject ? previous.arrangement : (proposed?.arrangement ?? draft.arrangement);
     const arrangement =
       cameraVersion === 4 &&
       (plan.scene === 'product-set' || sampleScene) &&

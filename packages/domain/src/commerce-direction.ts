@@ -76,6 +76,12 @@ export const sampleReportSchema = z
     recent: z.array(directionNumber).max(3),
     historyAvailable: z.boolean(),
     recentStudies: z.array(studyAreaSchema).min(1).max(2).optional(),
+    recentRooms: z
+      .array(directionNumber)
+      .min(1)
+      .max(3)
+      .refine((v) => new Set(v).size === v.length)
+      .optional(),
     framing: framingHistory.optional(),
     adjacentFraming: framingHistory.optional(),
     usedScenes: z.array(directionNumber).max(16).optional(),
@@ -202,6 +208,28 @@ export const shotDesignSchema = z
   })
   .strict();
 export type ShotDesign = z.infer<typeof shotDesignSchema>;
+
+export function physicalSet(kind?: NonNullable<ShotDesign['staging']>['kind']) {
+  return kind === 'signature' || kind === 'context' || kind === 'balance';
+}
+
+// A detail, graphic or fixed location can carry an environment number
+// without actually showing that set. Use only the paid camera recipe.
+export function studioRoom(shot?: ShotDesign) {
+  if (
+    shot?.styling?.version === 12 &&
+    shot.source === 'sample' &&
+    shot.staging?.revision === 4 &&
+    physicalSet(shot.staging.kind) &&
+    !shot.limited &&
+    !shot.camera &&
+    (shot.pieces ?? 1) === 1 &&
+    shot.views.length === 1 &&
+    shot.views[0]?.role === 'primary' &&
+    !shot.views[0].region
+  )
+    return shot.environment;
+}
 
 // Only these whole-product frames may use the projection of an accepted
 // creative cover. Older series intentionally used just the raw photo.

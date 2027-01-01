@@ -1,4 +1,4 @@
-import { sceneFamilies, sequenceOf, type SceneFit } from '@zimage/domain';
+import { sceneFamilies, sequenceOf, studioPosition, type SceneFit } from '@zimage/domain';
 
 // All lists run from newest to oldest. Across five slots the secondary
 // costs are below 3*16*5 for recency and 4*512+16*15+4*15+10+1600 for style.
@@ -29,6 +29,8 @@ export function matchScenes(
   others: number[][],
   series = false,
   fit?: SceneFit,
+  rooms?: number[],
+  reserved?: number[],
 ) {
   const used = new Set(planned.flat());
   const old = new Set(earlier.flat());
@@ -38,22 +40,41 @@ export function matchScenes(
   // setting number alone can still put both products on outdoor stone.
   const held = new Set(planned.map((row) => sceneFamilies[row[0]!]));
   const recent = [positions, earlier, others].map((rows) => sceneFamilies[rows[0]?.[0] ?? -1]);
+  const rotate = series && !!rooms?.length;
+  const physical = Array.from({ length: count }, (_, i) => studioPosition(i, count));
+  const otherRooms = new Set(planned.flatMap((row) => row.filter((_, i) => studioPosition(i, row.length))));
+  // With ten base-six digits the aggregate is still below 6^10 * conflictWeight
+  // (2.29e15). Each digit counts at most five slots. Charge a repeated family
+  // in the third-lowest digit only when adding another visible set below.
+  const repeatCost = rotate ? 36 * conflictWeight : 512;
   const penalty = (n: number, i: number) => {
-    // One conflict at a higher priority costs more than five at the
-    // next. Composition affinity breaks ties, never overrides a lock.
-    const conflict = [
-      planned.some((row) => row[i] === n),
-      positions[i]?.includes(n),
-      earlier[i]?.includes(n),
-      used.has(n),
-      others[i]?.includes(n),
-    ].reduce<number>((cost, hit) => cost * 6 + (hit ? 1 : 0), 0);
+    const family = sceneFamilies[n];
+    const sameBatch = planned.some((row) => row[i] === n);
+    const samePosition = positions[i]?.includes(n);
+    const prior = earlier[i]?.includes(n);
+    // Keep the earlier rules for clients without physical delivery history.
+    // For a new series, even a different camera should avoid the last room.
+    // Older neighboring products still affect age, after the sample's own fit.
+    const priorities = rotate
+      ? [
+          sameBatch,
+          samePosition,
+          physical[i] && rooms.includes(n),
+          prior,
+          i === 0 && family === sceneFamilies[rooms[0]!],
+          physical[i] && otherRooms.has(n),
+          i === 0 && held.has(family),
+          false, // per-family cost, known only when extending a partial assignment
+          used.has(n),
+          i === 0 && !!fit?.preferred.length && !fit.preferred.includes(n),
+        ]
+      : [sameBatch, samePosition, prior, used.has(n), others[i]?.includes(n)];
+    const conflict = priorities.reduce<number>((cost, hit) => cost * 6 + (hit ? 1 : 0), 0);
     const affinity = (i === 0 ? 16 : 1) * rank.indexOf(n) + (preferred[i] === n ? 0 : 2);
     const age = recency(positions[i], n) + recency(earlier[i], n) + recency(others[i], n);
     const crossPosition = (avoid.includes(n) ? 6 : 0) + (old.has(n) ? 1 : 0);
     // Within equally fresh families, prefer a cover that fits the
     // observed sample over a fallback promoted by another tab's framing.
-    const family = sceneFamilies[n];
     const cover =
       series && i === 0
         ? (held.has(family) ? 1024 : 0) +
@@ -66,7 +87,8 @@ export function matchScenes(
   const best = Array<Option | undefined>(size);
   best[0] = { cost: 0, picks: [] };
   for (const family of families) {
-    if (fit?.avoidTrack && sceneFamilies[family[0]!] === 'stadium') continue;
+    const unsuitable = fit?.avoidTrack && sceneFamilies[family[0]!] === 'stadium';
+    if (unsuitable && !reserved?.length) continue;
     const active = Array<Option | undefined>(size);
     for (const n of family) {
       const costs = Array.from({ length: count }, (_, i) => penalty(n, i));
@@ -75,16 +97,30 @@ export function matchScenes(
         const previous = best[mask],
           same = active[mask];
         if (!previous && !same) continue;
-        const repeat = !!same && (!previous || same.cost + 512 < previous.cost);
-        const prefix = repeat ? same! : previous!;
         for (let i = 0; i < count; i++) {
-          if (mask & (1 << i) || (i === 0 && !choices.includes(n))) continue;
+          if (mask & (1 << i)) continue;
+          if (
+            reserved?.[i] !== undefined ? n !== reserved[i] : unsuitable || (i === 0 && !choices.includes(n))
+          )
+            continue;
           const next = mask | (1 << i);
-          const cost = prefix.cost + costs[i]! + (repeat ? 512 : 0);
-          if (cost >= (active[next]?.cost ?? Infinity)) continue;
-          const picks = prefix.picks.slice();
-          picks[i] = n;
-          active[next] = { cost, picks };
+          const place = (target: typeof best, prefix?: Option, extra = 0) => {
+            if (!prefix) return;
+            const cost = prefix.cost + costs[i]! + extra;
+            if (cost >= (target[next]?.cost ?? Infinity)) return;
+            const picks = prefix.picks.slice();
+            picks[i] = n;
+            target[next] = { cost, picks };
+          };
+          if (rotate && !physical[i]) {
+            // A study or a graphic still needs a unique number, but doesn't
+            // consume this physical family. Keep both possible states.
+            place(best, previous);
+            place(active, same);
+          } else {
+            place(active, previous);
+            place(active, same, repeatCost);
+          }
         }
       }
     }

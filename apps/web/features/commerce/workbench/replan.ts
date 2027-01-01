@@ -1,4 +1,4 @@
-import { shotCamera, studyArea, type CommerceTask } from '@zimage/domain';
+import { shotCamera, studioRoom, studyArea, type CommerceTask } from '@zimage/domain';
 import { fromTask, initialDraft, type Form } from './draft';
 import { deadlinePassed, taskActions } from './useTask';
 
@@ -38,8 +38,15 @@ export function replanFromOriginals(task: CommerceTask): Form {
   // canReplan already requires a successful compatible selection for
   // every slot, including the detail. A reused slot id alone is insufficient.
   const area = task.slots.map((s) => studyArea(s.shoot)).find((value) => !!value);
+  const rooms = new Set(
+    task.slots.flatMap((s) => {
+      const room = !s.module && !s.instruction.trim() ? studioRoom(s.shoot) : undefined;
+      return room === undefined ? [] : [room];
+    }),
+  );
   const priorShoot = {
     ...(area && { study: area }),
+    ...(rooms.size && rooms.size <= 3 && { rooms: [...rooms] }),
     variants: [...new Set([d.variant, ...Object.values(d.override ?? {})])],
     scenes:
       task.scene === 'product-set' || d.sampleScene

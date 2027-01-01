@@ -26,6 +26,27 @@ export function freshStudio(form: Form) {
   return freshSet(form) && form.retouchMode === 'first';
 }
 
+// Only new automatic creative sets consume physical history. Keep a
+// selected source on an independent reshoot even after the history window
+// moves. The report, including this preference, is never part of the order.
+export function recentStudioRooms(form: Form, root: Photo) {
+  if (
+    !freshStudio(form) ||
+    form.creativeMain === false ||
+    form.alternatives ||
+    form.set.edits[form.set.mode].some((s) => s.trim()) ||
+    root.region ||
+    root.role !== 'product' ||
+    (root.pieces ?? 1) !== 1 ||
+    root.report?.profile.clarity !== 'usable' ||
+    form.photos.some((p) => p.bindTo === root.key && usesPhoto(form, p))
+  )
+    return;
+  const selected = root.priorShoot?.rooms,
+    recent = root.report?.recentRooms;
+  return selected ? [...new Set([...selected, ...(recent ?? [])])] : recent;
+}
+
 // A white cover locks only its own background. Avoid unsuitable sets on
 // the remaining shots without spending a preferred location on white.
 export function setSceneFit(form: Form, fit?: SceneFit): SceneFit | undefined {
@@ -211,6 +232,8 @@ export function allocateScenes(
   others: number[][] = [],
   series = false,
   fit?: SceneFit,
+  rooms?: number[],
+  reserved?: number[],
 ) {
   if (!Number.isInteger(count) || count < 1 || count > 5 || !choices.length) {
     throw Error('每组可策划 1 至 5 张，请检查张数和拍摄方向。');
@@ -225,11 +248,23 @@ export function allocateScenes(
       sequenceOf(choices[0]!, avoid, count, series).some((n) => sceneFamilies[n] === 'stadium'));
   if (
     unsuitable ||
-    (series && (planned.length || positions[0]?.length)) ||
+    (series && (rooms?.length || planned.length || positions[0]?.length)) ||
     earlier.some((r) => r.length) ||
     others.some((r) => r.length)
   )
-    return matchScenes(choices, count, avoid, positions, planned, earlier, others, series, fit);
+    return matchScenes(
+      choices,
+      count,
+      avoid,
+      positions,
+      planned,
+      earlier,
+      others,
+      series,
+      fit,
+      rooms,
+      reserved,
+    );
   const used = new Set(planned.flat());
   const orders = [avoid];
   if (avoid.length + count > 16) {
@@ -427,6 +462,7 @@ export function splitProducts(form: Form): Form[] {
       p.report?.otherPositions,
       !custom,
       setSceneFit(form, ranks.fit),
+      recentStudioRooms(form, p),
     );
     reserved.set(p.key, best.order);
     // Persist split-set assignments even if the user later changes
@@ -439,6 +475,9 @@ export function splitProducts(form: Form): Form[] {
     const child = productGroup(form, p);
     return {
       ...child,
+      // Changing a split draft's length or per-view edits must not mutate
+      // the original batch or another product's saved mode.
+      set: structuredClone(child.set),
       id: crypto.randomUUID(),
       uploadGroupId: crypto.randomUUID(),
       family: form.id,

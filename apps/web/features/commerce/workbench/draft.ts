@@ -52,6 +52,7 @@ export const photoSchema = z.object({
     .object({
       variants: z.array(directionSchema.shape.variant).min(1).max(16),
       study: studyAreaSchema.optional(),
+      rooms: sampleReportSchema.shape.recentRooms,
       scenes: z.array(directionSchema.shape.variant.nullable()).max(5),
     })
     .optional(),

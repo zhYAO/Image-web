@@ -310,6 +310,7 @@ async function recentDirections(
   profile: SampleProfile,
   withCameras: boolean,
   includeStudies: boolean,
+  includeRooms: boolean,
 ) {
   // The FK on commerce_runs is (task_id,revision). A merely saved draft
   // or a rejected/unknown order must never displace a delivered direction.
@@ -342,7 +343,8 @@ async function recentDirections(
     const earlier = Array.from({ length: 5 }, () => new Set<number>());
     let otherSceneCount = 0;
     const studies = new Set<StudyArea>();
-    for (const row of deliveredSets(data, includeStudies && !other)) {
+    let rooms: number[] | undefined;
+    for (const row of deliveredSets(data, includeStudies && !other, includeRooms && !other)) {
       const { delivered } = row;
       // A supplied room or custom instruction fixes the scenery. Rotate
       // the camera independently, without treating its unused environment
@@ -354,6 +356,13 @@ async function recentDirections(
       const valid = Number.isInteger(value) && value >= 0 && value < 16;
       const free = delivered.filter(({ shoot }) => shoot.source === 'sample' || shoot.source === 'suggested');
       const category = delivered[0]!.module ? 'detail' : 'set';
+      // The position lists also contain older and adjacent products. Keep
+      // the latest exact set separate after merging paid previews, without
+      // treating an unrelated job or an unbought draft as a successful room.
+      if (includeRooms && !other && !rooms && valid && category === 'set') {
+        const shown = new Set(free.flatMap(s => s.room === undefined ? [] : [s.room]));
+        if (shown.size && shown.size <= 3) rooms = [...shown];
+      }
       // Look past preview-only revisions before the general three-set cap.
       if (valid && category === 'set')
         for (const s of free) if (s.study && studies.size < 2) studies.add(s.study);
@@ -382,7 +391,7 @@ async function recentDirections(
       }
       if (valid && recent.length < 3) recent.push(value);
     }
-    return { scenes: [...used], recent, positions, framing, earlier, studies };
+    return { scenes: [...used], recent, positions, framing, earlier, studies, rooms };
   };
   // Read both windows in parallel under the caller's RLS. Different photos
   // influence only scene priority. Never copy identity, product facts or a
@@ -394,6 +403,7 @@ async function recentDirections(
   return {
     historyAvailable: !!same && !!other,
     ...(same?.studies.size && { recentStudies: [...same.studies] }),
+    ...(same?.rooms && { recentRooms: same.rooms }),
     framing: same?.framing,
     adjacentFraming: other?.framing,
     earlierPositions: same?.earlier.map((values) => [...values]),
@@ -413,6 +423,7 @@ export async function observeOwnedSample(
   raw: unknown,
   userClient?: SupabaseClient,
   readStudies = false,
+  readRooms = false,
 ): Promise<SampleReport> {
   const { sessionId, id, role, region, cameraVersion, readUpperArc } = sampleRequestSchema.parse(raw);
   const [entry] = await ownedReferenceMetadata(admin, userId, {
@@ -427,10 +438,11 @@ export async function observeOwnedSample(
   const profile = await profileOfAuthorizedRow(admin, userId, entry.row, region);
   // These tables are read-only under the authenticated user's RLS, and
   // intentionally revoked for the service role used for private storage.
+  const original = cameraVersion === 4 && role === 'product' && !region;
   const history =
     (role === 'product' || (role === 'style' && cameraVersion === 4)) && userClient
       ? await recentDirections(userClient, userId, profile, cameraVersion === 4,
-        readStudies && cameraVersion === 4 && role === 'product' && !region).catch(() => ({
+        readStudies && original, readRooms && original).catch(() => ({
           historyAvailable: false,
           recent: [],
         }))

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { shotDesignSchema, studyArea } from '@zimage/domain';
+import { shotDesignSchema, studioRoom, studyArea } from '@zimage/domain';
 
 // The native adapter matches this projection exactly. Like PostgREST, it
 // returns the JSON ->> fields as text and the revision column as an integer.
@@ -17,7 +17,7 @@ const historicalShot = z.object({
 });
 // A partial legacy record may still prove its environment. Do not
 // tighten the old projection to recover a newer detail composition.
-const studioStudy = z.object({
+const automaticStudio = z.object({
   id: z.uuid(),
   instruction: z.string().trim().max(0),
   module: z.never().optional(),
@@ -49,7 +49,7 @@ type Delivery = {
 const free = ({ shoot }: z.infer<typeof historicalShot>) =>
   shoot.source === 'sample' || shoot.source === 'suggested';
 
-export function deliveredSets(rows: Delivery[], includeStudies = false) {
+export function deliveredSets(rows: Delivery[], includeStudies = false, includeRooms = false) {
   const history = rows.flatMap((row) => {
     if (!Array.isArray(row.shots)) return [];
     const receipts = (row.commerce_runs ?? [])
@@ -65,11 +65,13 @@ export function deliveredSets(rows: Delivery[], includeStudies = false) {
     const delivered = row.shots.flatMap((shot, index) => {
       const parsed = historicalShot.safeParse(shot);
       if (!parsed.success || !selected.has(parsed.data.id)) return [];
-      const study =
-        includeStudies && parsed.data.shoot.source === 'sample'
-          ? studyArea(studioStudy.safeParse(shot).data?.shoot)
+      const design =
+        (includeStudies || includeRooms) && parsed.data.shoot.source === 'sample'
+          ? automaticStudio.safeParse(shot).data?.shoot
           : undefined;
-      return [{ ...parsed.data, index, ...(study && { study }) }];
+      const study = includeStudies ? studyArea(design) : undefined;
+      const room = includeRooms ? studioRoom(design) : undefined;
+      return [{ ...parsed.data, index, ...(study && { study }), ...(room !== undefined && { room }) }];
     });
     if (!delivered.length) return [];
     const order = firstOrder.safeParse(row).data;

@@ -4,6 +4,7 @@ import {
   compileCommerceSlot,
   planShot,
   shotCamera,
+  sceneFamilies,
   studyArea,
   studyShift,
   type StudyArea,
@@ -890,6 +891,15 @@ describe('automatic studio detail areas', () => {
     }
     const remembered = () => replanFromOriginals(task).photos[0]!.priorShoot!.study;
     expect(remembered()).toBe(studyArea(detail.shoot));
+    const reshoot = replanFromOriginals(task);
+    const previous = [task.slots[0]!.shoot!.environment, task.slots[2]!.shoot!.environment];
+    expect(reshoot.photos[0]!.priorShoot!.rooms).toEqual(previous);
+    reshoot.photos[0]!.report = { profile: observed, historyAvailable: false, recent: [] };
+    reshoot.retouchMode = 'first';
+    const next = buildPlan(reshoot).retouch!.goal;
+    expect(next.slots.filter((_, i) => i !== 1).every((s) => !previous.includes(s.shoot!.environment))).toBe(
+      true,
+    );
     task.slotHashes[detail.id] = 'other';
     expect(remembered).toThrow(/原任务已变化/);
     task.slotHashes[detail.id] = detail.id;
@@ -956,6 +966,108 @@ describe('automatic studio detail areas', () => {
         const revised = buildPlan(d);
         expect(rendered(revised.retouch?.goal ?? revised)).toEqual(rendered(original));
       }
+    }
+  });
+});
+
+describe('the last physical studio set', () => {
+  function studio(mode: 'listing' | 'compact' = 'compact') {
+    const d = sample();
+    d.retouchMode = 'first';
+    d.set.mode = mode;
+    return d;
+  }
+  const all = Array.from({ length: 16 }, (_, i) => i);
+  const rooms = (d: ReturnType<typeof studio>) =>
+    buildPlan(d).retouch!.goal.slots.map((s) => s.shoot!.environment);
+
+  it.each(['compact', 'listing'] as const)(
+    'protects all real positions in %s even without a prior cover',
+    (mode) => {
+      const d = studio(mode);
+      const last = rooms(d);
+      const r = d.photos[0]!.report!;
+      const previous = last.filter((_, i) => i % 2 === 0);
+      r.positionScenes = [[], [], [], [], []];
+      r.recentRooms = previous;
+      expect(
+        rooms(d)
+          .filter((_, i) => i % 2 === 0)
+          .every((n) => !previous.includes(n)),
+      ).toBe(true);
+      expect(JSON.stringify(buildPlan(d))).not.toContain('recentRooms');
+      const physical = rooms(d)
+        .filter((_, i) => i % 2 === 0)
+        .map((n) => sceneFamilies[n]);
+      expect(new Set(physical).size).toBe(physical.length);
+      expect(physical[0]).not.toBe(sceneFamilies[previous[0]!]);
+      const task = completed(d);
+      const old = fromTask(task, 'adjust');
+      const first = rooms(old);
+      old.photos[0]!.report = { ...r, recentRooms: [first[0]!] };
+      expect(rooms(old)).toEqual(first);
+    },
+  );
+  it('prefers the last physical backgrounds to older collisions when it can, without wasting the study', () => {
+    const r = allocateScenes(
+      all,
+      3,
+      all,
+      [[1], [6], [14]],
+      [],
+      [all.filter((n) => n !== 14), all.filter((n) => n !== 14), all.filter((n) => n !== 1)],
+      [],
+      true,
+      undefined,
+      [1, 14],
+    );
+    expect(r.sequence[1]).toBe(14);
+    expect([r.sequence[0], r.sequence[2]].some((n) => n === 14 || n === 1)).toBe(false);
+    const scarce = allocateScenes([0, 1], 3, [], [[0]], [[5, 6, 7]], [], [], true, undefined, [1]);
+    expect(scarce.variant).toBe(1);
+    expect(Number.isSafeInteger(scarce.conflicts)).toBe(true);
+    expect(scarce.sequence.some((n, i) => n === [5, 6, 7][i])).toBe(false);
+  });
+  it('keeps manual choices, white and direct orders independent of this optional observation', () => {
+    for (const lock of ['user', 'white', 'manual', 'direct', 'slot'] as const) {
+      const d = studio();
+      if (lock === 'white') d.creativeMain = false;
+      if (lock === 'user') d.variant = 2;
+      if (lock === 'manual') d.manual = true;
+      if (lock === 'direct') d.retouchMode = undefined;
+      if (lock === 'slot') d.set.edits.compact[2] = '在窗台拍摄';
+      const shots = () => {
+        const plan = buildPlan(d);
+        return rendered(plan.retouch?.goal ?? plan);
+      };
+      const original = shots();
+      const plan = buildPlan(d);
+      d.photos[0]!.report!.recentRooms = [(plan.retouch?.goal ?? plan).slots[2]!.shoot!.environment];
+      expect(shots(), lock).toEqual(original);
+    }
+  });
+  it('keeps split choices through a mode change but releases the reservation for a manual variant', () => {
+    const d = studio();
+    const old = rooms(d);
+    d.photos[0]!.report!.recentRooms = [old[0]!, old[2]!];
+    d.photos.push({ ...structuredClone(d.photos[0]!), id: id(), key: id() });
+    const children = splitProducts(d);
+    const seen: number[] = [];
+    for (const c of children) {
+      expect(c.set.mode).toBe('compact');
+      const initial = rooms(c);
+      const past = c.photos[0]!.report!.recentRooms!;
+      expect(initial[0]).toBe(c.variant);
+      expect(seen).not.toContain(initial[0]);
+      seen.push(initial[0]!);
+      c.set.mode = 'listing';
+      const next = rooms(c);
+      expect(next.slice(0, 3)).toEqual(initial);
+      for (const i of [0, 2, 4]) expect(past).not.toContain(next[i]);
+      expect(new Set(next).size).toBe(5);
+      expect(buildPlan(c).retouch!.goal.editor!.direction!.arrangement).toEqual(next);
+      delete c.arrangement;
+      expect(buildPlan(c).retouch!.goal.editor!.direction!.arrangement).toBeUndefined();
     }
   });
 });

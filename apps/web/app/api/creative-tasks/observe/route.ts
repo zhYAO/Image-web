@@ -17,12 +17,14 @@ export async function POST(request: Request) {
         retryable: true,
         message: '图片观察暂时暂停，可改用手工策划。',
       });
+    const history = request.headers.get('X-ZImage-Study-History');
     const report = await observeOwnedSample(
       createSupabaseAdminClient(),
       owner,
       await readJson(request),
       client,
-      request.headers.get('X-ZImage-Study-History') === '1',
+      history === '1' || history === '2',
+      history === '2',
     );
     return Response.json(report, { headers: { 'cache-control': 'private, no-store' } });
   });

@@ -1,7 +1,7 @@
 import { Blob } from 'node:buffer';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { sampleRequestSchema, sampleProfileSchema } from '@zimage/domain';
+import { sampleRequestSchema, sampleProfileSchema, sampleReportSchema } from '@zimage/domain';
 import { solid, exifJpeg } from './raster-fixture';
 import { measureSample, observeOwnedSample, profileOfAuthorizedRow } from '@/server/commerce-analysis/sample';
 const owner = crypto.randomUUID(),
@@ -327,7 +327,12 @@ describe('source-driven observation without another provider call', () => {
   async function observations() {
     const request = { ...input, id: crypto.randomUUID() };
     const { client } = await ownedSample(request.id);
-    return async (same: unknown[], adjacent: unknown[] = [], includeStudies = false) => {
+    return async (
+      same: unknown[],
+      adjacent: unknown[] = [],
+      includeStudies = false,
+      includeRooms = false,
+    ) => {
       const urls: URL[] = [];
       const db = createClient('https://example.invalid', 'test-key', {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -342,7 +347,7 @@ describe('source-driven observation without another provider call', () => {
           },
         },
       });
-      const result = await observeOwnedSample(client, owner, request, db, includeStudies);
+      const result = await observeOwnedSample(client, owner, request, db, includeStudies, includeRooms);
       expect(urls).toHaveLength(2);
       expect(urls.map((url) => url.searchParams.get('limit')).sort()).toEqual(['18', '20']);
       for (const { pathname, searchParams } of urls) {
@@ -403,6 +408,67 @@ describe('source-driven observation without another provider call', () => {
     });
     expect(await read(skipped, [closeup(0)], true)).not.toHaveProperty('recentStudies');
     expect((await read([partial], [], true)).usedScenes).toEqual([7]);
+  });
+
+  it('retrieves only the last delivered automatic physical set for this sample, with the exact paid cover', async () => {
+    const read = await observations();
+    const physical = (
+      variant: number,
+      n: number,
+      status = 'succeeded',
+      instruction = '',
+      kind = 'context',
+      version = 12,
+    ) => {
+      const { accepted, preview, run } = purchasedSet(variant, n);
+      const shot = (entry: (typeof accepted.shots)[number], role: string) => ({
+        ...entry,
+        instruction,
+        shoot: {
+          ...entry.shoot,
+          version: 2,
+          styling: { version, subject: 'vessel', look: 'diffuse' },
+          light: 0,
+          composition: 0,
+          evidence: 0,
+          surface: 0,
+          layout: 0,
+          mood: 'natural',
+          orientation: 'auto',
+          views: [{ role: 'primary' }],
+          staging: { revision: 4, kind: role, emphasis: 'even' },
+          limited: false,
+        },
+      });
+      const cover = shot(preview.shots[0]!, 'signature');
+      const room = shot(accepted.shots[1]!, kind);
+      // Identification is by the frozen design and receipt, not slot parity.
+      return {
+        proof: { ...preview, shots: [cover] },
+        rest: { ...accepted, shots: [cover, room], commerce_runs: [run(room.id, undefined, status)] },
+      };
+    };
+    const first = physical(1, 14);
+    const old = physical(11, 7);
+    const foreign = [old.rest, old.proof];
+    const skipped = [
+      physical(7, 8, 'unknown').rest,
+      physical(7, 3, 'failed').rest,
+      physical(7, 9, 'succeeded', '固定地点').rest,
+      physical(7, 2, 'succeeded', '', 'graphic').rest,
+      physical(7, 12, 'succeeded', '', 'study').rest,
+      physical(7, 4, 'succeeded', '', 'context', 9).rest,
+    ];
+    const history = [...skipped, first.rest, first.proof, ...foreign];
+    const v1 = await read(history, foreign, true);
+    expect(v1).not.toHaveProperty('recentRooms');
+    const updated = await read(history, foreign, true, true);
+    expect(updated).toEqual({ ...v1, recentRooms: [1, 14] });
+    expect((await read([first.proof, ...foreign], [], true, true)).recentRooms).toEqual([1]);
+    expect((await read([first.rest, ...foreign], [], true, true)).recentRooms).toEqual([14]);
+    expect(await read(skipped, foreign, true, true)).not.toHaveProperty('recentRooms');
+    for (const bad of [[], [1, 1], [1, 2, 3, 4], [-1], [16], [0.2], ['1']])
+      expect(sampleReportSchema.safeParse({ ...v1, recentRooms: bad }).success).toBe(false);
   });
 
   it('counts first-shot proofs and their remaining purchases as one delivered set in both windows', async () => {
