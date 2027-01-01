@@ -599,7 +599,8 @@ export function garmentFrame(
   // Older automatic plans can offer a trouser hanger even for a named coat.
   // Resolve that ambiguity only for a new clothing proof, never for a replay.
   const namedCoat =
-    edition === 10 &&
+    (edition === 10 ||
+      (p.version >= 23 && p.inputs.length === 1 && p.inputs[0]!.onBody && p.inputs[0]!.view === 'front')) &&
     p.garment === 'auto' &&
     recordedKind === 'auto' &&
     /大衣|茄克|\bcoat\b(?![- ](?:hanger|rack|stand))/iu.test(name);
@@ -673,7 +674,7 @@ export function garmentFrame(
       : undefined;
   const pose =
     onBody && (setup?.support === 'volume' || (id === 'outfit' && !personFree && !forced))
-      ? wornPose(p, index, kind, subject, [name, facts, requests].join('。'), sleeve)
+      ? wornPose(p, index, kind, subject, [name, facts, requests].join('。'), id, sleeve)
       : undefined;
   // The same material can be shown on a table without changing its visible
   // face. A requested viewing height, support or retained pose takes priority.
@@ -738,7 +739,7 @@ export function garmentFrame(
         (current && id === 'angles' ? '强调可见侧缝、层叠边缘和厚度，以掠射柔光展示松量。' : ''),
     };
   } else if (setup) {
-    frame = sourceCamera(setup, id === 'angles', pose, p.version >= 22);
+    frame = sourceCamera(setup, id === 'angles', pose, p.version);
   } else if (id === 'hero') {
     if (rules && kind === 'auto' && hero === 'auto' && !rules.blockedStyles.length) {
       frame = {
@@ -883,7 +884,13 @@ export function garmentFrame(
           })
         : undefined,
     check:
-      id !== 'fabric' ? (preserveLegs ? '核对可见裤管的数量、遮挡关系和下缘。' : subject?.check) : undefined,
+      pose === 'front'
+        ? '核对前襟间距、扣位和左右袖口各自的卷边。'
+        : id !== 'fabric'
+          ? preserveLegs
+            ? '核对可见裤管的数量、遮挡关系和下缘。'
+            : subject?.check
+          : undefined,
     layers: p.version >= 6 && !cutout ? separateLayers(name, description, edit, p.version) : undefined,
     focus: focus?.box,
     trousers: subject?.trousers,
@@ -1292,7 +1299,14 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
           !shortSleeve.test([apparel.productName, brief.facts, description, edit].join('。')))) &&
     !garmentStructureConfirmed(p.inputs[structure]!);
   return [
-    p.version >= 22 && visibleOutline(frame.pose, onModel, frame.sleeve === 'pose'),
+    p.version >= 22 && visibleOutline(frame.pose, onModel, frame.sleeve === 'pose', p.version),
+    p.version >= 23 &&
+      protect &&
+      frame.worn &&
+      !frame.locked &&
+      (frame.kind === 'top' || frame.coat) &&
+      (mod.id === 'hero' || mod.id === 'outfit') &&
+      '若有带条纹的罗纹，衣摆、领边、左右袖缘各自从衣身接缝数到最外一道，保留起止颜色、道数和宽窄，互不套用。只取可见部分。',
     styling?.directions,
     protect &&
       (frame.worn || frame.view === 'auto') &&
@@ -1312,6 +1326,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       '以观看者的左右定位图案和肩袖条带，核对各行起止、行间符号和色块数量。只还原固定在衣片上的部分，配饰、反光和阴影不当作印花。',
     p.version < 22 && poseDirections(frame.pose, onModel),
     uncertainCuffs &&
+      frame.pose !== 'front' &&
       frame.pose !== 'rear' &&
       '逐侧核对袖长和装饰，已拍到的袖口照实保留。若袖口不可见，禁止照搬领口或下摆的条纹、颜色和罗纹。' +
         (frame.sleeve === 'pose'
@@ -1371,6 +1386,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       !frame.macro &&
       !styling?.rest &&
       !uncertainCuffs &&
+      frame.pose !== 'front' &&
       (frame.motion
         ? '按指定动态展现原有裙量与褶向，保留腰线和实际长度，临时露出的空隙不代表剪裁。'
         : current

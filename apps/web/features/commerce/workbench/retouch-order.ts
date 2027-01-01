@@ -74,6 +74,10 @@ export function garmentProofCheck(plan: CommercePlan) {
     else if (back) notes.push('核对后领、肩线、背部图案和下摆。侧后方只核对露出的部分，不能展开成整背。');
     else if (frame?.view === 'side')
       notes.push('核对近侧衣片、袖口与侧缝，不能添加被挡住的扣件或另一侧的装饰。');
+    else if (frame?.pose === 'front')
+      notes.push(
+        '沿领口到下摆核对前襟开合、明扣在哪一侧，再分别核对两只袖口的卷边。若不符，请在拍摄要求中补充后重新核对。',
+      );
     else if (frame?.coat) notes.push('从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。');
     else if (
       frame?.kind === 'dress' &&
@@ -96,6 +100,7 @@ export function garmentProofCheck(plan: CommercePlan) {
     else if (
       (goal.apparel?.presentation?.version ?? 0) >= 20 &&
       (frame?.kind === 'top' || frame?.coat) &&
+      frame.pose !== 'front' &&
       frame.worn
     )
       notes.push('逐侧对照肩袖条带和袖口，未拍到的位置若出现新纹样，请勿采用。');

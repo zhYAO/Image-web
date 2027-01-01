@@ -49,7 +49,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(22);
+    expect(p.version).toBe(23);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);
@@ -338,4 +338,80 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     expect(() => guardGarmentPreview(proof, completed(form), hash)).toThrow();
   });
+});
+
+describe('v23 fastening checks and missing garment evidence', () => {
+  it('distinguishes each cuff on a frontal jacket and respects the editor facts', () => {
+    const d = worn('front');
+    d.retouchMode = 'first';
+    expect(garmentProofCheck(buildPlan(d))).toContain('卷边');
+    d.apparel.fabric = '附腰带，结头在左侧';
+    expect(garmentProofCheck(buildPlan(d))).not.toContain('卷边');
+  });
+
+  for (const mode of ['first', undefined] as const) {
+    const form = (description: string) => {
+      const d = worn('front');
+      d.description = description;
+      d.retouchMode = mode;
+      return d;
+    };
+    it.each([
+      '袖口、门襟都不清楚',
+      '袖口，拍得不清楚',
+      '前襟，模糊不清',
+      '胸前字母拍糊了',
+      '门襟没拍清楚',
+      '袖口不太清晰',
+      '拉链看不清',
+      '门襟有一部分未入镜',
+      '避免领口模糊但袖口拍糊了',
+      '袖口没有模糊，字母却模糊不清',
+      'the front placket is blurry',
+      'the cuffs are out of focus',
+      'cannot see the zipper',
+    ])('requests evidence for an actual reported gap (' + String(mode) + ') %s', (text) => {
+      expect(() => buildPlan(form(text))).toThrow(/补|遮挡/);
+    });
+
+    it.each([
+      '袖口颜色不清楚叫什么',
+      '避免袖口看不清楚',
+      '请勿让印花不清晰',
+      '没有看不清的袖口',
+      '袖口清楚，背景看不清',
+      '背景模糊但门襟清晰',
+      '袖口不要拍糊，背景有点虚化',
+      '印花是故意模糊的设计',
+      '请保持背后的背景虚化',
+      '门襟旁的墙面模糊',
+      '袖口并不模糊',
+      '腰带不遮挡门襟',
+      '保留重叠门襟遮住内搭的位置',
+      '袖口和门襟都有图案，不清楚这件衣服多少钱',
+      'do not make the cuffs blurry',
+      'do not blur the cuffs',
+      'the cuffs are not blurry',
+      'the print is clearly visible',
+    ])(
+      'avoids interpreting a constraint or unrelated blur as missing evidence (' + String(mode) + ') %s',
+      (text) => {
+        expect(() => buildPlan(form(text))).not.toThrow();
+      },
+    );
+    it('requires a same-face witness for both a print and a fastener (' + String(mode) + ')', () => {
+      const d = form('正面印花和纽扣都拍糊了');
+      const second = { ...d.photos[0]!, id: id(), key: id() };
+      d.photos.push(second);
+      d.approvedOriginalIds = d.photos.map((p) => p.id!);
+      expect(() => buildPlan(d)).toThrow(/补/);
+      second.detailState = 'clear';
+      expect(() => buildPlan(d)).toThrow(/补/);
+      second.detailState = 'complete';
+      second.garmentView = 'back';
+      expect(() => buildPlan(d)).toThrow(/补/);
+      second.garmentView = 'front';
+      expect(() => buildPlan(d)).not.toThrow();
+    });
+  }
 });

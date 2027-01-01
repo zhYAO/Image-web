@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(22);
+    expect(proof.apparel?.presentation?.version).toBe(23);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1473,5 +1473,94 @@ describe('v22 pose evidence and explicit directions', () => {
     expect(render(retouchPreview(t, 'first'))[0]).toContain('仅当该侧原本向身前屈曲');
     t.brief.description = '不是短袖，不要内搭T恤';
     expect(render(t)[0]).not.toContain('弯肘');
+  });
+});
+
+describe('v23 front construction and edge order', () => {
+  const worn: Photo = { ...front, onBody: true, detailState: 'print' };
+  const cue = '先沿画面左右两条前襟';
+
+  it.each([undefined, 'print', 'clear', 'complete'] as const)(
+    'reads the visible gap and each cuff before embellishments without declaring an opening (%s)',
+    (detailState) => {
+      const t = catalog('蓝色菱纹短外套', [{ ...worn, detailState }], ['hero', 'outfit']);
+      for (const shot of [...render(t), ...render(retouchPreview(t, 'first'))]) {
+        expect(shot.slice(0, 150)).toContain(cue);
+        expect(shot).toContain('连续露出内搭');
+        expect(shot).toContain('部分扣合');
+        expect(shot).toContain('逐侧');
+        expect(shot).toContain('反面');
+        expect(shot).not.toMatch(/自然展开到袖口|手臂沿原有方向自然屈肘|将该侧空袖沿原弯向/);
+      }
+      expect(render(t)[1]).not.toContain('取走人物');
+    },
+  );
+
+  it('does not infer fronts on other panels, supports, sets or secondary angles', () => {
+    for (const [title, inputs] of [
+      ['短袖外套', [worn]],
+      ['有腰带的大衣', [worn]],
+      ['夹克套装', [worn]],
+      ['无袖背心', [worn]],
+      ['皮夹克', [front]],
+      ['夹克', [worn, back]],
+      ['夹克', [{ ...worn, view: 'side', sideFacing: 'front' }]],
+      ['夹克', [{ ...worn, view: 'back' }]],
+      ['开衫', [worn]],
+    ] as [string, Photo[]][]) {
+      for (const shot of render(catalog(title, inputs, ['hero', 'outfit'])))
+        expect(shot, title).not.toContain(cue);
+    }
+    const t = catalog('夹克', [worn], ['hero', 'angles', 'outfit']);
+    expect(render(t)[1]).not.toContain(cue);
+    t.apparel!.presentation!.heroStyle = 'hanger';
+    expect(render(t)[0]).not.toContain(cue);
+  });
+
+  it.each([
+    '只换背景',
+    '袖子放下来',
+    '展开左侧袖口',
+    '保持敞开',
+    '只扣上面两颗扣子',
+    '前襟全部扣好',
+    '不要拉开拉链',
+    '模特双手插袋',
+    '搭配披肩',
+    '左侧打结系好腰带',
+    '平铺',
+    '右袖放下，左侧保持原卷边',
+    '不展示内搭',
+    'keep the original pose',
+    'both sleeves rolled up',
+    'do not open the jacket',
+    'buttoned front',
+    'wear it with a belt',
+  ])('honors an explicit instruction about this view or garment (%s)', (value) => {
+    const t = catalog('短外套', [worn], ['hero', 'outfit']);
+    t.brief.description = value;
+    if (value === '只换背景') expect(() => render(t)).toThrow(/指定模块/);
+    else expect(render(t)[0]).not.toContain(cue);
+    t.brief.description = '';
+    t.slots[0]!.instruction = value;
+    const [hero, other] = render(t);
+    expect(hero).not.toContain(cue);
+    expect(other).toContain(cue);
+  });
+
+  it('isolates new hints from old photos and from deliberately uneven hems', () => {
+    const v22 = catalog('蓝色菱纹短外套', [worn], ['hero', 'outfit'], { version: 22 });
+    expect(render(v22).join('')).not.toContain(cue);
+    for (const name of ['绣字夹克', '短袖上衣']) {
+      const t = catalog(name, [{ ...worn, view: 'back' }], ['hero', 'outfit']);
+      for (const shot of render(t)) expect(shot).toContain('最外一道');
+    }
+    const dress = catalog('长连衣裙', [worn], ['hero', 'outfit']);
+    for (const shot of [...render(dress), ...render(retouchPreview(dress, 'first'))]) {
+      expect(shot).toContain('连续的落边');
+      expect(shot).not.toMatch(/向外飞起|提起时的外扩|解除提拉/);
+    }
+    expect(render(catalog('长连衣裙', [worn], ['hero'], { version: 22 }))[0]).toContain('向外飞起');
+    expect(render(catalog('高低摆连衣裙', [worn], ['hero']))[0]).not.toContain('连续的落边');
   });
 });

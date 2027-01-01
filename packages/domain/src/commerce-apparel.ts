@@ -82,7 +82,8 @@ export function garmentExtractKey({ id, box }: z.infer<typeof garmentFocusSchema
 // 20 separates print and construction evidence on worn views.
 export const garmentDetailStateSchema = z.enum(['print', 'partial-print', 'missing', 'clear', 'complete']);
 // 21 distinguishes the visible outline of a worn garment from a temporary pose.
-export const GARMENT_PHOTO_VERSION = 22;
+// 22 follows each visible edge. 23 keeps fastening, cuff and trim evidence independent of pose.
+export const GARMENT_PHOTO_VERSION = 23;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -107,6 +108,7 @@ export const garmentPresentationSchema = z
       19,
       20,
       21,
+      22,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),

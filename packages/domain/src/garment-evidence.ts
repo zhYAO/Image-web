@@ -104,15 +104,65 @@ const concealed =
 const edgePart =
   /袖口|袖边|领口|衣摆|下摆|裙摆|肩缝|门襟|前袋|后袋|裤脚|腰头|\b(?:cuffs?|hem|collar|pockets?|waistband|placket)\b/iu;
 
-function reports(text: string, separateEvidence: boolean, top: boolean) {
-  return text.split(/[。；;！!?\n]|[.](?:\s|$)/u).flatMap((sentence) => {
+// Only an observation about the article calls for another photograph.
+// Resolve prohibitions before testing for blur. Keep the rest of the clause
+// so a second, genuinely obscured area can still require a witness.
+function clarityObservation(text: string) {
+  return text
+    .replace(
+      /\b(?:do not|don['’]t|avoid|never)\s+(?:make|making|let|leaving)\b[^，,。.]{0,32}?\b(?:blurry|blurred|unclear|out of focus)\b/giu,
+      '',
+    )
+    .replace(/(?:门襟|前襟)(?:自然)?(?:遮住|盖住)(?:了)?(?:内搭|打底衫)/gu, '')
+    .replace(
+      /(?:不要|请勿|别把|避免|禁止|不能|不得|不希望|防止|排除|别)[^，,。；;但却]{0,22}?(?:看不清楚?|拍得?不清(?:楚|晰)|不(?:够|太)?清(?:楚|晰)|拍糊了?|模糊(?:不清)?)|(?:没(?:有)?|并非|并不|不是|不会)(?:看不清楚?|不清(?:楚|晰)|模糊(?:不清)?|拍糊)/gu,
+      '',
+    )
+    .replace(
+      /(?:故意|有意|设计成|做成|刻意)(?:做)?(?:模糊|虚化)(?:不清)?|模糊(?:不清)?(?=效果|设计|风格|感)|(?:背景|布景|墙面|远景|路人|景物|环境)(?:中|里)?(?:看不清楚?|看不见|模糊不清|不清晰|被遮挡)/gu,
+      '',
+    );
+}
+
+const additionalEdge =
+  /前襟|纽扣|扣子|扣眼|拉链|口袋|袋盖|衣角|裙边|裤口|\b(?:placket|buttons?|zipper|fasteners?)\b/iu;
+
+// Keep the observation next to the named feature. "I don't know what
+// this color is called" and "blur the background" aren't missing details.
+function indistinct(clause: string) {
+  return (
+    /(?:袖口|袖边|领口|衣摆|下摆|裙摆|肩缝|前襟|门襟|口袋|袋盖|扣子|纽扣|扣眼|拉链|裤脚|腰头|印花|图案|花纹|文字|字母|绣字|标识|条纹|logo)(?:的|位置|部分|有一部分|局部|在图中|实拍|都|拍得|看得|却|还|很|太|有点|比较|照片中|完全|已经){0,5}(?:模糊(?:不清)?|糊了|拍糊|不(?:太|够)?清(?:楚|晰)|看不太清|(?:没(?:有)?|未)拍清|无法(?:辨认|分辨)|辨认不清|未入镜)/iu.test(
+      clause,
+    ) ||
+    /\b(?:(?:cuffs?|sleeves?|collar|hem|placket|buttons?|zipper|pockets?|prints?|letters?|lettering|logo|graphic)(?:\s+(?:is|are|was|were|too|very|partly|somewhat)){0,3}\s+(?:blurry|blurred|unclear|out of focus|barely visible|not clear)|(?:cannot|can['’]t) see (?:the )?(?:cuffs?|sleeves?|collar|hem|placket|buttons?|zipper|print|logo))\b/iu.test(
+      clause,
+    )
+  );
+}
+
+function reports(text: string, separateEvidence: boolean, top: boolean, checkClarity: boolean) {
+  const lines = checkClarity ? text.replace(/但是?|然而|不过|\bbut\b/giu, '。') : text;
+  return lines.split(/[。；;！!?\n]|[.](?:\s|$)/u).flatMap((sentence) => {
     const parts = sentence
       .split(/[，,]/u)
-      .map((clause) => (separateEvidence ? visiblePartClause(clause, top) : observedClause(clause)));
+      .map((clause) =>
+        separateEvidence
+          ? visiblePartClause(checkClarity ? clarityObservation(clause) : clause, top)
+          : observedClause(clause),
+      );
     return parts.map((clause, i) => {
       // “后背印花，被头发挡住” and “后背被背包挡住，字母只露出一半”.
       // Do not propagate the face across unrelated observations or sentences.
       const prior = parts[i - 1];
+      if (
+        checkClarity &&
+        prior &&
+        (edgePart.test(prior) || additionalEdge.test(prior) || mentionsGarmentPattern(prior)) &&
+        /^(?:拍得不清(?:楚|晰)|拍糊|没拍清楚?|未拍清楚?|不清楚|不清晰|模糊(?:不清)?|太模糊|辨认不清|无法辨认)(?:了|的地方)?$/u.test(
+          clause.trim(),
+        )
+      )
+        return prior + clause;
       if (
         prior &&
         !/(?:胸|背|[前后]片|[正侧]面|斜[前后]|\b(?:front|back|rear|side)\b)/iu.test(clause) &&
@@ -152,7 +202,10 @@ export function retouchEvidenceProblem(
   const current = (a.presentation?.version ?? 0) >= 19;
   const separate = (a.presentation?.version ?? 0) >= 20;
   const top = separate && garmentKind(a, plan.brief.description) === 'top';
-  for (const clause of current ? reports(text, separate, top) : text.split(/[，,。；;！!\n]/u)) {
+  const checkClarity = (a.presentation?.version ?? 0) >= 23;
+  for (const clause of current
+    ? reports(text, separate, top, checkClarity)
+    : text.split(/[，,。；;！!\n]/u)) {
     const print = (a.presentation?.version ?? 0) >= 18 && mentionsGarmentPrint(clause);
     const evidence = current
       ? clause
@@ -161,15 +214,20 @@ export function retouchEvidenceProblem(
           '',
         );
     const missingPrint = current ? mentionsGarmentPattern(evidence) : print && mentionsGarmentPrint(evidence);
+    const part = missingPrint || panel.test(evidence) || (checkClarity && additionalEdge.test(evidence));
     const observed =
       current &&
       ((missingPrint && incompleteDesign(evidence)) ||
         missingEdge(evidence) ||
-        ((missingPrint || panel.test(evidence)) &&
-          (obstruction.test(evidence) || (separate && concealed.test(evidence)))));
+        (part &&
+          (obstruction.test(evidence) ||
+            (separate && concealed.test(evidence)) ||
+            (checkClarity && indistinct(evidence)))));
     // Direct styling can still remove a separate accessory. Reported loss of a
     // panel or design must be resolved even if beautification is switched off.
     if (direct && !observed) continue;
+    if (checkClarity && !part && !observed && !/围巾|披肩|挎包|背包|手臂|scarf|shawl/iu.test(evidence))
+      continue;
     if (
       !observed &&
       !(missingPrint && incompleteDesign(evidence)) &&
@@ -181,7 +239,9 @@ export function retouchEvidenceProblem(
       continue;
     // One clause can name several faces. Remove the oblique terms first
     // so that "side back" alone does not also demand a square back view.
-    const missingEdgePart = separate && (!missingPrint || edgePart.test(evidence));
+    const missingEdgePart =
+      separate &&
+      (!missingPrint || edgePart.test(evidence) || (checkClarity && additionalEdge.test(evidence)));
     const checkFace = (label: string, matches: (p: (typeof photos)[number]) => boolean) => {
       const usable = photos.filter((p) => matches(p) || p.view === 'worn' || p.view === 'auto');
       const clear = usable.some(

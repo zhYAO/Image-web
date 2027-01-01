@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe("native paid canvas selection", () => {
-  it.each([21, 22])("keeps the paid portrait canvas for v%i", async (version) => {
+  it.each([20, 21, 22, 23])("keeps the paid portrait canvas for v%i", async (version) => {
     records({ ...original, apparel: { ...original.apparel, presentation: { version } } });
     expect(await resolveGeometry(claim, signal)).toBe("1056x1408");
   });
@@ -86,7 +86,7 @@ describe("native paid canvas selection", () => {
   });
   it.each([
     { presentation: { version: 19 } },
-    { presentation: { version: 23 } },
+    { presentation: { version: 24 } },
     { logoReferenceId: "brand" },
     { modules: [{ kind: "ai", slotId: "other" }] },
     { modules: [{ kind: "copy", slotId: "slot" }] },
