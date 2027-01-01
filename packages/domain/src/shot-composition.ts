@@ -1,6 +1,7 @@
 import type { CommerceSlot } from './commerce';
 import {
   isNightEdition,
+  isAutoStudy,
   usesRoomSeries,
   usesStagedCover,
   type ShotDesign,
@@ -284,7 +285,8 @@ function compositionNumber(shot: ShotDesign) {
 
 export function studyArea(shot?: ShotDesign): StudyArea | undefined {
   if (
-    shot?.styling?.version !== 8 ||
+    !shot ||
+    !isAutoStudy(shot.styling?.version) ||
     shot.staging?.revision !== 4 ||
     shot.staging.kind !== 'study' ||
     shot.source !== 'sample' ||
@@ -298,6 +300,37 @@ export function studyArea(shot?: ShotDesign): StudyArea | undefined {
   )
     return;
   return studyAreas[studyIndex(shot.staging, compositionNumber(shot))];
+}
+
+// These ends refer to the photograph, never the supposed use of the object.
+function studyFrame(area: StudyArea, axis: Stage['axis']) {
+  if (area === 'middle')
+    return {
+      focus: '中段的连续纹理或接缝',
+      crop: '主体占约八成，沿一侧实物外缘留出窄条背景，两端都出框',
+    };
+  if (area === 'edge')
+    return {
+      focus: '一侧外轮廓和贴边的一小段表面',
+      crop: '外轮廓穿过画面中心，背景占约一半，实物中心和两端都出框',
+    };
+  const upper = area === 'upper';
+  const end =
+    axis === 'horizontal'
+      ? upper
+        ? '画面左端'
+        : '画面右端'
+      : axis === 'diagonal'
+        ? upper
+          ? '斜向较高的一端'
+          : '斜向较低的一端'
+        : upper
+          ? '最上端'
+          : '最下端';
+  return {
+    focus: end + '，完整露出端部轮廓和紧邻结构',
+    crop: '从端部往内只取约三分之一长度，端外留约四分之一画幅，中段和另一端出框',
+  };
 }
 
 export function studyShift(shot: ShotDesign, history?: readonly StudyArea[]) {
@@ -519,7 +552,13 @@ export function composeFrame(
       : undefined;
   let focus = cue || moduleFocus;
   const detail = shot.styling?.version === 6 && macro && kind === 'study';
-  if (macro) {
+  const area = shot.styling?.version === 16 && macro && !fixed ? studyArea(shot) : undefined;
+  if (area) {
+    const study = studyFrame(area, stage.axis);
+    focus = study.focus;
+    add('本张是局部特写。保留实拍朝向与倾角，只拍' + focus);
+    add(study.crop);
+  } else if (macro) {
     focus ||= closeUp.test(positive)
       ? '指定的真实局部及其连接处'
       : closeTargets[studyIndex(stage, n, detail ? shot.environment : undefined)]!;

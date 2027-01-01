@@ -3,6 +3,7 @@ import type { CommercePlan, CommerceSlot } from './commerce';
 import {
   physicalSet,
   isNightEdition,
+  isAutoStudy,
   studioBase,
   usesRoomSeries,
   usesStagedCover,
@@ -800,6 +801,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   // the actual inputs, not sibling drafts, determine what is in this shot.
   if (
     (d.styling === 8 || series) &&
+    (d.styling !== 16 || !plan.brief.sellingPoints?.trim()) &&
     kind === 'study' &&
     styling?.version === 5 &&
     singleSample &&
@@ -816,7 +818,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   ) {
     const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
     if (frame.macro && !frame.userFrame && !frame.view?.keepLight && !frame.view?.graphic) {
-      styling.version = 8;
+      styling.version = d.styling === 16 ? 16 : 8;
       if (edition === 12 && d.studyShift) shot.composition = (composition + d.studyShift) % 16;
     }
   }
@@ -964,7 +966,7 @@ const daySettings: Partial<Record<number, [string, string]>> = {
 };
 
 export function settingLabel(environment: number, shot?: ShotDesign) {
-  if (shot?.styling) return studioName(environment, shot.styling);
+  if (shot?.styling) return studioName(environment, shot.styling, shot);
   if (shot?.mood === 'night') return '夜色 · ' + nightScenes[environment]!.split('，')[0];
   return ((shot?.camera?.daylight && daySettings[environment]) || scenes[environment]!)[0];
 }
@@ -1288,6 +1290,7 @@ function compileComposition(
   const nightSet = isNightEdition(shot.styling?.version);
   // Axis describes the photograph, not the identity or posture of the subject.
   const nightCamera = shot.styling?.version === 15;
+  const framedStudy = shot.styling?.version === 16 && macro;
   const hues = {
     blue: nightSet ? '蓝色' : '深蓝',
     cyan: '青色',
@@ -1338,6 +1341,11 @@ function compileComposition(
             : reprojection),
     (shot.styling?.version ?? 0) >= 3 &&
       '核对实拍可见的侧缘和明暗分界。沿原走向保留深浅色带、接缝和边饰。无法分辨是反光还是实体的地方，保留原有外观，不抹掉、不加厚、不改成凸起部件。',
+    framedStudy &&
+      shot.styling?.marks &&
+      '实拍疑似有一列 ' +
+        shot.styling.marks +
+        ' 个等距暗点。仅在它们属于商品且整排清晰入镜时按原数和原间距保留。截断处不补全，不为凑数拉远。背景或不清楚的点不添加，不写数字。',
     shot.styling?.marks &&
       !macro &&
       '实拍上疑似可见一列 ' +
@@ -1407,7 +1415,10 @@ function compileComposition(
           (shot.views.length ? '参考中的主物及其配件都不得出现。' : '')),
     shot.styling?.version === 13 &&
       '保留拍摄方向和原来的承重面，只拉远拍摄距离。主体四周必须看见连续地面，按实物比例缩小整件，原图和参考图均不锁定主体大小。',
-    !keepComposition &&
+    framedStudy &&
+      '原图不锁定取景距离，只拍这个局部。替换原背景和台面，不拉远拍全貌。保留真实起伏、浅压印与磨损，不把模糊痕迹改写成文字。',
+    !framedStudy &&
+      !keepComposition &&
       !view?.fixed &&
       !view?.userFrame &&
       ((shot.perspective ?? 0) >= 2 && usesRoomSeries(shot.styling?.version)
@@ -1435,7 +1446,8 @@ function compileComposition(
     cue && (macro ? '局部焦点是「' : '对应可见结构「') + cue + '」，只作为取景依据。',
     (automatic || background || style) &&
       !nightSet &&
-      !((shot.styling?.version === 6 || shot.styling?.version === 8) && view?.keepLight) &&
+      !framedStudy &&
+      !((shot.styling?.version === 6 || isAutoStudy(shot.styling?.version)) && view?.keepLight) &&
       photoDirection(shot),
     night &&
       !nightSet &&

@@ -1,5 +1,12 @@
 import { nightSet, roomArt, roomName } from './product-environment';
-import { isNightEdition, usesRoomSeries, type SampleProfile, type ShotDesign } from './commerce-direction';
+import { studyArea } from './shot-composition';
+import {
+  isAutoStudy,
+  isNightEdition,
+  usesRoomSeries,
+  type SampleProfile,
+  type ShotDesign,
+} from './commerce-direction';
 
 type Styling = NonNullable<ShotDesign['styling']>;
 type Subject = Styling['subject'];
@@ -154,7 +161,8 @@ const purposes: Record<Subject, string> = {
   accessory: '利用首饰台面的细微反射展示连接和边缘，不新增镶嵌或重复件',
   packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
 };
-export function studioName(environment: number, style: Styling) {
+export function studioName(environment: number, style: Styling, shot?: ShotDesign) {
+  if (style.version === 16) return detailSet(shot, environment).name;
   if (isNightEdition(style.version)) return nightSet(environment).name;
   if (style.version === 13) return environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
@@ -267,14 +275,69 @@ const detailBackdrops = [
   ['边角聚光', '角落局部亮起，亮度向四周平缓衰减，边缘暗下来'],
 ] as const;
 
+// The chosen area changes with paid history, even when the environment
+// repeats. Keep the light pattern distinct and take the hue from this item.
+const detailTones = {
+  warm: ['杏白', '深棕', '琥珀', '赤陶'],
+  cool: ['冰蓝', '深靛蓝', '湖青', '钴蓝'],
+  green: ['浅芽绿', '松墨绿', '青绿', '苔绿'],
+  violet: ['淡藤紫', '深墨紫', '蓝紫', '葡萄紫'],
+  neutral: ['银白', '墨黑', '雾蓝', '深海蓝'],
+} as const;
+const detailPatterns = {
+  upper: [
+    ['亮底弧光', '一弯柔光沿端部轮廓散开'],
+    ['扇形高光', '扇形柔光从画角向外展开'],
+    ['白色横光', '宽幅白光横过端部外的空隙'],
+    ['透光亮底', '通透亮底上有一小片朦胧圆影'],
+  ],
+  lower: [
+    ['暗底侧光', '一束细窄的侧光从端部附近掠过'],
+    ['渐隐暗底', '柔光从近处向画外渐渐隐没'],
+    ['暗底阶光', '两级柔和的明暗过渡平行错开'],
+    ['暗底光斑', '远处只露一小块虚焦的亮斑'],
+  ],
+  middle: [
+    ['渐变色带', '窄色带从上至下渐变'],
+    ['交叠色带', '两个窄色块在一角重叠'],
+    ['水平层次', '两条横向色带一宽一窄'],
+    ['竖向渐变', '沿外缘带出纵向渐隐的亮边'],
+  ],
+  edge: [
+    ['斜分色面', '两块净色斜向相接'],
+    ['弧形色面', '大幅弧形色块切入留白'],
+    ['垂直切面', '两块色面竖直相接，一边明亮一边深沉'],
+    ['转角色面', '一片直角色块从画角伸入'],
+  ],
+} as const;
+
+function detailSet(shot: ShotDesign | undefined, environment: number) {
+  const area = studyArea(shot) ?? 'edge';
+  const [light, dark, accent, solid] = detailTones[shot?.photo?.tone ?? 'neutral'];
+  const base = {
+    upper: light + '亮底',
+    lower: dark + '哑光底',
+    middle: accent + '和' + light + '的渐变底',
+    edge: solid + '与' + light + '拼色底',
+  }[area];
+  const [name, pattern] = detailPatterns[area][Math.floor(environment / 4)]!;
+  const side = ['左上', '右上', '右侧', '左侧'][environment % 4]!;
+  return {
+    name: '局部 · ' + name + ' · ' + side + '光',
+    scene: base + '，' + pattern + '。底色只在轮廓外，边缘与背景明暗分离',
+    lighting: '从' + side + '打低角度中性掠光，细小起伏和邻接结构同时清晰，保持原色',
+  };
+}
+
 export function studioDetail(shot: ShotDesign, keepLight = false) {
   const current = shot.styling?.version === 6;
-  const backdropOnly = shot.styling?.version === 8;
+  const backdropOnly = isAutoStudy(shot.styling?.version);
   if ((current || backdropOnly) && keepLight)
     return {
       scene: '遵守指定照明，仅呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
       lighting: '',
     };
+  if (shot.styling?.version === 16) return detailSet(shot, shot.environment);
   const [base, lighting] = current
     ? closeSets[shot.environment]!
     : closeLights[shot.environment % closeLights.length]!;
@@ -335,6 +398,7 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
       lighting: '低角度斜侧光形成一道清晰的长投影，近处少量补光分开各部件，保留实物原色',
     };
   }
+  if (style.version === 16) return { surface, ...detailSet(shot, shot.environment) };
   if (style.version === 8)
     return { name: studioName(shot.environment, style), surface, ...studioDetail(shot) };
   if ((style.version === 7 || usesRoomSeries(style.version)) && shot.photo && !graphic)

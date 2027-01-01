@@ -5,6 +5,7 @@ import {
   rankedDirections,
   planShot,
   studyShift,
+  isAutoStudy,
   sequenceOf,
   shotCamera,
   shootConflict,
@@ -631,7 +632,18 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     const direction = plan.editor.direction;
     plan.slots.forEach((slot, i) => {
       slot.shoot = planShot(plan, slot, i);
-      if (studioBase(direction.styling) !== 12 || slot.shoot.styling?.version !== 8) return;
+    });
+    // Only promote a genuinely eligible automatic close-up. Reuse planShot's
+    // camera checks rather than guessing from the number of product photos.
+    const upgradeStudy =
+      direction.styling === 12 &&
+      freshStudio(draft) &&
+      !plan.brief.sellingPoints?.trim() &&
+      plan.slots.some((s) => s.shoot?.styling?.version === 8);
+    if (upgradeStudy) direction.styling = 16;
+    plan.slots.forEach((slot, i) => {
+      if (studioBase(direction.styling) !== 12 || !slot.shoot || !isAutoStudy(slot.shoot.styling?.version))
+        return;
       // Adjusting an existing order never consults a newer observation.
       // Preserve the paid detail when a different slot is edited.
       let shift;
@@ -654,10 +666,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
           prior ? [prior, ...recent.filter((a) => a !== prior)].slice(0, 2) : recent,
         );
       }
-      if (shift) {
-        direction.studyShift = shift;
-        slot.shoot = planShot(plan, slot, i);
-      }
+      if (shift) direction.studyShift = shift;
+      if (shift || upgradeStudy) slot.shoot = planShot(plan, slot, i);
     });
   }
   const parsed = commercePlanSchema.safeParse(plan);

@@ -104,10 +104,15 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
 
 export function isNightEdition(version?: number): version is 14 | 15 {
   return version === 14 || version === 15;
+}
+
+// Both close-up editions share the same four areas in paid history.
+export function isAutoStudy(version?: number): version is 8 | 16 {
+  return version === 8 || version === 16;
 }
 
 // A direction is the recipe for the set. A slot records the camera it
@@ -115,7 +120,8 @@ export function isNightEdition(version?: number): version is 14 | 15 {
 // Never count that study as a room, a macro, or a new source of perspective.
 export function studioBase(version?: z.infer<typeof studioEdition>) {
   // V14/15 change only two dark sets. Neither enables cover projection.
-  return version === 13 || isNightEdition(version) ? 12 : version;
+  // V16 only changes the automatic detail, never the set's other cameras.
+  return version === 13 || isNightEdition(version) || version === 16 ? 12 : version;
 }
 
 export function usesStagedCover(version?: number): version is 10 | 11 | 12 {

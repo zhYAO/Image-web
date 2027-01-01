@@ -5,6 +5,7 @@ import { garmentKind } from './garment-photography';
 import {
   directionSchema,
   studioBase,
+  isAutoStudy,
   evidenceProblem,
   shotDesignSchema,
   sampleReportSchema,
@@ -206,7 +207,7 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
       if (!['product-set', 'product-main', 'clone', 'detail'].includes(scene))
         issue('此场景不支持独立分镜。');
       if (direction.studyShift && (studioBase(direction.styling) !== 12 ||
-          !slots.some((s) => s.shoot?.styling?.version === 8 && s.shoot.staging?.kind === 'study')))
+          !slots.some((s) => isAutoStudy(s.shoot?.styling?.version) && s.shoot?.staging?.kind === 'study')))
         issue('仅当前自动套图的可见细节支持轮换取景部位。', 'editor');
       const error = evidenceProblem(direction, brief.productReferenceIds, brief.styleReferenceIds, scene);
       if (error) issue(error, 'editor');

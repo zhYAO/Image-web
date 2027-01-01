@@ -7,6 +7,7 @@ import {
   shotCamera,
   sceneFamilies,
   studyArea,
+  settingLabel,
   studioRoom,
   applyRetouch,
   retouchPreview,
@@ -838,11 +839,114 @@ describe('automatic studio detail areas', () => {
     d.photos[0]!.report!.profile.emphasis = 'even';
     return d;
   }
+  it('keeps purchased v12 sets and v8 studies intact when a new order uses the tighter crop', () => {
+    const d = shoot();
+    const before = savedStudio(d, 12);
+    expect(studioDigest(before)).toBe('785101dff4e31d3b21743f036c0145851dd0986dfe39d2e8b6cdfc546096d8b5');
+    const old = before.retouch!.goal;
+    const order = buildPlan(d),
+      now = order.retouch!.goal;
+    expect(old.slots[1]!.shoot!.styling!.version).toBe(8);
+    expect(now.editor!.direction!.styling).toBe(16);
+    expect(now.slots.map((s) => s.shoot!.styling?.version)).toEqual([12, 16, 12]);
+    expect(order.retouch!.version).toEqual(before.retouch!.version);
+    expect(order.retouch!.guideSlotIds).not.toContain(now.slots[1]!.id);
+    expect(studyArea(now.slots[1]!.shoot!)).toEqual(studyArea(old.slots[1]!.shoot!));
+    expect(rendered(order)).toEqual(rendered(before));
+    for (const i of [0, 2]) expect(rendered(now)[i]).toBe(rendered(old)[i]);
+    d.photos[0]!.report!.recentStudies = [studyArea(old.slots[1]!.shoot!)!];
+    const moved = completed(d),
+      g = moved.retouch!.goal;
+    expect(studyArea(g.slots[1]!.shoot!)).not.toBe(studyArea(old.slots[1]!.shoot!));
+    const edit = fromTask(moved, 'adjust');
+    edit.set.edits.compact[2] = '本张改成浅色背景';
+    const adjusted = buildPlan(edit);
+    const next = adjusted.retouch!.goal;
+    expect(next.editor!.direction!.studyShift).toBe(g.editor!.direction!.studyShift);
+    expect(imageKey(next, next.slots[1]!)).toBe(imageKey(g, g.slots[1]!));
+    expect(chargeableSlots(edit, adjusted)).toEqual([]);
+    // Freeform API facts are not permission to apply a new automatic crop.
+    g.brief.sellingPoints = '细节参考说明';
+    expect(planShot(g, g.slots[1]!, 1).styling?.version).not.toBe(16);
+    expect(commercePlanSchema.safeParse(g).success).toBe(false);
+  });
+
+  it.each(['vertical', 'horizontal', 'diagonal', 'balanced'] as const)(
+    'ties the four distinct boundaries, scale and backdrop to the observed %s axis',
+    (axis) => {
+      const d = shoot();
+      d.photos[0]!.report!.profile.geometry!.axis = axis;
+      const current = buildPlan(d).retouch!.goal;
+      const shot = current.slots[1]!.shoot!;
+      const styles = new Map<StudyArea, string>();
+      for (let i = 0; i < 16; i++) {
+        shot.composition = i;
+        const area = studyArea(shot)!;
+        const text = rendered(current)[1]!;
+        const { art } = camera(current, 1);
+        const summary = shootText(current, 1);
+        expect(summary).toContain(art.name);
+        expect(art.name).toBe(settingLabel(shot.environment, shot));
+        expect(summary).toContain(art.detail);
+        expect(text).toContain('替换原背景和台面');
+        expect(text).toContain('浅压印');
+        expect(text).toContain('掠光');
+        expect(text).toContain('保留实拍朝向');
+        expect(text).not.toMatch(/没有空隙时|调整视角|纹理细节铺满|中灰底|疑似有一列/);
+        expect(text).toContain(
+          {
+            upper: axis === 'horizontal' ? '画面左端' : axis === 'diagonal' ? '斜向较高的一端' : '最上端',
+            lower: axis === 'horizontal' ? '画面右端' : axis === 'diagonal' ? '斜向较低的一端' : '最下端',
+            middle: '主体占约八成',
+            edge: '背景占约一半',
+          }[area],
+        );
+        styles.set(area, art.scene);
+      }
+      expect(styles.size).toBe(4);
+      expect(new Set(styles.values()).size).toBe(4);
+    },
+  );
+
+  it('varies the lighting and backdrop across all sixteen environments without changing the selected part', () => {
+    const d = shoot(),
+      goal = buildPlan(d).retouch!.goal;
+    const shot = goal.slots[1]!.shoot!;
+    const area = studyArea(shot);
+    const options = Array.from({ length: 16 }, (_, n) => {
+      shot.environment = n;
+      expect(studyArea(shot)).toBe(area);
+      return camera(goal, 1).art;
+    });
+    expect(new Set(options.map((x) => x.name)).size).toBe(16);
+    expect(new Set(options.map((x) => x.scene)).size).toBe(4);
+    expect(new Set(options.map((x) => x.lighting)).size).toBe(4);
+    d.photos[0]!.report!.profile.tone = 'warm';
+    const warm = buildPlan(d).retouch!.goal;
+    for (let n = 0; n < 16; n++) {
+      warm.slots[1]!.shoot!.environment = n;
+      expect(camera(warm, 1).art.scene).not.toBe(options[n]!.scene);
+    }
+  });
+
+  it('uses a measured count only when the row itself is in the crop', () => {
+    const d = shoot();
+    d.photos[0]!.report!.profile.marks = 7;
+    const goal = buildPlan(d).retouch!.goal;
+    const [hero, detail] = rendered(goal);
+    expect(hero).toContain('实拍上疑似可见一列 7');
+    expect(detail).toContain('疑似有一列 7');
+    expect(detail).toContain('整排清晰入镜');
+    expect(detail).toContain('截断处不补全');
+    expect(detail).toContain('不写数字');
+    expect(rendered(savedStudio(d, 12).retouch!.goal)[1]).not.toContain('一列 7');
+  });
+
   it('treats a rim and its adjoining shoulder as one area, including across a phase boundary', () => {
     const d = shoot();
     const first = buildPlan({ ...d, variant: 0 }).retouch!.goal.slots[1]!.shoot!;
     const second = buildPlan({ ...d, variant: 1 }).retouch!.goal.slots[1]!.shoot!;
-    expect(first.styling?.version).toBe(8);
+    expect(first.styling?.version).toBe(16);
     expect(studyArea(first)).toBe('upper');
     expect(studyArea(second)).toBe('upper');
     expect(studyShift(second, ['upper'])).toBeDefined();
