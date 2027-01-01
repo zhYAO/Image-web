@@ -4,6 +4,7 @@ import {
   requiresNightRim,
   isAutoStudy,
   isFramedStudy,
+  isCropOnlyStudy,
   usesRoomSeries,
   usesStagedCover,
   type ShotDesign,
@@ -305,11 +306,16 @@ export function studyArea(shot?: ShotDesign): StudyArea | undefined {
 }
 
 // These ends refer to the photograph, never the supposed use of the object.
-function studyFrame(area: StudyArea, axis: Stage['axis'], tight: boolean) {
+function studyFrame(area: StudyArea, axis: Stage['axis'], version?: number) {
+  if (version === 20 && area === 'edge')
+    return {
+      focus: '一侧外轮廓和贴边的一小段表面',
+      crop: '实物占约七成，背景占约三成。仅一条轮廓线穿过画面中部，随真实弧度延伸，不展现商品中心和端点',
+    };
   if (area === 'middle')
     return {
       focus: '中段的连续纹理或接缝',
-      crop: tight
+      crop: isCropOnlyStudy(version)
         ? '放大到中段充满画面，实物沿原走向从两处画框边缘穿出，两端都在画外。沿一侧外缘只留窄条背景'
         : '主体占约八成，沿一侧实物外缘留出窄条背景，两端都出框',
     };
@@ -558,7 +564,7 @@ export function composeFrame(
   const detail = shot.styling?.version === 6 && macro && kind === 'study';
   const area = isFramedStudy(shot.styling?.version) && macro && !fixed ? studyArea(shot) : undefined;
   if (area) {
-    const study = studyFrame(area, stage.axis, shot.styling?.version === 18);
+    const study = studyFrame(area, stage.axis, shot.styling?.version);
     focus = study.focus;
     add('本张是局部特写。保留实拍朝向与倾角，只拍' + focus);
     add(study.crop);

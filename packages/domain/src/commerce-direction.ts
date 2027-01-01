@@ -106,7 +106,7 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
 
 export function requiresNightRim(version?: number): version is 17 | 19 {
   return version === 17 || version === 19;
@@ -116,12 +116,16 @@ export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 {
   return version === 14 || version === 15 || requiresNightRim(version);
 }
 
-export function isFramedStudy(version?: number): version is 16 | 18 {
-  return version === 16 || version === 18;
+export function isCropOnlyStudy(version?: number): version is 18 | 20 {
+  return version === 18 || version === 20;
+}
+
+export function isFramedStudy(version?: number): version is 16 | 18 | 20 {
+  return version === 16 || isCropOnlyStudy(version);
 }
 
 // All close-up editions share the same four areas in paid history.
-export function isAutoStudy(version?: number): version is 8 | 16 | 18 {
+export function isAutoStudy(version?: number): version is 8 | 16 | 18 | 20 {
   return version === 8 || isFramedStudy(version);
 }
 

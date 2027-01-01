@@ -847,6 +847,35 @@ describe('automatic studio detail areas', () => {
     d.photos[0]!.report!.profile.emphasis = 'even';
     return d;
   }
+  it('preserves the purchased v18 crop and changes only the middle or edge on new studies', () => {
+    const d = shoot();
+    d.photos[0]!.report!.profile.marks = 7;
+    const previous = savedStudio(d, 18);
+    expect(studioDigest(previous)).toBe('92ef5ac7bb0488b416cd2421494feae2dbac0468f07245491e3ca1be3f82d73c');
+    const old = previous.retouch!.goal,
+      now = buildPlan(d).retouch!.goal;
+    for (let i = 0; i < 16; i++) {
+      const s = now.slots[1]!.shoot!;
+      s.composition = i;
+      old.slots[1]!.shoot!.composition = i;
+      const area = studyArea(s)!;
+      const text = rendered(now)[1]!;
+      expect(studyArea(old.slots[1]!.shoot!)).toBe(area);
+      if (area === 'edge') {
+        expect(text).toMatch(/^超近景，只取一侧/);
+        expect(text).toContain('三条画框边');
+        expect(camera(now, 1).art.scene).toContain('单色');
+        expect(text).not.toMatch(/拼色|孔眼|配件|屏幕|一半|色块/);
+        expect(rendered(old)[1]).toContain('背景占约一半');
+      } else if (area === 'middle') {
+        expect(text).toMatch(/^超近景，只取中段/);
+        expect(text).toContain('两端都在画外');
+      } else {
+        expect(text).toEqual(rendered(old)[1]);
+        expect(camera(now, 1).art).toEqual(camera(old, 1).art);
+      }
+    }
+  });
   it('keeps purchased v12 sets and v8 studies intact when a new order uses the tighter crop', () => {
     const d = shoot();
     const before = savedStudio(d, 12);
@@ -855,8 +884,8 @@ describe('automatic studio detail areas', () => {
     const order = buildPlan(d),
       now = order.retouch!.goal;
     expect(old.slots[1]!.shoot!.styling!.version).toBe(8);
-    expect(now.editor!.direction!.styling).toBe(18);
-    expect(now.slots.map((s) => s.shoot!.styling?.version)).toEqual([12, 18, 12]);
+    expect(now.editor!.direction!.styling).toBe(20);
+    expect(now.slots.map((s) => s.shoot!.styling?.version)).toEqual([12, 20, 12]);
     expect(order.retouch!.version).toEqual(before.retouch!.version);
     expect(order.retouch!.guideSlotIds).not.toContain(now.slots[1]!.id);
     expect(studyArea(now.slots[1]!.shoot!)).toEqual(studyArea(old.slots[1]!.shoot!));
@@ -875,7 +904,7 @@ describe('automatic studio detail areas', () => {
     expect(chargeableSlots(edit, adjusted)).toEqual([]);
     // Freeform API facts are not permission to apply a new automatic crop.
     g.brief.sellingPoints = '细节参考说明';
-    expect(planShot(g, g.slots[1]!, 1).styling?.version).not.toBe(18);
+    expect(planShot(g, g.slots[1]!, 1).styling?.version).not.toBe(20);
     expect(commercePlanSchema.safeParse(g).success).toBe(false);
   });
 
@@ -906,7 +935,7 @@ describe('automatic studio detail areas', () => {
             upper: axis === 'horizontal' ? '画面左端' : axis === 'diagonal' ? '斜向较高的一端' : '最上端',
             lower: axis === 'horizontal' ? '画面右端' : axis === 'diagonal' ? '斜向较低的一端' : '最下端',
             middle: '从两处画框边缘穿出',
-            edge: '背景占约一半',
+            edge: '背景占约三成',
           }[area],
         );
         styles.set(area, art.scene);
@@ -963,7 +992,7 @@ describe('automatic studio detail areas', () => {
     const d = shoot();
     const first = buildPlan({ ...d, variant: 0 }).retouch!.goal.slots[1]!.shoot!;
     const second = buildPlan({ ...d, variant: 1 }).retouch!.goal.slots[1]!.shoot!;
-    expect(first.styling?.version).toBe(18);
+    expect(first.styling?.version).toBe(20);
     expect(studyArea(first)).toBe('upper');
     expect(studyArea(second)).toBe('upper');
     expect(studyShift(second, ['upper'])).toBeDefined();

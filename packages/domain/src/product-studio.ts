@@ -313,16 +313,24 @@ const detailPatterns = {
   ],
 } as const;
 
+const edgeGradients = [
+  ['斜向渐暗', '斜向渐暗到远处'],
+  ['弧形柔光', '从画角散开一弯柔光'],
+  ['纵向渐亮', '沿画幅纵向缓慢变亮'],
+  ['侧缘柔光', '靠近轮廓处略亮，向外柔和渐隐'],
+] as const;
+
 function detailSet(shot: ShotDesign | undefined, environment: number) {
   const area = studyArea(shot) ?? 'edge';
   const [light, dark, accent, solid] = detailTones[shot?.photo?.tone ?? 'neutral'];
+  const edge = shot?.styling?.version === 20 && area === 'edge';
   const base = {
     upper: light + '亮底',
     lower: dark + '哑光底',
     middle: accent + '和' + light + '的渐变底',
-    edge: solid + '与' + light + '拼色底',
+    edge: edge ? solid + '单色柔渐变底' : solid + '与' + light + '拼色底',
   }[area];
-  const [name, pattern] = detailPatterns[area][Math.floor(environment / 4)]!;
+  const [name, pattern] = (edge ? edgeGradients : detailPatterns[area])[Math.floor(environment / 4)]!;
   const side = ['左上', '右上', '右侧', '左侧'][environment % 4]!;
   return {
     name: '局部 · ' + name + ' · ' + side + '光',

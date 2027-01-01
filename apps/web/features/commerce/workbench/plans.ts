@@ -661,7 +661,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       freshStudio(draft) &&
       !plan.brief.sellingPoints?.trim() &&
       plan.slots.some((s) => s.shoot?.styling?.version === 8);
-    if (upgradeStudy) direction.styling = 18;
+    if (upgradeStudy) direction.styling = 20;
     plan.slots.forEach((slot, i) => {
       if (studioBase(direction.styling) !== 12 || !slot.shoot || !isAutoStudy(slot.shoot.styling?.version))
         return;

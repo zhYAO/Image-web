@@ -6,6 +6,7 @@ import {
   requiresNightRim,
   isAutoStudy,
   isFramedStudy,
+  isCropOnlyStudy,
   studioBase,
   usesRoomSeries,
   usesStagedCover,
@@ -19,6 +20,7 @@ import { automaticCaption } from './commerce-caption';
 import { productOrientation } from './product-set';
 import {
   composeFrame,
+  studyArea,
   automaticDetailFrame,
   explicitAngle,
   moduleKind,
@@ -1136,7 +1138,7 @@ function boundSources(slot: CommerceSlot, shot: ShotDesign) {
       return (
         num +
         (ref.role === 'primary'
-          ? requiresNightRim(shot.styling?.version) || shot.styling?.version === 18
+          ? requiresNightRim(shot.styling?.version) || isCropOnlyStudy(shot.styling?.version)
             ? '为商品原图'
             : '为商品主图'
           : ref.role === 'member'
@@ -1347,7 +1349,8 @@ function compileComposition(
   const wideNight = shot.styling?.version === 19 && shot.staging?.kind === 'context';
   const nightCamera = levelNight || shot.styling?.version === 15;
   const framedStudy = isFramedStudy(shot.styling?.version) && macro;
-  const cropOnly = shot.styling?.version === 18 && macro;
+  const cropOnly = isCropOnlyStudy(shot.styling?.version) && macro;
+  const closeArea = shot.styling?.version === 20 && macro ? studyArea(shot) : undefined;
   const hues = {
     blue: nightSet ? '蓝色' : '深蓝',
     cyan: '青色',
@@ -1360,6 +1363,10 @@ function compileComposition(
   const label = slot.module ? '电商横幅' : '电商商品';
   const example = background ? '背景参考' : style ? '风格参考' : '商品原图';
   return [
+    closeArea === 'edge' &&
+      '超近景，只取一侧外缘极短的一段。紧贴实拍可见的表面放大取景，让单侧轮廓连续穿过画面，实物向三条画框边延伸，另一侧轮廓和两端全部留在画外。',
+    closeArea === 'middle' &&
+      '超近景，只取中段的一小段连续表面。沿实拍走向紧贴主体取景，两端都在画外，近处的真实纹理或接缝清晰可辨。',
     shot.sideRest &&
       '鞋侧承重，整只鞋按原片的角度侧躺。鞋底侧立，鞋面和后跟随鞋底一起倾斜。只沿鞋侧原来的着地点落接触影，远处投影依本张灯光。不要扶正、翻面或在鞋下再加一层平底。保留可见结构与磨损，看不见的底纹、系带和配件不补画。',
     wideNight &&
@@ -1407,7 +1414,9 @@ function compileComposition(
       '核对实拍可见的侧缘和明暗分界。沿原走向保留深浅色带、接缝和边饰。无法分辨是反光还是实体的地方，保留原有外观，不抹掉、不加厚、不改成凸起部件。',
     cropOnly &&
       shot.styling?.marks &&
-      '实物若有成列的孔眼或标记，按原间距逐一保留可见段。截断处不补全，不放大模糊暗点，不写数字。',
+      (closeArea === 'edge'
+        ? '按实际间距保留本局部标记的可见段。截断处不补全，不放大模糊暗点，不写数字。'
+        : '实物若有成列的孔眼或标记，按原间距逐一保留可见段。截断处不补全，不放大模糊暗点，不写数字。'),
     shot.styling?.version === 16 &&
       macro &&
       shot.styling.marks &&
@@ -1540,7 +1549,10 @@ function compileComposition(
         ? '只取原图清楚可辨的真实结构，若指定位置模糊，就近改取清楚的相邻边缘。'
         : '四边留足安全间距，完整保留所有部件。',
     cropOnly
-      ? '只核对本裁切内可见的形状比例、实物颜色、材质、配件、标识和磨损。入镜的屏幕和容器保持实拍状态。排除邻物，不镜像、不翻新。不虚构背面、内部、内容物、功能、规格或使用效果。'
+      ? (closeArea === 'edge'
+          ? '只核对本裁切内可见的轮廓比例、实物颜色、材质、标识和磨损。局部结构、亮灭与反射保持实拍状态。'
+          : '只核对本裁切内可见的形状比例、实物颜色、材质、配件、标识和磨损。入镜的屏幕和容器保持实拍状态。') +
+        '排除邻物，不镜像、不翻新。不虚构背面、内部、内容物、功能、规格或使用效果。'
       : '实物颜色、形状比例、材质、数量、配件位置、磨损和' +
         (nightCamera ? '本机位可见的原标识' : '原标识') +
         '逐项对照商品图。保持熄屏和空容器原状。排除邻物，不镜像、不翻新。不虚构背面、内部、内容物、功能、规格或使用效果。',
