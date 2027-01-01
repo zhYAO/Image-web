@@ -101,12 +101,18 @@ export async function runImageTool(
   let decoder: string | undefined;
   if (!hasImageCapacity(work)) {
     decoder = process.env.ZIMAGE_NATIVE_DJPEG;
-    const bands = jpegBandMiB(input.byteLength, maximum);
+    // Reverse rows and transposes need a disk-backed tile and two bounded
+    // Pillow strips. Keep the larger reservation off the forward-only path.
+    const rotated = header.orientation > 2;
+    const bands = jpegBandMiB(input.byteLength, maximum) + (rotated ? 16 : 0);
     if (
       action !== "sample" ||
       header.format !== "jpeg" ||
       !header.jpegBands ||
-      (header.orientation !== 1 && header.orientation !== 2) ||
+      !Number.isInteger(header.orientation) ||
+      header.orientation < 1 ||
+      header.orientation > 8 ||
+      (rotated && header.width * header.height > 16_000_000) ||
       !decoder ||
       !isAbsolute(decoder) ||
       bands >= work
@@ -160,7 +166,10 @@ export async function runImageTool(
     child.stdin.on("error", () => {
       writeError = true;
     });
-    child.on("error", () => reject(imageCapacityError()));
+    child.on("error", () => {
+      clearTimeout(deadline);
+      reject(imageCapacityError());
+    });
     child.stdout.on("error", () => {
       writeError = true;
       stop();

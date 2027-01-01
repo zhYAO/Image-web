@@ -77,7 +77,7 @@ def sample(request, stripes):
         sys.stdout.buffer.write(data)
 
 
-def jpeg_rows(source, w, h, orientation):
+def rgb_rows(source, w, h, step):
     """Stream one trusted decoder's exact RGB output, without a second full raster."""
     decoder = os.environ["ZIMAGE_NATIVE_DJPEG"]
     if not os.path.isabs(decoder):
@@ -102,14 +102,12 @@ def jpeg_rows(source, w, h, orientation):
             header = f"P6\n{w} {h}\n255\n".encode("ascii")
             if stream.read(len(header)) != header:
                 raise ValueError()
-            step = max(1, 65536 // w)
             for top in range(0, h, step):
                 count = min(step, h - top)
                 data = stream.read(3 * w * count)
                 if len(data) != 3 * w * count:
                     raise EOFError()
-                with Image.frombytes("RGB", (w, count), data) as rgb:
-                    yield top, band(rgb, orientation, 0, count)
+                yield top, data
             if stream.read(1) or child.wait(timeout=2) != 0:
                 raise ValueError()
         finally:
@@ -117,11 +115,112 @@ def jpeg_rows(source, w, h, orientation):
                 child.kill()
 
 
+# A rotated digest needs whole columns or the last scanline first. Keep the
+# source pixels in unlinked disk tiles until the one strict scan has ended.
+# The regular streaming case (1, 2) needs none of this space or I/O.
+TILE_PIXELS = 524288
+MAX_ROTATED_PIXELS = 16_000_000
+
+
+def reserve_tiles(file, size):
+    fd = file.fileno()
+    stats = os.fstatvfs(fd)
+    if size > 64 * MiB or stats.f_bavail * stats.f_frsize < size + 256 * MiB:
+        raise OSError()
+    if sys.platform == "darwin":
+        # Local pixel-parity tests. The deployed service always runs on Linux.
+        file.truncate(size)
+        return
+    import fcntl
+    # Use the opened inode's mount, including in a systemd PrivateTmp namespace.
+    # Neither tmpfs nor buffered I/O gives this service a bounded memory cost.
+    with open(f"/proc/self/fdinfo/{fd}", encoding="ascii") as info:
+        mount_id = next(line.split()[1] for line in info if line.startswith("mnt_id:"))
+    with open("/proc/self/mountinfo", "rb") as mounts:
+        fs = next(line.split(b" - ", 1)[1].split()[0] for line in mounts
+                  if line.startswith(mount_id.encode("ascii") + b" "))
+    if fs not in (b"ext4", b"xfs"):
+        raise OSError()
+    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+    fcntl.fcntl(fd, fcntl.F_SETFL, flags | os.O_DIRECT)
+    if not fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_DIRECT:
+        raise OSError()
+    os.posix_fallocate(fd, 0, size)
+
+
+def rotated_rows(source, w, h, orientation):
+    import mmap
+    if w * h > MAX_ROTATED_PIXELS:
+        raise ValueError()
+    swap = orientation >= 5
+    # Each input strip and each reconstructed output strip fits independently.
+    # A uniform disk pitch handles short edges without rounding any image size.
+    dy = min(h, TILE_PIXELS // w)
+    dx = min(w, TILE_PIXELS // h) if swap else w
+    xs, ys = range(0, w, dx), range(0, h, dy)
+    pitch = ((3 * dx * dy + 4095) // 4096) * 4096
+    with tempfile.TemporaryFile(dir="/var/tmp", buffering=0) as tiles:
+        reserve_tiles(tiles, len(xs) * len(ys) * pitch)
+        # Anonymous scratch only. Direct disk I/O requires aligned address,
+        # offset and length, even when the last tile is just one pixel wide.
+        with mmap.mmap(-1, pitch) as scratch:
+            with closing(rgb_rows(source, w, h, dy)) as strips:
+                for y, data in strips:
+                    height = min(dy, h - y)
+                    with Image.frombytes("RGB", (w, height), data) as strip:
+                        for x in xs:
+                            with strip.crop((x, 0, min(w, x + dx), height)) as tile:
+                                length = tile.width * height * 3
+                                scratch[:length] = tile.tobytes()
+                            if tiles.write(scratch) != pitch:
+                                raise OSError()
+
+            def read_tile(i, j):
+                width, height = min(dx, w - xs[j]), min(dy, h - ys[i])
+                tiles.seek((i * len(xs) + j) * pitch)
+                if tiles.readinto(scratch) != pitch:
+                    raise OSError()
+                return Image.frombytes("RGB", (width, height), scratch[:width * height * 3])
+
+            # The order of the strips and the transform *within* a strip
+            # are independent. Always digest the fully oriented rows top down.
+            top = 0
+            order = range(len(xs) if swap else len(ys))
+            if orientation in (3, 4, 7, 8):
+                order = reversed(order)
+            for k in order:
+                if swap:
+                    extent = min(dx, w - xs[k])
+                    with Image.new("RGB", (extent, h)) as column:
+                        for i, y in enumerate(ys):
+                            with read_tile(i, k) as part:
+                                column.paste(part, (0, y))
+                        yield top, band(column, orientation, 0, extent)
+                else:
+                    with read_tile(k, 0) as strip:
+                        extent = strip.height
+                        yield top, band(strip, orientation, 0, extent)
+                top += extent
+
+
+def jpeg_rows(source, w, h, orientation):
+    if orientation not in range(1, 9):
+        raise ValueError()
+    if orientation > 2:
+        yield from rotated_rows(source, w, h, orientation)
+        return
+    with closing(rgb_rows(source, w, h, max(1, 65536 // w))) as stripes:
+        for top, data in stripes:
+            count = len(data) // (3 * w)
+            with Image.frombytes("RGB", (w, count), data) as rgb:
+                yield top, band(rgb, orientation, 0, count)
+
+
 def stream_sample(request, size):
     # Private, unlinked, seekable input allows both lazy header inspection
     # and a single child read, without two potentially blocking pipes.
     orientation = request["orientation"]
-    if request["action"] != "sample" or request["format"] != "jpeg" or orientation not in (1, 2):
+    if request["action"] != "sample" or request["format"] != "jpeg" or orientation not in range(1, 9):
         raise ValueError()
     with tempfile.TemporaryFile(buffering=0) as source:
         while size:
@@ -150,19 +249,22 @@ def stream_sample(request, size):
 
 def check_jpeg():
     # A decoder or DCT mismatch would silently split same-product history.
-    w, h = 19, 13
+    # Odd, non-MCU-aligned dimensions with a short row and column tile.
+    w, h = 809, 677
     pixels = bytes((37 * i ^ i // 5) % 256 for i in range(w * h * 3))
     with tempfile.TemporaryFile(buffering=0) as source, Image.frombytes("RGB", (w, h), pixels) as pattern:
         pattern.save(source, "JPEG", quality=91, subsampling=2)
         source.flush()
         source.seek(0)
         with Image.open(source, formats=["JPEG"]) as image:
-            for orientation in (1, 2):
-                with band(image, orientation, 0, h) as full:
+            for orientation in range(1, 9):
+                with band(image, orientation, 0, h if orientation < 5 else w) as full:
                     expected = full.tobytes()
                 actual = bytearray()
-                for _, stripe in jpeg_rows(source, w, h, orientation):
+                for top, stripe in jpeg_rows(source, w, h, orientation):
                     with stripe:
+                        if len(actual) != top * stripe.width * 4:
+                            raise RuntimeError()
                         actual.extend(stripe.tobytes())
                 if actual != expected:
                     raise RuntimeError()

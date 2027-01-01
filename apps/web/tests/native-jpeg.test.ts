@@ -48,7 +48,7 @@ it('advises banded observation only for an 8-bit three-component interleaved bas
 
 const python = process.env.ZIMAGE_TEST_PYTHON;
 const decoder = process.env.ZIMAGE_TEST_DJPEG;
-function fixture(orientation: number, progressive = false, mode = 'RGB') {
+function fixture(orientation: number, progressive = false, mode = 'RGB', w = 3791, h = 3792) {
   return execFileSync(
     python!,
     [
@@ -57,8 +57,11 @@ function fixture(orientation: number, progressive = false, mode = 'RGB') {
       `
 from PIL import Image
 import sys
-im=Image.new(sys.argv[3],(3791,3792),0)
+im=Image.new(sys.argv[3],(int(sys.argv[4]),int(sys.argv[5])),0)
 im.paste(137,(0,163,1495,1802))
+if sys.argv[3]=='RGB':
+ im.paste((23,61,91),(im.width-137,im.height-53,im.width,im.height))
+ im.paste((77,219,33),(im.width-1,0,im.width,im.height))
 exif=Image.Exif()
 exif[274]=int(sys.argv[1])
 im.save(sys.stdout.buffer,'JPEG',quality=91,exif=exif,progressive=sys.argv[2]=='true')
@@ -66,6 +69,8 @@ im.save(sys.stdout.buffer,'JPEG',quality=91,exif=exif,progressive=sys.argv[2]=='
       String(orientation),
       String(progressive),
       mode,
+      String(w),
+      String(h),
     ],
     { maxBuffer: 4 * MiB },
   );
@@ -88,51 +93,60 @@ describe.skipIf(!python)('native compact JPEG dispatch', () => {
       await expect(measureSample('user', bytes)).rejects.toMatchObject({ status: 503, retryable: true });
     },
   );
-  it('discards a stream with a wrong header, a short read, trailing data or a failed exit', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'zimage-decoder-'));
-    const tool = join(dir, 'decoder');
-    const bytes = execFileSync(python!, [
-      '-IB',
-      '-c',
-      "from PIL import Image; import sys; Image.new('RGB',(2,1)).save(sys.stdout.buffer,'JPEG')",
-    ]);
-    const meta = {
-      action: 'sample',
-      format: 'jpeg',
-      width: 2,
-      height: 1,
-      orientation: 1,
-      size: bytes.length,
-      seed: 'test',
-      grids: [[[0, 1], [0]]],
-      streamJPEG: true,
-    };
-    const input = Buffer.concat([Buffer.from(JSON.stringify(meta) + '\n'), bytes]);
-    try {
-      // A whitespace byte right after the required newline belongs to pixel zero.
-      const header = 'P6\n2 1\n255\n';
-      const valid = header + ' abcde';
-      for (const [output, code, ok] of [
-        [valid, 0, true],
-        [valid.replace('2 1', '1 2'), 0, false],
-        [valid.slice(0, -1), 0, false],
-        [valid + 'x', 0, false],
-        [valid, 1, false],
-      ] as const) {
-        writeFileSync(tool, `#!/bin/sh\nprintf '%s' '${output}'\nexit ${code}\n`, { mode: 0o700 });
-        const result = spawnSync(python!, ['-IB', 'scripts/native-raster.py'], {
-          env: { NODE_ENV: 'test', ZIMAGE_NATIVE_DJPEG: tool },
-          timeout: 5000,
-          input,
-        });
-        expect(result.status).toBe(ok ? 0 : 75);
-        if (ok) expect([...result.stdout.subarray(16)]).toEqual([32, 97, 98, 255, 99, 100, 101, 255]);
-        else expect(result.stdout).toHaveLength(0);
+  it.each([1, 3, 6, 8])(
+    'discards a stream with a wrong header, short read, trailing data or failed exit (EXIF %i)',
+    (orientation) => {
+      const dir = mkdtempSync(join(tmpdir(), 'zimage-decoder-'));
+      const tool = join(dir, 'decoder');
+      const bytes = execFileSync(python!, [
+        '-IB',
+        '-c',
+        "from PIL import Image; import sys; Image.new('RGB',(2,1)).save(sys.stdout.buffer,'JPEG')",
+      ]);
+      const meta = {
+        action: 'sample',
+        format: 'jpeg',
+        width: 2,
+        height: 1,
+        orientation,
+        size: bytes.length,
+        seed: 'test',
+        grids: orientation < 5 ? [[[0, 1], [0]]] : [[[0], [0, 1]]],
+        streamJPEG: true,
+      };
+      const input = Buffer.concat([Buffer.from(JSON.stringify(meta) + '\n'), bytes]);
+      try {
+        // A whitespace byte right after the required newline belongs to pixel zero.
+        const header = 'P6\n2 1\n255\n';
+        const valid = header + ' abcde';
+        for (const [output, code, ok] of [
+          [valid, 0, true],
+          [valid.replace('2 1', '1 2'), 0, false],
+          [valid.slice(0, -1), 0, false],
+          [valid + 'x', 0, false],
+          [valid, 1, false],
+        ] as const) {
+          writeFileSync(tool, `#!/bin/sh\nprintf '%s' '${output}'\nexit ${code}\n`, { mode: 0o700 });
+          const result = spawnSync(python!, ['-IB', 'scripts/native-raster.py'], {
+            env: { NODE_ENV: 'test', ZIMAGE_NATIVE_DJPEG: tool },
+            timeout: 5000,
+            input,
+          });
+          expect(result.status).toBe(ok ? 0 : 75);
+          if (ok)
+            expect([...result.stdout.subarray(16)]).toEqual(
+              orientation === 3 || orientation === 8
+                ? [99, 100, 101, 255, 32, 97, 98, 255]
+                : [32, 97, 98, 255, 99, 100, 101, 255],
+            );
+          else expect(result.stdout).toHaveLength(0);
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }, 15000);
+    },
+    15000,
+  );
   it.skipIf(!decoder)('checks the configured decoder against Pillow before deployment', () => {
     const check = (cli: string) =>
       spawnSync(python!, ['-IB', 'scripts/native-raster.py', '--check'], {
@@ -142,7 +156,41 @@ describe.skipIf(!python)('native compact JPEG dispatch', () => {
     expect(check(decoder!)).toBe(0);
     expect(check('/usr/bin/true')).not.toBe(0);
   });
-  it.skipIf(!decoder).each([1, 2])(
+  it('refuses a rotated scan before launching a decoder when private scratch space is insufficient', () => {
+    const bytes = fixture(6);
+    const request = {
+      action: 'sample',
+      format: 'jpeg',
+      width: 3791,
+      height: 3792,
+      orientation: 6,
+      size: bytes.length,
+      seed: 'space',
+      grids: [],
+      streamJPEG: true,
+    };
+    const check = spawnSync(
+      python!,
+      [
+        '-IB',
+        '-c',
+        `
+import os, runpy, subprocess, types
+os.fstatvfs=lambda _: types.SimpleNamespace(f_bavail=1,f_frsize=4096)
+subprocess.Popen=lambda *args,**kwargs: os._exit(99)
+runpy.run_path("scripts/native-raster.py",run_name="__main__")
+`,
+      ],
+      {
+        input: Buffer.concat([Buffer.from(JSON.stringify(request) + '\n'), bytes]),
+        env: { NODE_ENV: 'test', ZIMAGE_NATIVE_DJPEG: '/never-launched' },
+        timeout: 5000,
+      },
+    );
+    expect(check.status).toBe(75);
+    expect(check.stdout).toHaveLength(0);
+  });
+  it.skipIf(!decoder).each([1, 2, 3, 4, 5, 6, 7, 8])(
     'matches the original fingerprint, color grid, edges and crops for EXIF %i',
     async (orientation) => {
       const bytes = fixture(orientation);
@@ -152,7 +200,7 @@ describe.skipIf(!python)('native compact JPEG dispatch', () => {
         memory.used = 120;
         vi.stubEnv('ZIMAGE_NATIVE_DJPEG', '/missing/no-fallback-needed');
         const full = await measureSample('user', bytes, area);
-        memory.used = 197;
+        memory.used = orientation <= 2 ? 197 : 179.4;
         vi.stubEnv('ZIMAGE_NATIVE_DJPEG', decoder!);
         expect(await measureSample('user', bytes, area)).toEqual(full);
       }
@@ -163,7 +211,22 @@ describe.skipIf(!python)('native compact JPEG dispatch', () => {
     25000,
   );
   it.skipIf(!decoder)(
-    'retains admission limits for rotated, progressive, single-channel and CMYK images',
+    'rejects over-limit, multi-scan and non-RGB images without changing admission for EXIF 1',
+    async () => {
+      memory.used = 179.4;
+      for (const bytes of [
+        fixture(3, false, 'RGB', 4000, 4001),
+        fixture(7, true),
+        fixture(5, false, 'L'),
+        fixture(8, false, 'CMYK'),
+      ])
+        await expect(measureSample('user', bytes)).rejects.toMatchObject({ status: 503, retryable: true });
+      await expect(measureSample('user', fixture(1, false, 'RGB', 4000, 4001))).resolves.toBeDefined();
+    },
+    25000,
+  );
+  it.skipIf(!decoder)(
+    'retains admission limits when rotation needs more headroom, or the scan is ineligible',
     async () => {
       for (const bytes of [fixture(6), fixture(1, true), fixture(1, false, 'L'), fixture(1, false, 'CMYK')])
         await expect(measureSample('user', bytes)).rejects.toMatchObject({ status: 503 });
