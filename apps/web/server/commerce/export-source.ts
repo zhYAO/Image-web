@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ApiRouteError } from '../api-error';
-import { requireImageCapacity } from '../native/image-tool';
+import { imageCapacityError, requireImageCapacity } from '../native/image-tool';
 
 // Authorized proofs, apparel exports and quick sets may share source bytes after verifying
 // membership, the selected generation and asset lifetime on each request.
@@ -188,9 +188,55 @@ export async function downloadExportSource(admin: SupabaseClient, path: string, 
   }
 }
 
+// Different route bundles can open originals concurrently, even though the
+// later render is serial. Share only the reader count and bounded queue.
+// Cached and coalesced reads above never acquire a second slot.
+type Readers = { active: number; waiting: (() => void)[] };
+const shared = globalThis as typeof globalThis & { __zimageOriginalReads?: Readers };
+const readers: Readers = (shared.__zimageOriginalReads ??= { active: 0, waiting: [] });
+
+function waitForReader(signal: AbortSignal) {
+  if (readers.waiting.length >= 6) throw imageCapacityError();
+  return new Promise<void>((resolve, reject) => {
+    function resume() {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    }
+    function cancel() {
+      const i = readers.waiting.indexOf(resume);
+      if (i >= 0) readers.waiting.splice(i, 1);
+      reject(stalledPhoto());
+    }
+    readers.waiting.push(resume);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+}
+
 async function readSource(admin: SupabaseClient, path: string, signal: AbortSignal, progress?: () => void) {
   const managed = process.env.ZIMAGE_BACKEND === 'native' && !!process.env.ZIMAGE_NATIVE_API_MIB;
-  if (managed) requireImageCapacity(4);
+  if (!managed) return readChunks(admin, path, signal, false, progress);
+  if (signal.aborted) throw stalledPhoto();
+  if (readers.active >= 2) await waitForReader(signal);
+  else readers.active++;
+  try {
+    // The timer can expire while this reader is being resumed.
+    if (signal.aborted) throw stalledPhoto();
+    requireImageCapacity(4);
+    return await readChunks(admin, path, signal, true, progress);
+  } finally {
+    const next = readers.waiting.shift();
+    if (next) next();
+    else readers.active--;
+  }
+}
+
+async function readChunks(
+  admin: SupabaseClient,
+  path: string,
+  signal: AbortSignal,
+  managed: boolean,
+  progress?: () => void,
+) {
   const { data, error } = await admin.storage.from('generated').download(path, {}, { signal }).asStream();
   if (error || !data) throw new Error('source_unavailable');
   const reader = data.getReader();
@@ -216,6 +262,9 @@ async function readSource(admin: SupabaseClient, path: string, signal: AbortSign
       }
       chunks.push(part.value);
     }
+    // A short final chunk may not cross a MiB boundary. Check after the
+    // last asynchronous read, immediately before copying every original.
+    if (managed && size > 0) requireImageCapacity(3 + Math.ceil(size / 1048576));
     return Buffer.concat(chunks, size);
   } finally { reader.releaseLock(); }
 }

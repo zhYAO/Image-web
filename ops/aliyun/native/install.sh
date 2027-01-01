@@ -131,7 +131,9 @@ UNIT
   chmod 0644 "$target.new"
   mv -T "$target.new" "$target"
 }
-unit '' server.js 128 264
+# Include the warm route set, source buffers and isolated raster helper.
+# Use the identical ceiling for admission checks and cgroup enforcement.
+unit '' server.js 128 336
 unit '-worker' scripts/native-worker.cjs 108 184
 systemctl daemon-reload
 previous=$(readlink "$root/current" || true)
