@@ -339,6 +339,17 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
         coverInput?.detailState === 'print'))
       ? coverInput.id
       : undefined;
+  const rearPhoto =
+    version >= 29 &&
+    cover?.pose === 'rear' &&
+    cover.support === 'volume' &&
+    cover.kind !== 'bottom' &&
+    !cover.sleeve &&
+    coverInput?.view === 'back' &&
+    coverInput.onBody &&
+    !coverInput.extract
+      ? coverInput.id
+      : undefined;
   const removeDetails = !!previousVersion && previousVersion < 8 && form.photos.some((p) => p.extract);
   const marked =
     !!previousVersion &&
@@ -378,6 +389,7 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
           focusFabric={canFocus || canExtract ? selectFocus : undefined}
           detailOnly={!canFocus}
           sleevePhoto={sleevePhoto}
+          rearPhoto={rearPhoto}
           compact
         />
         {canFocus && area && (

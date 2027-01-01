@@ -8,10 +8,11 @@ import {
   isNightEdition,
   studioBase,
   usesCoverProjection,
+  usesNightCoverProjection,
   usesRoomSeries,
   usesStagedCover,
 } from './commerce-direction';
-import { shotCamera } from './shot-planner';
+import { shotCamera, coloredNight, measuredNightRim } from './shot-planner';
 import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
 
@@ -252,6 +253,25 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
   if (mode === 'first' && (goal.scene !== 'product-set' || !cover || cover.macro))
     throw Error('请选择单独美化作参考，或直接使用原片生成。');
   const first = mode === 'first' ? main.id : undefined;
+  const original = goal.brief.productReferenceIds[0];
+  const nightProjection =
+    d.styling === 21 &&
+    !!first &&
+    !!cover &&
+    !cover.userFrame &&
+    goal.editor?.mode === 'compact' &&
+    goal.slots.length === 3 &&
+    d.inputs.length === 1 &&
+    d.inputs[0]?.id === original &&
+    goal.brief.productReferenceIds.length === 1 &&
+    !goal.brief.styleReferenceIds.length &&
+    coloredNight(d.inputs[0]?.profile) &&
+    measuredNightRim(d.inputs[0]?.profile) &&
+    !d.edited.length &&
+    !Object.keys(d.override ?? {}).length &&
+    goal.slots.every(
+      (s) => !s.instruction.trim() && s.referenceIds.length === 1 && s.referenceIds[0] === original,
+    );
   const sharesProjection =
     first &&
     !isNightEdition(d.styling) &&
@@ -270,6 +290,9 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       if (s.id === first || s.shoot?.camera?.angle) return false;
       const camera = viewFor(s);
       if (!camera || camera.macro) return false;
+      // Never fall through to the general guide rule after a camera edit.
+      if (d.styling === 21)
+        return nightProjection && !camera.userFrame && usesNightCoverProjection(s.shoot, main.shoot);
       // A styled guide can make even a wide shot repeat the first set.
       // Only reuse a verified level view of this exact same single input.
       if (mode === 'first' && s.shoot?.sideRest) return false;

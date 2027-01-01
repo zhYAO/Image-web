@@ -30,6 +30,16 @@ describe('garment photo evidence', () => {
     const form = worn('back');
     form.retouchMode = 'first';
     expect(garmentProofCheck(buildPlan(form))).toContain('两侧弯肘');
+    expect(garmentProofCheck(buildPlan(form))).toContain('图 1 的穿搭细节');
+    form.photos[0]!.wornDetails = { leftCuff: 'tucked' };
+    expect(garmentProofCheck(buildPlan(form))).toContain('画面左侧只见弯肘');
+    form.photos[0]!.wornDetails = { rightCuff: 'tucked' };
+    expect(garmentProofCheck(buildPlan(form))).toContain('画面右侧只见弯肘');
+    form.photos[0]!.wornDetails.leftCuff = 'tucked';
+    const check = garmentProofCheck(buildPlan(form));
+    expect(check).toContain('两侧都只见弯肘');
+    expect(check).not.toMatch(/袖口的正反面|的穿搭细节/);
+    form.photos[0]!.wornDetails = undefined;
     form.apparel.fabric = '纯棉，袖口罗纹';
     expect(garmentProofCheck(buildPlan(form))).not.toContain('两侧弯肘');
     form.apparel.fabric = '';
@@ -49,7 +59,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(28);
+    expect(p.version).toBe(29);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);
@@ -422,6 +432,7 @@ describe('v24 location and lifecycle of worn details', () => {
     d.retouchMode = 'first';
     const check = () => garmentProofCheck(buildPlan(d));
     expect(check()).toMatch(/图 1 的穿搭细节.*前襟.*两侧袖口/);
+    expect(check()).toContain('袋盖与袋扣');
     const first = d.photos[0]!;
     const picker = [
       { ...first, role: 'background' as const },

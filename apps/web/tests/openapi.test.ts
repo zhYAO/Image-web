@@ -49,12 +49,13 @@ describe('OpenAPI document', () => {
     expect(task).toContain('Styling 12');
     expect(task).toContain('Styling 19');
     expect(task).toContain('Styling 20');
+    expect(task).toContain('Styling 21');
     expect(task).toMatch(/footwearPose 1.*sideRest/);
     expect(paths['/api/creative-tasks/observe']?.post?.description).toContain('rimAboveColumn');
     expect(paths['/api/creative-tasks/observe']?.post?.description).toContain('X-ZImage-Rim-Observation');
     expect(task).toContain('complete to confirm both');
     expect(task).toContain('1056x1408');
-    expect(task).toContain('v24, v25, v26, v27 and v28 3:4 1K');
+    expect(task).toContain('v24, v25, v26, v27, v28 and v29 3:4 1K');
     expect(paths['/api/creative-tasks/{id}/download']?.post?.description).toContain('check expiry again');
   });
 

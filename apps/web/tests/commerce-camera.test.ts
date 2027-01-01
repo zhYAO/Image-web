@@ -24,7 +24,7 @@ import { allocateScenes, splitProducts } from '@/features/commerce/workbench/gro
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
 import { chargeableSlots } from '@/features/commerce/workbench/billing';
 
-function savedStudio(d: ReturnType<typeof sample>, version: 12 | 13 | 14 | 15 | 16 | 17 | 18) {
+function savedStudio(d: ReturnType<typeof sample>, version: 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19) {
   const goal = buildPlan(d).retouch!.goal;
   goal.editor!.direction!.styling = version;
   delete goal.editor!.direction!.footwearPose;
@@ -1262,6 +1262,9 @@ describe('a single product in colored low light', () => {
   it('keeps paid night views and manually selected variations unchanged', () => {
     const d = automatic();
     d.photos[0]!.report!.profile.rimAboveColumn = true;
+    expect(studioDigest(savedStudio(d, 19))).toBe(
+      'e55ec95e8d8527f0e318f07bab6d60822c0b70c70710e8cbbd8b1b5d590f930a',
+    );
     const saved = savedStudio(d, 17);
     expect(studioDigest(saved)).toBe('ec578bf300fa8604af3ba4ab9b25d38670904003fa619ca142d0a27d55710c9c');
     expect(rendered(saved.retouch!.goal)[2]).toContain('下方三分交点');
@@ -1270,7 +1273,7 @@ describe('a single product in colored low light', () => {
       expect(versions(manual)).toEqual([17, 3, 17]);
     }
     const split = buildPlan({ ...d, family: id(), variant: 0, arrangement: [0, 1, 2] }).retouch!.goal;
-    expect(versions(split)).toEqual([19, 3, 19]);
+    expect(versions(split)).toEqual([21, 3, 21]);
     expect(rendered(split)[2]).toContain('水平后移');
   });
   it.each(['vertical', 'balanced'] as const)(
@@ -1282,8 +1285,8 @@ describe('a single product in colored low light', () => {
       input.rimAboveColumn = true;
       const task = completed(d),
         p = task.retouch!.goal;
-      expect(versions(p)).toEqual([19, 3, 19]);
-      expect(task.retouch!.guideSlotIds).toEqual([]);
+      expect(versions(p)).toEqual([21, 3, 21]);
+      expect(task.retouch!.guideSlotIds).toEqual([p.slots[2]!.id]);
       const [hero, study, wide] = rendered(p);
       for (const t of [rendered(task)[0]!, hero!, wide!]) {
         expect(t.startsWith(t === wide ? '核对原片承重姿态' : '水平重拍')).toBe(true);
@@ -1307,15 +1310,78 @@ describe('a single product in colored low light', () => {
       const adjusted = buildPlan(edit).retouch!.goal;
       expect(rendered(adjusted)[0]).toBe(hero);
       expect(rendered(adjusted)[2]).not.toMatch(/水平重拍|水平后移/);
+      expect(() =>
+        applyRetouch(task, {
+          taskId: task.id,
+          revision: 1,
+          generationId: task.selections[0]!.generationId,
+          selectionVersion: 1,
+        }),
+      ).toThrow();
+      const referenceId = id();
       const full = applyRetouch(task, {
+        referenceId,
         taskId: task.id,
         revision: 1,
         generationId: task.selections[0]!.generationId,
         selectionVersion: 1,
       });
-      expect(rendered(full)[2]).toBe(wide);
+      expect(versions(commercePlanSchema.parse(full))).toEqual([21, 3, 21]);
+      expect(rendered(full)[0]).toBe(rendered(task)[0]);
+      expect(rendered(full)[1]).toBe(study);
+      expect(full.slots[1]!.referenceIds).toEqual(p.brief.productReferenceIds);
+      expect(full.slots[2]!.referenceIds).toEqual([...p.brief.productReferenceIds, referenceId]);
+      expect(rendered(full)[2]).toContain(wide);
+      expect(rendered(full)[2]).toMatch(/第1张.*第2张只用于核对机位与比例/);
+      expect(rendered(full)[2]).toContain('器身受光');
+      expect(rendered(full)[2]).not.toContain('仅比较商品表面受光');
+      for (const ids of [[referenceId, ...p.brief.productReferenceIds], [referenceId], [id(), referenceId]]) {
+        const invalid = structuredClone(full);
+        invalid.slots[2]!.referenceIds = ids;
+        expect(commercePlanSchema.safeParse(invalid).success).toBe(false);
+      }
     },
   );
+  it('does not attach the approved night set on user edits and never silently charges an unchanged cover', () => {
+    const d = automatic();
+    d.photos[0]!.report!.profile.rimAboveColumn = true;
+    const task = completed(d);
+    expect(task.retouch!.guideSlotIds).toEqual([task.retouch!.goal.slots[2]!.id]);
+    const reopened = fromTask(task, 'adjust');
+    expect(buildPlan(reopened).retouch!.guideSlotIds).toEqual(task.retouch!.guideSlotIds);
+    for (const i of [1, 2]) {
+      const edit = fromTask(task, 'adjust');
+      edit.set.edits.compact[i] = '让画面左边留白';
+      const changed = buildPlan(edit);
+      expect(changed.retouch!.guideSlotIds).toEqual([]);
+      expect(chargeableSlots(edit, changed)).toEqual([]);
+      const forced = fromTask(task, 'adjust');
+      forced.alternatives = {
+        [task.retouch!.goal.slots[i]!.id]: (task.retouch!.goal.editor!.direction!.variant + 6) % 16,
+      };
+      const alt = buildPlan(forced);
+      expect(alt.retouch!.guideSlotIds).toEqual([]);
+      expect(chargeableSlots(forced, alt)).toEqual([]);
+    }
+    reopened.variant = (task.retouch!.goal.editor!.direction!.variant + 1) % 16;
+    expect(buildPlan(reopened).retouch!.guideSlotIds).toEqual([]);
+    expect(buildPlan(reopened).retouch!.goal.editor!.direction!.styling).toBe(17);
+    const old = savedStudio(d, 19);
+    expect(old.retouch!.guideSlotIds).toEqual([]);
+    const task19 = commercePlanSchema.parse(
+      applyRetouch(old, { taskId: id(), revision: 1, generationId: id(), selectionVersion: 1 }),
+    );
+    expect(rendered(task19)[2]).toBe(rendered(old.retouch!.goal)[2]);
+    expect(() =>
+      applyRetouch(old, {
+        taskId: id(),
+        revision: 1,
+        generationId: id(),
+        selectionVersion: 1,
+        referenceId: id(),
+      }),
+    ).toThrow();
+  });
 
   it('does not allow a direction number or a colored background alone to force a new angle', () => {
     for (const patch of [
@@ -1329,6 +1395,9 @@ describe('a single product in colored low light', () => {
       const g = buildPlan(d).retouch!.goal;
       expect(versions(g)).not.toContain(17);
       expect(versions(g)).not.toContain(19);
+      expect(versions(g)).not.toContain(21);
+      g.editor!.direction!.styling = 21;
+      expect(planShot(g, g.slots[0]!, 0).styling?.version).not.toBe(21);
       g.editor!.direction!.styling = 19;
       expect(planShot(g, g.slots[0]!, 0).styling?.version).not.toBe(19);
       g.editor!.direction!.styling = 17;

@@ -1,5 +1,6 @@
 import {
   lastRetouchAttempt,
+  usesNightCoverProjection,
   garmentSlotFrame,
   wornPhoto,
   garmentPrintConfirmed,
@@ -12,6 +13,16 @@ import {
   type CommerceTask,
 } from '@zimage/domain';
 import type { Photo } from './draft';
+
+export function nightProofCheck(plan?: CommercePlan) {
+  const r = plan?.retouch;
+  if (!r || r.stage !== 'preview') return;
+  const main = r.goal.slots.find((s) => s.id === r.sampleId);
+  if (
+    r.goal.slots.some((s) => r.guideSlotIds.includes(s.id) && usesNightCoverProjection(s.shoot, main?.shoot))
+  )
+    return '暗场远景会沿用首图的水平机位与比例，重新布景和打光。请先看顶部是否只露窄边、底部是否贴地，体型和标识是否与原片一致。若有偏差，请勿采用。';
+}
 
 export function hasUnconfirmedView(plan?: CommercePlan) {
   return !!plan?.retouch?.goal.apparel?.presentation?.inputs.some(
@@ -54,7 +65,7 @@ function wornSource(plan: CommercePlan, index: number, photos?: readonly Photo[]
     p.version < 24 ||
     !source?.onBody ||
     source.extract ||
-    (source.view !== 'front' && source.view !== 'side')
+    (source.view !== 'front' && source.view !== 'side' && !(source.view === 'back' && p.version >= 29))
   )
     return;
   const i = photos
@@ -101,6 +112,8 @@ export function garmentProofCheck(plan: CommercePlan, photos?: readonly Photo[])
       notes.push('核对近侧衣片、袖口与侧缝，不能添加被挡住的扣件或另一侧的装饰。');
     else if (frame?.pose === 'front') {
       notes.push('沿领口到下摆核对前襟开合、明扣在哪一侧，再分别核对两只袖口的卷边。');
+      if ((plan.apparel?.presentation?.version ?? 0) >= 29)
+        notes.push('分别看左右胸口和腰间，核对每片袋盖与袋扣的位置，袋扣不要算入前襟。');
       if (source?.view === 'front') {
         const missing = [];
         if (!observed?.placket) missing.push('前襟');
@@ -131,17 +144,28 @@ export function garmentProofCheck(plan: CommercePlan, photos?: readonly Photo[])
           { open: '从上到下敞开', closed: '按原扣位闭合', partial: '仅部分扣合' }[observed.placket] +
           '。',
       );
-    if (observed?.leftCuff || observed?.rightCuff) notes.push('按画面左右核对袖口的正反面、颜色和可见范围。');
+    const leftHidden = observed?.leftCuff === 'tucked';
+    const rightHidden = observed?.rightCuff === 'tucked';
+    if (leftHidden || rightHidden)
+      notes.push(
+        leftHidden && rightHidden
+          ? '两侧都只见弯肘，肘下应直接露出背景。'
+          : (leftHidden ? '画面左侧' : '画面右侧') + '只见弯肘，另一侧按实拍单独核对袖缘。',
+      );
+    else if (observed?.leftCuff || observed?.rightCuff)
+      notes.push('按画面左右核对袖口的正反面、颜色和可见范围。');
     if (observed?.facing)
       notes.push('衣身应朝画面' + (observed.facing === 'left' ? '左' : '右') + '方，核对近侧与远侧的遮挡。');
     if (frame?.pose === 'settle') {
-      if (source && frame.hem === 'natural' && !observed?.hemLifted)
+      if (source && source.view !== 'back' && frame.hem === 'natural' && !observed?.hemLifted)
         notes.push('若实拍时裙边离地，可在' + source.label + '中标明裙摆被提起或吹起。');
       notes.push('检查松手后的垂坠和层次。若裙角仍悬在空中或真实裙片被抹平，请勿采用。');
     }
-    if (frame?.pose === 'rear')
+    if (frame?.pose === 'rear') {
       notes.push('对照两侧弯肘和肩袖条带。已露出的袖缘要保留，没拍到的袖口若被补画，请勿采用。');
-    else if (
+      if (source?.view === 'back' && (!observed?.leftCuff || !observed?.rightCuff))
+        notes.push('若前臂收在身前且只见弯肘，可在' + source.label + '中标明对应的一侧。');
+    } else if (
       (goal.apparel?.presentation?.version ?? 0) >= 20 &&
       (frame?.kind === 'top' || frame?.coat) &&
       frame.pose !== 'front' &&

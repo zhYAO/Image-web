@@ -1,7 +1,7 @@
 import type { CommerceBrief, CommerceSlot } from './commerce';
 import type { CommerceApparel } from './commerce-apparel';
-import { requiresNightRim, usesCoverProjection, usesRoomSeries } from './commerce-direction';
-import { roomName } from './product-environment';
+import { requiresNightRim, usesCoverProjection, usesNightCoverProjection, usesRoomSeries } from './commerce-direction';
+import { nightSet, roomName } from './product-environment';
 import { compileGarmentPhoto, garmentSlotFrame } from './garment-photography';
 import { compileDesignedShot } from './shot-planner';
 import { directShot } from './commerce-art-direction';
@@ -122,6 +122,16 @@ export function compileCommerceSlot(
     const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel,sample) :
       compileDesignedShot(material,direct,slots);
     const cover = sample?.shoot;
+    if (!apparel && slot.shoot?.styling?.version === 21 &&
+      usesNightCoverProjection(slot.shoot,cover) && sample?.referenceIds.length === 1 &&
+      slot.referenceIds.length === 2 && slot.referenceIds[1] === guide &&
+      direct.referenceIds.length === 1 && direct.referenceIds[0] === sample.referenceIds[0] &&
+      material.productReferenceIds.length === 1 && material.productReferenceIds[0] === direct.referenceIds[0])
+      return checkLength([
+        '两张是同一件商品。第1张实拍确定身份、体型、部件、标识与磨损。第2张只用于核对机位与比例。沿用第2张的水平视线和上沿窄度，保持各段宽高比和底部接地。直接水平后移相机，不抬高、不俯拍，不折中两张图的角度。',
+        photo,
+        '本张在'+nightSet(slot.shoot.environment).name+'重新拍摄。舍弃第2张的布景、承托面、器身受光、阴影和构图。按新场地的实际光源重新布光，实物等比缩至画幅约四成，保持同一可见面和轮廓，只拍一件。'
+      ].join('\n'),slot.role);
     if (!apparel && slot.shoot && usesCoverProjection(slot.shoot, cover))
       return checkLength([
         '两张照片是同一件商品。第1张实拍核对商品身份、结构、数量、色泽、标识和磨损。第2张只用于核对机位与比例。保持第2张的水平视线、外轮廓宽高比、底宽、上沿窄度和部件朝向，不折中两个拍摄角度。',

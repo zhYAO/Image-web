@@ -58,6 +58,36 @@ function fixture(mode: 'first' | 'reference' = 'first') {
 }
 afterEach(() => vi.unstubAllEnvs());
 describe('retouch admission', () => {
+  it('checks live input deadlines before adoption and before purchasing the dependent outputs', () => {
+    const { task, plan, next, buy, guide } = fixture();
+    const original = task.brief.productReferenceIds[0]!;
+    const current = { ...task, referenceExpiresAt: { [original]: future() } };
+    expect(() => guardAdoption(current, plan, 1)).not.toThrow();
+    expect(() =>
+      guardPurchase(
+        { ...next, referenceExpiresAt: { ...current.referenceExpiresAt, [guide]: future() } },
+        buy,
+      ),
+    ).not.toThrow();
+    for (const dates of [{}, { [original]: 'invalid' }, { [original]: new Date(0).toISOString() }]) {
+      expect(() => guardAdoption({ ...task, referenceExpiresAt: dates }, plan, 1)).toThrow(/过期/);
+      expect(() =>
+        guardPurchase({ ...next, referenceExpiresAt: { ...dates, [guide]: future() } }, buy),
+      ).toThrow(/过期/);
+    }
+    expect(() => guardPurchase({ ...next, referenceExpiresAt: current.referenceExpiresAt }, buy)).toThrow(
+      /过期/,
+    );
+    expect(() =>
+      guardPurchase(
+        {
+          ...next,
+          referenceExpiresAt: { ...current.referenceExpiresAt, [guide]: new Date(0).toISOString() },
+        },
+        buy,
+      ),
+    ).toThrow(/过期/);
+  });
   it('rejects a fresh lower-edition preview even with a valid old projection and matching slot', async () => {
     vi.stubEnv('ZIMAGE_COMMERCE_RETOUCH_USERS', owner);
     const { goal } = fixture();

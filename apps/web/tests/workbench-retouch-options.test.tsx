@@ -25,6 +25,35 @@ function show(form: ReturnType<typeof draft>, active = true, ready = true) {
 }
 
 describe('proof options before any purchase', () => {
+  it('explains the adopted camera and the upload quota before a dark wide shot is ordered', () => {
+    const form = draft();
+    form.description = '';
+    form.retouchMode = 'first';
+    form.set.mode = 'compact';
+    form.photos[0]!.report = {
+      profile: {
+        version: 1,
+        fingerprint: 'a'.repeat(32),
+        structure: '722020202024027f',
+        geometry: { axis: 'vertical', busy: false },
+        light: 'low',
+        tone: 'cool',
+        ground: 'dark',
+        contrast: 'soft',
+        clarity: 'usable',
+        angle: 'even',
+        palette: ['32327c'],
+        edgeColors: ['blue', 'magenta'],
+        rimAboveColumn: true,
+      },
+      recent: [],
+      historyAvailable: true,
+    };
+    const { submit } = show(form);
+    expect(screen.getByText(/暗场远景会沿用首图/)).toHaveTextContent('若有偏差，请勿采用');
+    expect(screen.getByText(/占用一次上传额度/)).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('asks for a camera upgrade before making a new proof from a direct archive', () => {
     const d = draft('apparel-catalog');
     d.apparel.selected = ['hero'];
@@ -37,7 +66,7 @@ describe('proof options before any purchase', () => {
     d.retouchMode = 'first';
     expect(() => buildPlan(d)).toThrow(/升级拍摄方式/);
     d.apparel.latestCamera = true;
-    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(28);
+    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(29);
     expect(submit).not.toHaveBeenCalled();
   });
   it.each(['detail', 'clone', 'product-set'] as const)(

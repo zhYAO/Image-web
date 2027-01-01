@@ -1346,7 +1346,8 @@ function compileComposition(
   const nightSet = isNightEdition(shot.styling?.version);
   // Axis describes the photograph, not the identity or posture of the subject.
   const levelNight = requiresNightRim(shot.styling?.version);
-  const wideNight = shot.styling?.version === 19 && shot.staging?.kind === 'context';
+  const wideNight =
+    (shot.styling?.version === 19 || shot.styling?.version === 21) && shot.staging?.kind === 'context';
   const nightCamera = levelNight || shot.styling?.version === 15;
   const framedStudy = isFramedStudy(shot.styling?.version) && macro;
   const cropOnly = isCropOnlyStudy(shot.styling?.version) && macro;

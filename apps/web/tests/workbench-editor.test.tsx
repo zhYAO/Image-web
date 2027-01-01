@@ -597,6 +597,32 @@ describe('V2.1 editor', () => {
       expect(screen.getByText('穿搭细节').closest('details')!.open).toBe(false);
     },
   );
+  it('only confirms two concealed arms on request, preserving contrary choices and visible-cuff states', () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '印花夹克';
+    initial.retouchMode = 'first';
+    initial.apparel.selected = ['hero', 'outfit'];
+    Object.assign(initial.photos[0]!, { garmentView: 'back', onBody: true, detailState: 'print' });
+    render(<Editor {...data} />);
+    const confirm = () => screen.queryByRole('button', { name: '确认两侧都只见弯肘' });
+    const left = '第 1 张的画面左袖',
+      right = '第 1 张的画面右袖';
+    expect(screen.getByLabelText(left)).toHaveValue('');
+    expect(confirm()).toBeVisible();
+    set(left, 'straight');
+    expect(confirm()).toBeNull();
+    set(left, '');
+    fireEvent.click(confirm()!);
+    for (const label of [left, right]) expect(screen.getByLabelText(label)).toHaveValue('tucked');
+    expect(confirm()).toBeNull();
+    fireEvent.click(screen.getByText('清除穿搭细节'));
+    set('第 1 张的印花与结构', 'clear');
+    expect(confirm()).toBeNull();
+    set('第 1 张的印花与结构', 'missing');
+    expect(confirm()).toBeNull();
+    for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
+  });
   it('offers rear sleeve evidence once, without treating an off-camera cuff as a visible one', () => {
     const { data, ready, initial, create, submit } = props('apparel-catalog');
     ready();

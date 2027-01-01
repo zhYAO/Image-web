@@ -1,5 +1,5 @@
 import { affirmative, garmentKind } from './garment-kind';
-import { frontButtons, frontCuffs, onlyWhole, visibleWear, wornFront } from './garment-worn';
+import { frontButtons, frontCuffs, frontLandmarks, onlyWhole, visibleWear, wornFront } from './garment-worn';
 export { garmentKind } from './garment-kind';
 import type { RetouchEdition } from './commerce-retouch';
 import {
@@ -158,6 +158,25 @@ export function garmentCoverId(
   return inputs[fullView(inputs, main, version)]?.id;
 }
 
+// Ignore a stated pocket feature only while deciding whether the user
+// requested a different pose. Never remove directions from the actual brief.
+function withoutPocketObservations(text: string) {
+  return text
+    .split(/([。.!！?？；;，,\n])/u)
+    .map((part) => {
+      const clause = part.normalize('NFKC').trim();
+      return /^(?:画面)?(?:[左右](?:下方?|上方?|胸|腰间?)?)?的?(?:口袋的?)?袋盖上?有(?:[一二两三四1-4]颗)?(?:金属|木质|圆形)?扣子$/u.test(
+        clause,
+      ) ||
+        /^(?:the )?(?:(?:lower|upper|chest) )?(?:(?:left|right) )?pocket flap has (?:one|a|two) (?:metal )?buttons?$/iu.test(
+          clause,
+        )
+        ? ''
+        : part;
+    })
+    .join('');
+}
+
 export function garmentSlotFrame(
   apparel: CommerceApparel | undefined,
   slot: CommerceSlot | undefined,
@@ -169,7 +188,15 @@ export function garmentSlotFrame(
   const mod = apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (!mod || mod.kind !== 'ai') return;
   return {
-    ...garmentFrame(apparel, mod.id, description?.trim() ?? '', slot.instruction.trim(), edition, facts),
+    ...garmentFrame(
+      apparel,
+      mod.id,
+      description?.trim() ?? '',
+      slot.instruction.trim(),
+      edition,
+      facts,
+      slot.retouch?.kind === 'sample' && !slot.retouch.neutral,
+    ),
     id: mod.id,
   };
 }
@@ -602,6 +629,7 @@ export function garmentFrame(
   edit: string,
   edition?: RetouchEdition,
   facts = '',
+  first = false,
 ) {
   const p = apparel.presentation!;
   const current = p.version >= 2;
@@ -655,7 +683,19 @@ export function garmentFrame(
   const personFree = noModel.test(requests) || children.test(name + '。' + requests) || !!rules?.noPerson;
   const localStyle = requestedStyle(local);
   const specified = localStyle ?? requestedStyle(common);
-  const sleeve = p.version >= 22 ? sleeveDirection(name, facts, requests) : undefined;
+  const frontCheck =
+    p.version >= 29 &&
+    first &&
+    !edit &&
+    p.inputs.length === 1 &&
+    view === 'front' &&
+    p.inputs[index]?.onBody &&
+    !p.inputs[index]?.extract &&
+    kind === 'top' &&
+    (id === 'hero' || id === 'outfit');
+  const arms = frontCheck ? withoutPocketObservations(requests) : requests;
+  const details = frontCheck ? withoutPocketObservations(facts) : facts;
+  const sleeve = p.version >= 22 ? sleeveDirection(name, details, arms) : undefined;
   const onBody = p.version >= 21 && !locked && id !== 'fabric' && !!p.inputs[index]?.onBody;
   const subject =
     p.version >= 8 && !cutout
@@ -685,7 +725,7 @@ export function garmentFrame(
       : undefined;
   const pose =
     onBody && (setup?.support === 'volume' || (id === 'outfit' && !personFree && !forced))
-      ? wornPose(p, index, kind, subject, [name, facts, requests].join('。'), id, sleeve)
+      ? wornPose(p, index, kind, subject, [name, details, arms].join('。'), id, sleeve)
       : undefined;
   // The same material can be shown on a table without changing its visible
   // face. A requested viewing height, support or retained pose takes priority.
@@ -1153,14 +1193,16 @@ function frontProof(
   model = false,
 ) {
   const source = p.inputs[0];
-  const anchored = p.version >= 28 && frame.pose === 'front' && !!frame.wear?.traceCuffs;
+  const confirmations = p.version >= 29 && !!frame.wear?.hasCuffs;
+  const anchored = p.version >= 28 && frame.pose === 'front' && (!!frame.wear?.traceCuffs || confirmations);
   if (model && !anchored) return;
   if (
     p.inputs.length !== 1 ||
     !source?.onBody ||
     source.view !== 'front' ||
     source.extract ||
-    (source.wornDetails && !(anchored && source.wornDetails.placket && !source.wornDetails.hemLifted)) ||
+    (source.wornDetails &&
+      !(anchored && (source.wornDetails.placket || confirmations) && !source.wornDetails.hemLifted)) ||
     (model
       ? frame.support !== 'model'
       : frame.setup?.support !== 'volume' ||
@@ -1176,7 +1218,7 @@ function frontProof(
     frame.cutout ||
     frame.oblique ||
     ornament.test(facts) ||
-    specialFront.test(facts)
+    specialFront.test(p.version >= 29 ? withoutPocketObservations(facts) : facts)
   )
     return;
   if (
@@ -1187,7 +1229,9 @@ function frontProof(
     frame.sleeve !== 'pose'
   )
     return anchored
-      ? wornFront(model, source.wornDetails?.placket)
+      ? p.version >= 29
+        ? frontLandmarks(model, source.wornDetails)
+        : wornFront(model, source.wornDetails?.placket)
       : '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。' +
           (p.version >= 26 ? frontButtons : '逐边数清可见明扣与扣眼，分清袋扣和门襟扣。') +
           (frame.wear?.traceCuffs
@@ -1213,7 +1257,19 @@ export function compileGarmentPhoto(
   if (!mod || mod.kind !== 'ai') throw Error('请检查服装模块与画面顺序。');
   const description = brief.description?.trim() ?? '',
     edit = slot.instruction.trim();
-  const frame = garmentFrame(apparel, mod.id, description, edit, slot.retouch?.version, brief.facts);
+  const first =
+    slot.retouch?.kind === 'sample'
+      ? !slot.retouch.neutral
+      : slot.retouch?.kind === 'guide' && cover?.retouch?.kind === 'sample' && !cover.retouch.neutral;
+  const frame = garmentFrame(
+    apparel,
+    mod.id,
+    description,
+    edit,
+    slot.retouch?.version,
+    brief.facts,
+    first && !brief.visualStrategy,
+  );
   const verified = p.version >= 19;
   if (verified && !frame.macro && !frame.cutout) {
     const issue = retouchEvidenceProblem({ apparel, brief, slots: [slot] }, true);
@@ -1516,9 +1572,12 @@ export function compileGarmentPhoto(
     !frame.cutout &&
       !frame.macro &&
       (frame.pose === 'rear'
-        ? onModel
-          ? '从头顶到衣摆下方，保留肩袖和下摆的可见外缘及已露出的指尖，四周留余量，不裁切遮掩。'
-          : '取景包围背片、衣摆和两侧弯曲或自然下落的可见外缘。四周少量留白，保持原版型比例，不裁边。'
+        ? p.version >= 29
+          ? (onModel ? '从头顶取到衣摆下方，手腕和指尖的遮挡保持原样。' : '取景包围背片和衣摆。') +
+            '两侧依照实拍可见外缘取景，留出连续背景，保持原版型比例，不裁边。'
+          : onModel
+            ? '从头顶到衣摆下方，保留肩袖和下摆的可见外缘及已露出的指尖，四周留余量，不裁切遮掩。'
+            : '取景包围背片、衣摆和两侧弯曲或自然下落的可见外缘。四周少量留白，保持原版型比例，不裁边。'
         : portrait
           ? frame.wear?.side
             ? frame.kind === 'top'

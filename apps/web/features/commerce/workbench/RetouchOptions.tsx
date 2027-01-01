@@ -9,7 +9,7 @@ import {
   type CreditCatalog,
 } from '@zimage/domain';
 import { PhotoCorrection } from './PhotoCorrection';
-import { garmentProofCheck, hasUnconfirmedView } from './retouch-order';
+import { garmentProofCheck, hasUnconfirmedView, nightProofCheck } from './retouch-order';
 import { quote } from './billing';
 import { originalGarments, garmentGroupKey, primaries, supportsFirstProof } from './groups';
 import { cameraUpgradeForProof, type Change, type Form } from './draft';
@@ -105,6 +105,7 @@ export function RetouchOptions({
   sourceCheck?: { verified: boolean; update: (checked: boolean) => void };
 }) {
   const proof = plan?.retouch;
+  const checkNight = nightProofCheck(plan);
   const goal = proof?.goal;
   const checkShot = plan && garmentProofCheck(plan, form.photos);
   const apparel = form.tool === 'apparel-catalog';
@@ -272,6 +273,7 @@ export function RetouchOptions({
                   实物结构始终以原片为准。{warning}
                 </p>
               )}
+              {checkNight && <p>{checkNight}</p>}
               {!!proof?.guideSlotIds.length && (
                 <p>采纳时转存美化图会占用一次上传额度。原画超过 10 MB 或名额不足时，可保留预拍，改用原片。</p>
               )}

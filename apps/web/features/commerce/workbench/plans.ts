@@ -581,7 +581,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
         ? measuredNightRim(inputs[0]?.profile)
           ? automatic
-            ? 19
+            ? 21
             : 17
           : 15
         : 12;
@@ -590,7 +590,13 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)
         ? 5
-        : previous?.styling;
+        : // Reopening an unmodified preview also sets draft.variant.
+          // Only a changed variant or a different primary leaves its recipe.
+          previous?.styling === 21 && (!sameSubject || variant !== previous.variant)
+          ? 17
+          : previous?.styling === 21 && set.mode !== 'compact'
+            ? 19
+            : previous?.styling;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,

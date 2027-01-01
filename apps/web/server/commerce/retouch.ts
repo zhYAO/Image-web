@@ -127,6 +127,26 @@ function proofSource(
   }
 }
 
+// Old committed receipts may omit this map. A fresh guided night preview
+// requires the live reference metadata returned by get, including its guide
+// after adoption. Already admitted request IDs bypass this purchase guard.
+function requireLiveInputs(task: CommerceTask, references: string[]) {
+  const dates = task.referenceExpiresAt;
+  const r = task.retouch;
+  if (!dates && !(r?.goal.editor?.direction?.styling === 21 && r.guideSlotIds.length)) return;
+  const now = Date.now();
+  for (const id of references) {
+    const expires = dates?.[id];
+    if (!expires || !(Date.parse(expires) > now))
+      throw new ApiRouteError({
+        code: 'asset_expired',
+        status: 410,
+        retryable: false,
+        message: '原片或参考图已过期或不可用，请补图后再确认。已购结果仍可下载。',
+      });
+  }
+}
+
 // The transaction repeats these checks under the task lock. A prior save
 // with the same request id is recovered before entering this guard.
 export function guardAdoption(task: CommerceTask, plan: CommercePlan, expectedRevision: number) {
@@ -153,6 +173,7 @@ export function guardAdoption(task: CommerceTask, plan: CommercePlan, expectedRe
   if (!isDeepStrictEqual(expected, task.retouch)) conflict();
   requireEvidence(r);
   proofSource(task, r);
+  requireLiveInputs(task, [...goal.brief.productReferenceIds, ...goal.brief.styleReferenceIds]);
 }
 
 export function guardPurchase(task: CommerceTask, input: CommerceSubmit) {
@@ -175,7 +196,9 @@ export function guardPurchase(task: CommerceTask, input: CommerceSubmit) {
     proofSource(task, r);
   }
   for (const id of input.slotIds) {
-    if (!task.slots.some((s) => s.id === id)) conflict();
+    const slot = task.slots.find((s) => s.id === id);
+    if (!slot) conflict();
+    requireLiveInputs(task, slot.referenceIds);
     const last = lastRetouchAttempt(task, id);
     if (input.recreate) {
       if (

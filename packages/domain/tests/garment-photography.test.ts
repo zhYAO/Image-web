@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(28);
+    expect(proof.apparel?.presentation?.version).toBe(29);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1814,6 +1814,10 @@ describe('front proof geometry without a pose override', () => {
     for (const t of [hero(p), ...render(p)]) {
       expect(t).toContain('画面左袖翻边露出反面');
       expect(t).toContain('画面右袖单独按实拍');
+    }
+    expect(hero(p)).toMatch(focus);
+    for (const t of render(catalog('外套', [photo], ['hero', 'outfit'], { version: 28 }))) {
+      expect(t).toContain('画面右袖单独按实拍');
       expect(t).not.toMatch(focus);
     }
     expect(hero(catalog('外套', [photo], ['hero'], { version: 24 }))).not.toContain('画面右袖单独按实拍');
@@ -2003,7 +2007,12 @@ describe('v27 visible sleeve surfaces', () => {
       }
     }
     const fully: Photo = { ...rear, wornDetails: { leftCuff: 'straight', rightCuff: 'tucked' } };
-    expect(render(catalog(coat, [fully], ['hero', 'outfit']))).toEqual(
+    for (const t of render(catalog(coat, [fully], ['hero', 'outfit']))) {
+      expect(t).toContain('画面左袖平放');
+      expect(t).toContain('画面右侧只见上臂');
+      expect(t).not.toContain('两边都只见');
+    }
+    expect(render(catalog(coat, [fully], ['hero', 'outfit'], { version: 27 }))).toEqual(
       render(catalog(coat, [fully], ['hero', 'outfit'], { version: 26 })),
     );
     for (const photo of [
@@ -2027,6 +2036,32 @@ describe('v27 visible sleeve surfaces', () => {
     });
     expect(createHash('sha256').update(JSON.stringify(frozen)).digest('hex')).toBe(
       'a0cf3a2e8053ee157809d299032a0b7c07aeddb4695e864fa157e533a0d6b629',
+    );
+  });
+  it('keeps original, sample, reference and accepted v28 frames stable', () => {
+    const frozen = [
+      [face],
+      [face, detail(face)],
+      [marked],
+      [{ ...face, wornDetails: { leftCuff: 'straight' as const } }],
+      [rear],
+      [{ ...rear, detailState: 'complete' as const }],
+      [{ ...rear, wornDetails: { leftCuff: 'tucked' as const } }],
+      [{ ...rear, wornDetails: { leftCuff: 'tucked' as const, rightCuff: 'tucked' as const } }],
+    ].map((inputs) => {
+      const p = catalog(coat, inputs, ['hero', 'outfit'], { version: 28 });
+      const proof = retouchPreview(p, 'first');
+      const accepted = applyRetouch(proof, {
+        taskId: crypto.randomUUID(),
+        revision: 1,
+        generationId: crypto.randomUUID(),
+        selectionVersion: 1,
+        referenceId: proof.retouch!.guideSlotIds.length ? crypto.randomUUID() : undefined,
+      });
+      return [...render(p), ...render(proof), ...render(retouchPreview(p, 'reference')), ...render(accepted)];
+    });
+    expect(createHash('sha256').update(JSON.stringify(frozen)).digest('hex')).toBe(
+      'afac46e0bc84d7af9a68272b904d9b2f178724c19c7dedbfe788edcbfbd013e4',
     );
   });
   it('freezes both proof modes and the wearer before changing the automatic front view', () => {
@@ -2060,6 +2095,103 @@ describe('wrist and pocket landmarks on a worn front jacket', () => {
       referenceId: proof.retouch!.guideSlotIds.length ? crypto.randomUUID() : undefined,
     });
   };
+  it('uses confirmed cloth faces without losing wrist height or turning pockets into front buttons', () => {
+    const choices: NonNullable<Photo['wornDetails']>[] = [
+      { leftCuff: 'outer', rightCuff: 'inner', placket: 'open' },
+      { leftCuff: 'inner', rightCuff: 'outer', placket: 'closed' },
+      { leftCuff: 'straight', placket: 'partial' },
+      { rightCuff: 'straight' },
+      {},
+    ];
+    for (const choice of choices) {
+      const src = { ...face, wornDetails: Object.keys(choice).length ? choice : undefined };
+      const task = catalog(name, [src], ['hero', 'outfit']);
+      const accepted = purchase(task);
+      expect(accepted.slots[1]!.referenceIds[0]).toBe(src.id);
+      const [still, person] = render(accepted);
+      expect(still).toEqual(render(retouchPreview(task, 'first'))[0]);
+      expect(person).not.toMatch(/内撑|移走内搭|正面空衣|空袖/);
+      for (const t of [still!, person!]) {
+        expect(t).toContain('手腕与袖缘');
+        expect(t).toContain('胸口和腰间');
+        expect(t).toContain('四个区域');
+        expect(t).toContain('袋扣');
+        expect(t).not.toMatch(/袖平放|五颗|5颗|补成一对.*补成一对/);
+        for (const [side, mark] of [
+          ['左', choice.leftCuff],
+          ['右', choice.rightCuff],
+        ] as const)
+          if (mark)
+            expect(t).toContain(
+              '画面' +
+                side +
+                '袖' +
+                { inner: '翻边露出反面', outer: '翻边露出正面', straight: '未翻起', tucked: '禁止' }[mark],
+            );
+        if (!choice.placket) expect(t).toContain('连续露出内搭');
+        else expect(t).not.toContain('连续露出内搭');
+      }
+    }
+  });
+  it.each([
+    '画面左下有带扣袋盖',
+    '画面左下的袋盖上有一颗扣子',
+    '右胸袋盖有两颗金属扣子',
+    'The lower left pocket flap has a button.',
+  ])('keeps a factual flap observation separate from fastening and posing requests (%s)', (description) => {
+    const t = catalog(name, [face], ['hero', 'outfit']);
+    t.brief.description = description;
+    for (const text of render(purchase(t))) {
+      expect(text).toContain('四个区域');
+      expect(text).toContain(description);
+    }
+    for (const mode of ['direct', 'reference'] as const) {
+      const texts = render(mode === 'direct' ? t : retouchPreview(t, mode));
+      expect(texts.join('')).not.toContain('四个区域');
+    }
+  });
+  it('does not override arm or fastening instructions, even on a marked sleeve', () => {
+    const m = { ...face, wornDetails: { leftCuff: 'outer' as const } };
+    for (const description of [
+      '手插口袋',
+      'hands in pockets',
+      '不要卷袖',
+      '双臂放下',
+      '扣好前襟',
+      '前襟敞开',
+      '把袋盖扣好',
+      '左下袋盖有扣子，前襟要扣好',
+      '右胸袋盖有扣子。不要敞开',
+      'the left pocket flap has a button. hands in pockets',
+      '拉链外套',
+      '无袖上衣',
+    ]) {
+      const task = catalog(name, [m], ['hero', 'outfit']);
+      task.brief.description = description;
+      if (description === '不要卷袖' || description === '无袖上衣')
+        expect(() => purchase(task), description).toThrow(/请核对穿搭细节/);
+      else expect(render(purchase(task)).join(''), description).not.toContain('四个区域');
+    }
+  });
+  it('keeps the curve on a back proof without extending either hidden cuff', () => {
+    for (const both of [true, false]) {
+      const rear: Photo = {
+        ...back,
+        onBody: true,
+        detailState: 'print',
+        wornDetails: both ? { leftCuff: 'tucked', rightCuff: 'tucked' } : undefined,
+      };
+      const task = catalog('背印夹克', [rear], ['hero', 'outfit']);
+      const [still, person] = render(purchase(task));
+      for (const t of [still!, person!]) {
+        expect(t).toContain('相对后摆');
+        if (both) expect(t).toContain('两边都只见上臂和弯肘');
+        else expect(t).toContain('直袖');
+        expect(t).not.toMatch(/自然下落|露出的指尖|与袖袢另算|袖端不入镜/);
+      }
+      expect(person).not.toContain('用内撑');
+    }
+  });
   it('anchors each exposed cuff before removing the wearer and keeps those bends on the model', () => {
     const p = catalog(name, [face], ['hero', 'outfit']);
     const order = purchase(p);
@@ -2088,7 +2220,9 @@ describe('wrist and pocket landmarks on a worn front jacket', () => {
       expect(t).toContain('按原扣位闭合');
       expect(t).not.toMatch(/两片前襟从领口|移走内搭后仍/);
     }
-    const marked = catalog(name, [{ ...face, wornDetails: { leftCuff: 'straight' } }], ['hero', 'outfit']);
+    const marked = catalog(name, [{ ...face, wornDetails: { leftCuff: 'straight' } }], ['hero', 'outfit'], {
+      version: 28,
+    });
     expect(render(purchase(marked)).join('')).not.toContain('手腕与袖缘');
   });
   it('keeps neutral, direct, multi-view and directed shots on their original instructions', () => {

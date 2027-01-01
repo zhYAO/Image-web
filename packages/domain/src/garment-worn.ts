@@ -191,6 +191,36 @@ export function wornFront(model: boolean, placket?: WornDetails['placket']) {
   );
 }
 
+// A visible fabric face and an arm position are independent observations.
+// A confirmed cuff changes only its own line, never the other arm or pockets.
+export function frontLandmarks(model: boolean, details?: WornDetails) {
+  const sleeve = (side: '左' | '右', mark: WornDetails['leftCuff']) => {
+    const start = '画面' + side + '袖';
+    if (mark === 'straight') return start + '未翻起，照原长保留可见收边。';
+    if (mark === 'outer' || mark === 'inner') return '画面' + side + edge[mark] + '。';
+    return start + '单独按实拍袖缘最外一小段的颜色和纹理还原。';
+  };
+  const marked = details?.leftCuff && details.rightCuff;
+  return (
+    (model ? '穿搭正面，以第1张穿搭实拍确定结构和动作。' : '正面空衣，先固定原片的开口与衣片外缘。') +
+    (details?.placket
+      ? opening[details.placket]
+      : '先沿画面左右两条前襟从领口看到下摆。在前中线连续露出内搭的区段，两片前襟按实拍宽度分开，保持各自弧度。部分扣合或闭合处保持原扣位和重叠。') +
+    (details?.placket === 'closed'
+      ? ''
+      : model
+        ? '内搭只从实拍中的空隙露出。'
+        : '移走内搭，空隙露出衣内暗面，保持两条边的间距。') +
+    '逐侧对准实拍手腕与袖缘的交界，固定肘部弯向、卷边宽度及袖端相对腰线的高度。' +
+    (model ? '弯臂的手腕仍在原位，直臂仍按原姿态。' : '用内撑保留原有的屈肘和褶量，直袖按原长。') +
+    (marked ? '' : '核对两袖各自的折线，折线外若露反面里色，外侧印花止于该处。未翻折的边留在原位。') +
+    sleeve('左', details?.leftCuff) +
+    sleeve('右', details?.rightCuff) +
+    '按原间距逐个对准门襟扣。单侧一列就只留这一列，对边照实留扣眼或空白。确有双排才保留双排。' +
+    '把两侧前片的胸口和腰间分成四个区域。从肩线查到胸线，再查到下摆。每片实拍袋盖都按原位置和宽度保留，腰间的也要单独核对。袋扣只留原位，不算门襟扣。没有实拍依据不加口袋，遮挡处不补对称。'
+  );
+}
+
 function front(d: WornDetails | undefined, w: Wear) {
   if (!d?.placket && w.pose !== 'front') return;
   const intro = d?.placket
@@ -221,6 +251,19 @@ function rearOutline(d: WornDetails | undefined, w: Wear) {
   )
     return;
   const single = d?.leftCuff || d?.rightCuff;
+  if (w.version >= 29) {
+    const trace = single
+      ? (d?.leftCuff ? '画面右袖' : '画面左袖') + '单独按实拍判断，只看这一侧的外缘。'
+      : '背面朝镜头，沿肩缝逐侧向下描出实拍轮廓。';
+    return (
+      trace +
+      '以背片总长为尺，固定可见最低点相对后摆的高度。袖口不可见、外缘止于弯肘且肘下是背景时，保持这块留白。' +
+      (w.support === 'model'
+        ? '该侧前臂收在身前，背片挡住手腕。'
+        : '该侧用内撑把前臂段弯向背片后方，外轮廓在肘部结束。') +
+      '实拍中直袖或已经露出的收边按本侧原长保留。肩袖条带独立核对，不借用领口或下摆的条纹。'
+    );
+  }
   return (
     (single
       ? (d?.leftCuff ? '画面右袖' : '画面左袖') + '单独按实拍判断，只看这一侧从肩缝到袖身的外轮廓。'
@@ -278,7 +321,9 @@ export function visibleWear(input: Photo, w: Wear) {
         : '逐侧独立判断卷边。翻折仍露出正面纹样就保留纹样，露出反面才显里色。宽窄与层数照实，未卷处自然垂放。'),
     hiddenCuff(d) &&
       (model ? '藏起的手留在身前。' : '用内撑固定原来弯向，隐藏支撑物。') +
-        '肩袖条带停在原来可见的肩袖上，背面未露的袖端不入镜。',
+        (w.version >= 29 && d?.leftCuff === 'tucked' && d.rightCuff === 'tucked'
+          ? '双肘相对后摆的高度、两侧空隙和肩袖条带均对照原片。'
+          : '肩袖条带停在原来可见的肩袖上，背面未露的袖端不入镜。'),
     d?.hemLifted && '放下原片被提起的裙边。支点回到腰线，保留真实的层次与长短差。',
     w.pose === 'settle' &&
       '无风静止。两侧最外层都落到裙脚。沿腰褶向下，让侧边顺重力贴着同侧裙片落下，衣料余量收进竖褶，末端与下缘相接形成连续的落边。' +

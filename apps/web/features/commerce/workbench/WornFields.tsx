@@ -18,11 +18,13 @@ export function WornFields({
   photo,
   number,
   suggestSleeves,
+  allowBothTucked,
   onChange,
 }: {
   photo: Photo;
   number: number;
   suggestSleeves: boolean;
+  allowBothTucked?: boolean;
   onChange: (value: WornDetails | undefined) => void;
 }) {
   const seen = useRef(false);
@@ -98,6 +100,22 @@ export function WornFields({
             从背面分别看两侧。确认弯肘、前臂收在身前且看不到袖口时，才选「收在身前，只见弯肘」。不确定就保留「按实拍判断」。
           </small>
         )}
+        {allowBothTucked &&
+          view === 'back' &&
+          !garmentStructureConfirmed(photo) &&
+          photo.detailState !== 'missing' &&
+          photo.detailState !== 'partial-print' &&
+          (!d?.leftCuff || d.leftCuff === 'tucked') &&
+          (!d?.rightCuff || d.rightCuff === 'tucked') &&
+          (!d?.leftCuff || !d?.rightCuff) && (
+            <button
+              type="button"
+              className={s.link}
+              onClick={() => onChange({ ...d, leftCuff: 'tucked', rightCuff: 'tucked' })}
+            >
+              确认两侧都只见弯肘
+            </button>
+          )}
         {view === 'side' && select('facing', '衣身朝向', facing)}
         {view === 'front' && select('placket', '前襟', placket)}
         {view !== 'side' && (

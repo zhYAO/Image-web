@@ -274,6 +274,7 @@ export function Pictures({
   focusFabric,
   detailOnly,
   sleevePhoto,
+  rearPhoto,
 }: {
   form: Form;
   uploads: Uploads;
@@ -284,6 +285,7 @@ export function Pictures({
   focusFabric?: (id: string) => void;
   detailOnly?: boolean;
   sleevePhoto?: string;
+  rearPhoto?: string;
 }) {
   const picker = useRef<HTMLInputElement>(null);
   const replace = useRef<string | undefined>(undefined);
@@ -620,6 +622,7 @@ export function Pictures({
               {garmentVersion(form) >= 24 && (
                 <WornFields
                   key={`${current.key}:${current.id ?? ''}:${current.garmentView ?? ''}`}
+                  allowBothTucked={!!rearPhoto && current.id === rearPhoto}
                   suggestSleeves={!!sleevePhoto && current.id === sleevePhoto}
                   photo={current}
                   number={index + 1}

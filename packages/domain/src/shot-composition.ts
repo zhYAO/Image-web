@@ -662,7 +662,7 @@ export function composeFrame(
           view('沿有实拍依据的一面退远取景，后景结构清楚可辨');
           size('完整商品最长边占画幅约四成');
           place(
-            shot.styling?.version === 19
+            shot.styling?.version === 19 || shot.styling?.version === 21
               ? '实物中心与画面中线等高，在' + side + '侧三分线上，另一侧展开远景'
               : '实物落在' + side + '下方三分交点，另一侧展开远景',
           );

@@ -106,13 +106,13 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
 
-export function requiresNightRim(version?: number): version is 17 | 19 {
-  return version === 17 || version === 19;
+export function requiresNightRim(version?: number): version is 17 | 19 | 21 {
+  return version === 17 || version === 19 || version === 21;
 }
 
-export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 {
+export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 | 21 {
   return version === 14 || version === 15 || requiresNightRim(version);
 }
 
@@ -285,6 +285,22 @@ export function usesCoverProjection(shot: ShotDesign | undefined, cover: ShotDes
     shot.styling?.version === (cover.styling.version === 12 ? 12 : 9) &&
     shot.source === 'sample' &&
     (shot.staging?.kind === 'context' || shot.staging?.kind === 'balance')
+  );
+}
+
+// A night cover may supply geometry only. studioRoom also checks the
+// automatic facing, the single uncut primary and the absence of a set lock.
+export function usesNightCoverProjection(shot?: ShotDesign, cover?: ShotDesign) {
+  return (
+    cover?.styling?.version === 21 &&
+    shot?.styling?.version === 21 &&
+    cover.staging?.kind === 'signature' &&
+    shot.staging?.kind === 'context' &&
+    !cover.sideRest &&
+    !shot.sideRest &&
+    studioRoom(cover) !== undefined &&
+    studioRoom(shot) !== undefined &&
+    shot.environment !== cover.environment
   );
 }
 

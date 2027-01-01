@@ -335,7 +335,10 @@ export function createCommerceService(client: CommerceRpc,ownerClient?:SupabaseC
             const current=await loadCurrent();
             guardAdoption(current,plan,z.number().parse(input.expectedRevision));
             if(plan.retouch.mode==='first'){
-              const [sample]=await compile({...plan,slots:plan.slots.filter(s=>s.id===plan.retouch!.sampleId)});
+              // Check the actual saved purchase, including a cover that is
+              // not the first slot of a reordered apparel set.
+              compiled = await compile(plan);
+              const sample = compiled.find(s => s.slotId === plan.retouch!.sampleId);
               if(!sample || sample.hash!==current.slotHashes[sample.slotId])throw failure("revision_conflict");
             }
           } else if (plan.apparel) {

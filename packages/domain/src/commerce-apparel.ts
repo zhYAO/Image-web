@@ -104,7 +104,8 @@ export function hiddenCuff(details?: WornDetails) {
 // 26 preserves the position of visible buttons independently on each edge.
 // 27 traces sleeve surfaces and occlusion on each side of a worn garment.
 // 28 follows the photographed wrists and pocket rows on an automatic front cover.
-export const GARMENT_PHOTO_VERSION = 28;
+// 29 keeps confirmed cuff faces at the observed wrists and preserves rear occlusion.
+export const GARMENT_PHOTO_VERSION = 29;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -135,6 +136,7 @@ export const garmentPresentationSchema = z
       25,
       26,
       27,
+      28,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),
