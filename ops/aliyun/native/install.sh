@@ -37,7 +37,20 @@ build_id=$(cat "$release/apps/web/.next/BUILD_ID")
 base=(systemd-run -q --collect --wait --pipe -p "User=$name" -p "Group=$name" -p NoNewPrivileges=yes
   -p PrivateTmp=yes -p ProtectHome=yes -p ProtectSystem=strict -p MemoryMax=168M -p MemorySwapMax=32M
   -p CPUQuota=50% -p TimeoutStopSec=15 -p RuntimeMaxSec=150 -p "WorkingDirectory=$release/apps/web")
-"${base[@]}" /usr/bin/python3 -IB scripts/native-raster.py --check
+# Optional per-instance codec, never taken from PATH or a submitted file.
+# Verify ownership through the executable and test pixel parity as the unit
+# user before touching the database or replacing the existing service.
+decoder=
+if [[ -e "$root/tools/djpeg" || -L "$root/tools/djpeg" ]]; then
+  for path in "$root" "$root/tools" "$root/tools/djpeg"; do
+    [[ ! -L "$path" && $(stat -c %u "$path") = 0 ]] || exit 1
+    mode=$(stat -c %a "$path")
+    (( (8#$mode & 06022) == 0 )) || exit 1
+  done
+  [[ -f "$root/tools/djpeg" && -x "$root/tools/djpeg" ]] || exit 1
+  decoder="$root/tools/djpeg"
+fi
+"${base[@]}" -p "Environment=ZIMAGE_NATIVE_DJPEG=$decoder" /usr/bin/python3 -IB scripts/native-raster.py --check
 "${base[@]}" -p "EnvironmentFile=$etc/bootstrap.env" "$node" scripts/native-migrate.mjs
 "${base[@]}" -p "EnvironmentFile=$etc/runtime.env" "$node" scripts/native-admin.mjs check
 
@@ -65,6 +78,7 @@ EnvironmentFile=-$etc/provider.env
 EnvironmentFile=-$etc/features.env
 EnvironmentFile=$root/current-id.env
 Environment=ZIMAGE_NATIVE_PYTHON=/usr/bin/python3
+Environment=ZIMAGE_NATIVE_DJPEG=$decoder
 Environment=ZIMAGE_NATIVE_API_MIB=$max
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 ExecStart=$node --max-old-space-size=$heap --max-semi-space-size=4 $program

@@ -3,7 +3,7 @@ import { crc32 } from 'node:zlib';
 // Validate dimensions and the complete container before WebAssembly may allocate pixels.
 export type RasterFormat = 'png' | 'jpeg' | 'webp';
 export type RasterLimits = { maxBytes: number; maxEdge: number; maxPixels: number; expectedFormat?: RasterFormat };
-export type RasterHeader = { format: RasterFormat; width: number; height: number; orientation: number; hasAlpha: boolean };
+export type RasterHeader = { format: RasterFormat; width: number; height: number; orientation: number; hasAlpha: boolean; jpegBands?: true };
 export class InvalidRaster extends Error {
   readonly reason: 'invalid' | 'too-large' | 'animated';
   constructor(reason: InvalidRaster['reason']) { super('raster_' + reason); this.reason = reason; }
@@ -59,7 +59,7 @@ function png(b:Buffer): RasterHeader {
 
 function jpeg(b:Buffer): RasterHeader {
   if(b.length<12 || b[b.length-2]!==0xff || b[b.length-1]!==0xd9)invalid();
-  let p=2,width=0,height=0,orientation=1,chunks=0;
+  let p=2,width=0,height=0,orientation=1,chunks=0,baseline=false;
   while(p<b.length) {
     if(++chunks>32768 || b[p++]!==0xff)invalid();
     while(b[p]===0xff)p++;
@@ -67,10 +67,18 @@ function jpeg(b:Buffer): RasterHeader {
     if(p+2>b.length || type===0 || type===0xd8 || type===0xd9 || (type>=0xd0&&type<=0xd7))invalid();
     const len=b.readUInt16BE(p);
     if(len<2 || p+len>b.length)invalid();
-    if(type===0xda){ if(!width||!height||p+len>=b.length-2)invalid(); return {format:'jpeg',width,height,orientation,hasAlpha:false}; }
+    if(type===0xda){
+      if(!width||!height||p+len>=b.length-2)invalid();
+      // SOF0 with one complete interleaved scan can emit top-to-bottom
+      // stripes. The decoder still verifies the entire scan and EOF.
+      const jpegBands=baseline && len===12 && b[p+2]===3 &&
+        b[p+9]===0 && b[p+10]===63 && b[p+11]===0;
+      return {format:'jpeg',width,height,orientation,hasAlpha:false,...(jpegBands && {jpegBands:true as const})};
+    }
     if(type===0xe1&&ascii(b,p+2,6)==='Exif\0\0')orientation=exif(b.subarray(p+2,p+len));
     if(type>=0xc0 && type<=0xcf && ![0xc4,0xc8,0xcc].includes(type)){
       if(len<8||width||height)invalid();
+      baseline=type===0xc0 && len===17 && b[p+2]===8 && b[p+7]===3;
       height=b.readUInt16BE(p+3);width=b.readUInt16BE(p+5);
     }
     p+=len;

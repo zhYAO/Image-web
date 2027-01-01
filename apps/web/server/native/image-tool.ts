@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { imageMemory } from "./image-memory";
 import { join, isAbsolute } from "node:path";
 import { ApiRouteError } from "../api-error";
 import { InvalidRaster, type RasterHeader } from "../images/raster-header";
@@ -32,40 +32,23 @@ export function canDecode(
   );
 }
 
-// RSS includes shared libraries and misses child processes. On the managed
-// hosts read the same cgroup counter used to enforce the unit's MemoryMax.
-function memoryInUseMiB() {
-  const unit =
-    /^0::\/system\.slice\/(zimage-native(?:-qa)?(?:-worker)?\.service)$/m.exec(
-      readFileSync("/proc/self/cgroup", "ascii"),
-    )?.[1];
-  if (!unit) return process.memoryUsage.rss() / MiB;
-  const bytes = readFileSync(
-    `/sys/fs/cgroup/system.slice/${unit}/memory.current`,
-    "ascii",
-  ).trim();
-  return /^\d+$/.test(bytes) && Number(bytes) > 0 ? Number(bytes) / MiB : NaN;
-}
-
 // This limit is set only on the small shared Linux host. Check before collecting
 // a multipart request and again before a full decode. Do not consume the RAM
 // reserved for the other services, even when the API's own cgroup is below max.
-export function requireImageCapacity(extraMiB: number) {
+function hasImageCapacity(extraMiB: number) {
   const budget = process.env.ZIMAGE_NATIVE_API_MIB;
-  if (process.env.ZIMAGE_BACKEND !== "native" || !budget) return;
+  if (process.env.ZIMAGE_BACKEND !== "native" || !budget) return true;
   try {
-    const available =
-      Number(
-        /^MemAvailable:\s+(\d+) kB$/m.exec(
-          readFileSync("/proc/meminfo", "ascii"),
-        )?.[1],
-      ) / 1024;
-    if (canDecode(extraMiB, memoryInUseMiB(), Number(budget), available))
-      return;
+    const { used, available } = imageMemory();
+    return canDecode(extraMiB, used, Number(budget), available);
   } catch {
     /* refuse large allocations if accounting is unavailable */
   }
-  throw imageCapacityError();
+  return false;
+}
+
+export function requireImageCapacity(extraMiB: number) {
+  if (!hasImageCapacity(extraMiB)) throw imageCapacityError();
 }
 
 type Tool = "validate" | "logo" | "analysis" | "sample";
@@ -93,6 +76,13 @@ export function imageWorkMiB(
   );
 }
 
+// The codec and Pillow share neither a full frame nor application
+// credentials. Budget both processes, bounded stripes, compressed file
+// pages/metadata and the two copies of the sampled output.
+export function jpegBandMiB(inputSize: number, maximum: number) {
+  return 38 + Math.ceil((3 * inputSize + 2 * maximum) / MiB);
+}
+
 export async function runImageTool(
   action: Tool,
   input: Uint8Array,
@@ -103,26 +93,67 @@ export async function runImageTool(
   const binary = process.env.ZIMAGE_NATIVE_PYTHON;
   if (!isolatedRaster() || !binary || !isAbsolute(binary))
     throw imageCapacityError();
-  const work = imageWorkMiB(action, header, input.byteLength, maximum);
-  const msg =
-    JSON.stringify({ ...header, action, size: input.byteLength, ...options }) +
-    "\n";
-  if (Buffer.byteLength(msg) > 32767 || maximum > 4 * MiB)
+  if (!Number.isSafeInteger(maximum) || maximum <= 0 || maximum > 4 * MiB)
     throw imageCapacityError();
-  // Called inside the process-wide withRasterWork slot. Check at dispatch.
-  requireImageCapacity(work);
+  // Choose one decoder before dispatch, inside the existing global slot.
+  // An unsuccessful or timed-out child must never trigger a second decode.
+  const work = imageWorkMiB(action, header, input.byteLength, maximum);
+  let decoder: string | undefined;
+  if (!hasImageCapacity(work)) {
+    decoder = process.env.ZIMAGE_NATIVE_DJPEG;
+    const bands = jpegBandMiB(input.byteLength, maximum);
+    if (
+      action !== "sample" ||
+      header.format !== "jpeg" ||
+      !header.jpegBands ||
+      (header.orientation !== 1 && header.orientation !== 2) ||
+      !decoder ||
+      !isAbsolute(decoder) ||
+      bands >= work
+    )
+      throw imageCapacityError();
+    requireImageCapacity(bands);
+  }
+  const msg =
+    JSON.stringify({
+      ...header,
+      action,
+      size: input.byteLength,
+      ...options,
+      streamJPEG: !!decoder,
+    }) + "\n";
+  if (Buffer.byteLength(msg) > 32767) throw imageCapacityError();
   return new Promise<Buffer>((resolve, reject) => {
     const child = spawn(
       binary,
       ["-I", "-B", join(process.cwd(), "scripts", "native-raster.py")],
       {
         // Do not pass DB, provider, proxy, SMTP or application secrets to codecs.
-        env: { NODE_ENV: "production", LC_ALL: "C", MALLOC_ARENA_MAX: "1" },
+        env: {
+          NODE_ENV: "production",
+          LC_ALL: "C",
+          MALLOC_ARENA_MAX: "1",
+          ...(decoder && { ZIMAGE_NATIVE_DJPEG: decoder }),
+        },
         stdio: ["pipe", "pipe", "ignore"],
-        timeout: 18000,
-        killSignal: "SIGKILL",
+        detached: !!decoder,
       },
     );
+    // A streamed decode owns a separate process group. A plain spawn
+    // timeout would only terminate Python and could leave the codec running.
+    const stop = () => {
+      if (decoder && child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+          return;
+        } catch {
+          /* fall through if the group already exited */
+        }
+      }
+      child.kill("SIGKILL");
+    };
+    const deadline = setTimeout(stop, 18000);
+    deadline.unref();
     const chunks: Buffer[] = [];
     let bytes = 0,
       writeError = false;
@@ -131,18 +162,19 @@ export async function runImageTool(
     });
     child.on("error", () => reject(imageCapacityError()));
     child.stdout.on("error", () => {
-      child.kill("SIGKILL");
-      reject(imageCapacityError());
+      writeError = true;
+      stop();
     });
     child.stdout.on("data", (chunk: Buffer) => {
       bytes += chunk.length;
       if (bytes > maximum) {
-        child.kill("SIGKILL");
+        stop();
         return;
       }
       chunks.push(chunk);
     });
     child.once("close", (code) => {
+      clearTimeout(deadline);
       if (bytes > maximum) reject(new Error("analysis_image_too_large"));
       else if (code === 65) reject(new InvalidRaster("invalid"));
       else if (code !== 0 || !bytes || writeError) reject(imageCapacityError());

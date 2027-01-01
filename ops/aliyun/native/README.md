@@ -32,6 +32,14 @@ bash ops/aliyun/native/package.sh /private/tmp/zimage-native.tar.gz
 4. 核对 API 和 worker 的 `systemctl is-active`、`NRestarts`、`memory.events`、监听地址，以及 `/api/health/ready`、`/api/meta` 和 `/api/public-config`。在对应环境调用 `scripts/native-admin.mjs check`，预发布首次部署应返回零账号、零生成和零对象。
 5. 建立仅本机可见的 QA 转发 `ssh -N -L 127.0.0.1:17982:127.0.0.1:17982 aliyun-lian`。从仓库根目录运行 `ZIMAGE_NATIVE_TESTS=1 node apps/web/scripts/native-http-check.mjs 17982`。这覆盖匿名请求、参数错误和退役路由。另行验证登录后的所有权、上传、样品选区、预览、提交、导出、签名撤销和余额变化。
 
+## 可选的大图观察工具
+
+在小内存主机上，观察商品原片前仍先检查完整解码所需的资源。仅当完整路径无法获准且分段预算充足时，才会用专用的 `djpeg` 逐带读取方向为 1 或 2 的三分量基线 JPEG。两条路径都用完整像素计算指纹，只有观察使用分段模式。上传校验、文案分析、供应商原片和下载保持原有规则。渐进式、多扫描、旋转照片及其他格式在资源不足时仍返回可重试的 503。
+
+在部署前为需要此功能的环境单独准备 `/opt/<单元前缀>/tools/djpeg`。从该主机发行版的受信软件源取得与系统 libjpeg 匹配的 libjpeg-turbo 工具包，按签名索引核对包摘要。只提取可执行文件和版权说明，不替换系统库。程序及父目录须由 root 拥有，使用 0755 权限，不能是符号链接。需要系统的 `/usr/bin/setpriv` 和 `/usr/bin/prlimit`。请勿在应用环境文件中覆盖 `ZIMAGE_NATIVE_DJPEG`。
+
+`install.sh` 在切换服务前以目标用户核对工具可运行性、像素和水平翻转。没有这个文件仍能安装。检查未通过时先排查依赖或移走本环境的可选文件，再部署。运行中工具不可用、分段读取不完整或解码器报错均拒绝本次观察，不能自动改走更耗内存的整图解码。环境变量 `ZIMAGE_TEST_PYTHON` 和 `ZIMAGE_TEST_DJPEG` 可以在本地测试中启用实解码回归。
+
 ## 外部服务和扣费
 
 - 使用主机已维护的出站网络。若需显式代理，使用私有的 `network.env` 配置 `HTTPS_PROXY`、`NODE_USE_ENV_PROXY=1` 和回环地址的 `NO_PROXY`。域名和证书校验保持启用。禁止把 VPN 订阅、供应商密钥、会话令牌或签名链接写入仓库、前端、命令参数和日志。
