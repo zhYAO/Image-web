@@ -197,19 +197,48 @@ describe('generation worker reliability', () => {
       expect(f.events).toContain('unknown'); expect(f.events).not.toContain('fail');
     } finally { log.mockRestore(); vi.unstubAllGlobals(); }
   });
-  it('links a function invocation to the original image before it can be interrupted without headers', async () => {
+  it.each([
+    ['transport', new Error('private details')],
+    ['transport', { code: 'credential-like-private-data' }],
+    ['transport', { code: 'unknown', get cause() { throw new Error('private data'); } }],
+    ['aborted', new DOMException('private data', 'AbortError')],
+    ['timeout', new DOMException('private data', 'TimeoutError')],
+    ['timeout', { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } }],
+    ['connection', { cause: { code: 'UND_ERR_SOCKET' } }],
+    ['connection', { code: 'ECONNRESET' }],
+    ['dns', { cause: { code: 'EAI_AGAIN' } }],
+    ['tls', { cause: { code: 'CERT_HAS_EXPIRED' } }],
+  ] as const)('records only a bounded %s hint when the original request lost its response headers', async (kind, error) => {
     const f = fixture();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const fetcher = vi.fn().mockRejectedValue(new Error('transport error with private data'));
+    const fetcher = vi.fn().mockRejectedValue(error);
     vi.stubGlobal('Deno', { env: { get: (key: string) => key === 'OPENAI_API_KEY' ? 'private-api-key' : undefined } });
     vi.stubGlobal('fetch', fetcher);
     try {
       expect(await processClaim(f.admin, claim)).toMatchObject({ action: 'reconcile' });
-      expect(log).toHaveBeenCalledOnce();
-      expect(JSON.parse(log.mock.calls[0]![0])).toEqual({ action: 'image_dispatch_intent', generationId: claim.generationId });
+      expect(log.mock.calls.map(row => JSON.parse(row[0]))).toEqual([
+        { action: 'image_dispatch_intent', generationId: claim.generationId },
+        { action: 'image_before_headers_error', generationId: claim.generationId, kind },
+      ]);
+      expect(f.events).not.toContain('retry');
       expect(log.mock.invocationCallOrder[0]).toBeLessThan(fetcher.mock.invocationCallOrder[0]!);
       expect(fetcher).toHaveBeenCalledOnce();
       expect(f.events).toContain('unknown'); expect(f.events).not.toContain('fail');
+    } finally { log.mockRestore(); vi.unstubAllGlobals(); }
+  });
+  it('keeps the original outcome even if the additional observation fails', async () => {
+    const f = fixture();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {}).mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => { throw new ImageProviderError('provider_error', 'irrelevant', false, 'rejected'); });
+    vi.stubGlobal('Deno', { env: { get: (key: string) => key === 'OPENAI_API_KEY' ? 'fake' : undefined } });
+    const fetcher = vi.fn().mockRejectedValue(new TypeError('unavailable'));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      expect(await processClaim(f.admin, claim)).toMatchObject({ action: 'reconcile' });
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledTimes(2);
+      expect(f.events).toContain('unknown');
+      expect(f.events).not.toContain('fail');
     } finally { log.mockRestore(); vi.unstubAllGlobals(); }
   });
   it('aborts work and prevents a late upload after persistent renewal transport failures', async () => {

@@ -243,6 +243,26 @@ export function providerConfiguration(provider: ClaimedGeneration['provider'], m
   return { apiKey: env('OPENAI_API_KEY'), model };
 }
 
+// An exception before response headers is a diagnostic only. Even a timeout
+// or disconnect cannot tell us whether the provider accepted this request.
+function transportHint(error: unknown) {
+  try {
+    const e = error as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
+    if (e?.name === 'AbortError') return 'aborted';
+    if (e?.name === 'TimeoutError') return 'timeout';
+    switch (e?.code ?? e?.cause?.code) {
+      case 'ABORT_ERR': case 'UND_ERR_ABORTED': return 'aborted';
+      case 'ENOTFOUND': case 'EAI_AGAIN': return 'dns';
+      case 'ETIMEDOUT': case 'UND_ERR_CONNECT_TIMEOUT': case 'UND_ERR_HEADERS_TIMEOUT': return 'timeout';
+      case 'ECONNRESET': case 'ECONNREFUSED': case 'EPIPE': case 'ENETUNREACH': case 'EHOSTUNREACH':
+      case 'UND_ERR_SOCKET': case 'UND_ERR_CLOSED': return 'connection';
+      case 'CERT_HAS_EXPIRED': case 'ERR_TLS_CERT_ALTNAME_INVALID': case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE':
+      case 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY': return 'tls';
+    }
+  } catch { /* Error properties can be throwing accessors. */ }
+  return 'transport';
+}
+
 type Canvas = ProviderImageInput['canvas'];
 async function callProvider(claim: ClaimedGeneration, references: ProviderReference[], signal?: AbortSignal, canvas?: Canvas) {
   const configuration = providerConfiguration(claim.provider, claim.model);
@@ -267,7 +287,17 @@ async function callProvider(claim: ClaimedGeneration, references: ProviderRefere
       // Correlate the invocation even if the worker exits before receiving any
       // headers. This marks intent only. It does not prove provider acceptance.
       console.log(JSON.stringify({ action: 'image_dispatch_intent', generationId: claim.generationId }));
-      const response = await fetch(url, { ...init, headers });
+      let response: Response;
+      try {
+        response = await fetch(url, { ...init, headers });
+      } catch (error) {
+        try {
+          console.log(JSON.stringify({
+            action: 'image_before_headers_error', generationId: claim.generationId, kind: transportHint(error),
+          }));
+        } catch { /* The observer must never replace the original failure. */ }
+        throw error;
+      }
       const requestId = response.headers.get('x-request-id');
       console.log(JSON.stringify({
         action: 'image_response_headers', generationId: claim.generationId, status: response.status,
