@@ -25,6 +25,7 @@ describe('OpenAPI document', () => {
   it('separates read-only trial eligibility and explicit paid retouch stages', () => {
     const {paths,components}=buildOpenApiDocument();
     expect(paths['/api/creative-tasks']?.post?.description).toContain('Styling 14');
+    expect(paths['/api/creative-tasks']?.post?.description).toContain('Styling 15');
     expect(paths['/api/creative-tasks/retouch']?.get?.operationId).toBe('readRetouchAccess');
     expect(components.schemas.CommerceSubmit).toMatchObject({
       properties:{retouch:{properties:{stage:{enum:['preview','accepted']}}}},

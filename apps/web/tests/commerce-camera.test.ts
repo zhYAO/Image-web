@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   commercePlanSchema,
@@ -8,6 +9,7 @@ import {
   studyArea,
   studioRoom,
   applyRetouch,
+  retouchPreview,
   shotDesignSchema,
   studyShift,
   type StudyArea,
@@ -20,6 +22,23 @@ import { buildPlan, shootText, imageKey } from '@/features/commerce/workbench/pl
 import { allocateScenes, splitProducts } from '@/features/commerce/workbench/groups';
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
 import { chargeableSlots } from '@/features/commerce/workbench/billing';
+
+function savedStudio(d: ReturnType<typeof sample>, version: 12 | 14) {
+  const goal = buildPlan(d).retouch!.goal;
+  goal.editor!.direction!.styling = version;
+  goal.slots.forEach((slot, i) => (slot.shoot = planShot(goal, slot, i)));
+  const parsed = commercePlanSchema.parse(goal);
+  return retouchPreview(parsed, 'first');
+}
+
+// Include the cover-specific refinement, complete paid shot keys and copy.
+// The fixture generates fresh reference, group and slot UUIDs on each run.
+function studioDigest(proof: CommercePlan) {
+  const goal = proof.retouch!.goal;
+  const keys = [proof, goal].flatMap((plan) => plan.slots.map((s) => imageKey(plan, s)));
+  const stable = JSON.stringify(keys).replace(/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}/gi, 'uuid');
+  return createHash('sha256').update(stable).digest('hex');
+}
 
 const observed: SampleProfile = {
   version: 1,
@@ -1090,12 +1109,57 @@ describe('a single product in colored low light', () => {
   };
   const versions = (p: CommercePlan) => p.slots.map((s) => s.shoot?.styling?.version);
 
+  it('retains the v14 paid cameras, sample proof and lens instructions byte for byte', () => {
+    const proof = savedStudio(automatic(), 14);
+    expect(versions(proof.retouch!.goal)).toEqual([14, 3, 14]);
+    expect(studioDigest(proof)).toBe('de5c21662445b69a9086bd36135b61766ec59afcd9da0f2c33e6f188fa74e83c');
+  });
+
+  it.each(['balanced', 'vertical'] as const)(
+    'keeps the camera correction conditional on tall upright vessels for %s photos',
+    (axis) => {
+      const d = automatic();
+      d.photos[0]!.report!.profile.geometry!.axis = axis;
+      const order = completed(d);
+      const g = order.retouch!.goal;
+      expect(g.editor!.direction!.perspective).toBe(2);
+      expect(g.slots.map((slot) => slot.shoot!.perspective)).toEqual([
+        axis === 'vertical' ? 1 : undefined,
+        undefined,
+        undefined,
+      ]);
+      const [hero, study, context] = rendered(g);
+      const cover = rendered(order)[0]!;
+      expect(cover).toContain('不为盖面标记抬高相机');
+      expect(cover).not.toContain('保留轮廓、部件、原色、标签');
+      for (const text of [hero!, context!, cover]) {
+        expect(text.split('口沿高度')).toHaveLength(2);
+        expect(text).toContain('高大于宽');
+        expect(text).toContain('侧壁清楚');
+        expect(text).toContain('十分之一');
+        expect(text).toContain('其他商品保持实拍姿态');
+        expect(text).toContain('没有锁定取景距离');
+        expect(text).not.toMatch(/舍弃样片|仅在已有外观证据允许时调整视角|磨损和原标识逐项/);
+      }
+      expect(study).not.toContain('口沿高度');
+      const adopted = applyRetouch(order, {
+        taskId: order.id,
+        revision: 1,
+        generationId: order.selections[0]!.generationId,
+        selectionVersion: 1,
+      });
+      expect(rendered(adopted)[0]).toBe(cover);
+      expect(rendered(adopted)[2]).toBe(context);
+      expect(adopted.slots[2]!.referenceIds).toEqual(g.slots[2]!.referenceIds);
+    },
+  );
+
   it('rotates the physical sets and lights early without moving the study or borrowing a new view', () => {
     const d = automatic();
     const order = buildPlan(d);
     const p = order.retouch!.goal;
-    expect(p.editor!.direction!.styling).toBe(14);
-    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(p.editor!.direction!.styling).toBe(15);
+    expect(versions(p)).toEqual([15, 3, 15]);
     expect(order.retouch!.guideSlotIds).not.toContain(p.slots[2]!.id);
     expect(studioRoom(p.slots[1]!.shoot)).toBeUndefined();
     const old = structuredClone(p);
@@ -1104,7 +1168,7 @@ describe('a single product in colored low light', () => {
     expect(rendered(p)[1]).toBe(rendered(old)[1]);
     expect(p.slots.map((s) => s.shoot?.perspective)).toEqual(old.slots.map((s) => s.shoot?.perspective));
     const forged = structuredClone(p);
-    forged.slots[1]!.shoot!.styling!.version = 14;
+    forged.slots[1]!.shoot!.styling!.version = 15;
     expect(studioRoom(forged.slots[1]!.shoot)).toBeUndefined();
     expect(commercePlanSchema.safeParse(forged).success).toBe(false);
     for (const i of [0, 2]) {
@@ -1138,7 +1202,7 @@ describe('a single product in colored low light', () => {
     });
     const order = completed(d);
     const p = order.retouch!.goal;
-    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(versions(p)).toEqual([15, 3, 15]);
     expect(order.retouch!.guideSlotIds).not.toContain(p.slots[2]!.id);
     for (const i of [0, 2]) {
       expect(rendered(p)[i]).toContain('绿');
@@ -1151,12 +1215,12 @@ describe('a single product in colored low light', () => {
     const task = completed(d);
     const p = task.retouch!.goal;
     const edit = fromTask(task, 'adjust');
-    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(versions(p)).toEqual([15, 3, 15]);
     expect(buildPlan(edit).retouch!.goal.slots).toEqual(p.slots);
     expect(chargeableSlots(edit, buildPlan(edit))).toEqual([]);
     edit.set.edits.compact[2] = '改用白色背景和柔光';
     const next = buildPlan(edit);
-    expect(versions(next.retouch!.goal)).toEqual([14, 3, undefined]);
+    expect(versions(next.retouch!.goal)).toEqual([15, 3, undefined]);
     expect(next.retouch!.goal.slots[2]!.shoot!.source).toBe('custom');
     expect(rendered(next.retouch!.goal)[2]).toContain('白色背景和柔光');
     expect(chargeableSlots(edit, next)).toEqual([]);
@@ -1179,7 +1243,7 @@ describe('a single product in colored low light', () => {
   it('does not reinterpret a directed frame, uncertain view or an unlit product', () => {
     const d = automatic();
     const p = buildPlan(d).retouch!.goal;
-    expect(versions(p)).toEqual([14, 3, 14]);
+    expect(versions(p)).toEqual([15, 3, 15]);
     for (const patch of [
       { edgeColors: [] },
       { edgeColors: undefined },
@@ -1193,7 +1257,7 @@ describe('a single product in colored low light', () => {
       const form = automatic();
       Object.assign(form.photos[0]!.report!.profile, patch);
       if (patch.clarity === 'limited') expect(() => buildPlan(form)).toThrow(/单独美化/);
-      else expect(buildPlan(form).retouch!.goal.editor!.direction!.styling).not.toBe(14);
+      else expect(buildPlan(form).retouch!.goal.editor!.direction!.styling).not.toBe(15);
     }
     for (const key of [
       'manual',
@@ -1248,7 +1312,7 @@ describe('a single product in colored low light', () => {
         default:
           Object.assign(g.brief, { [key]: '遵循样图' });
       }
-      expect(planShot(g, g.slots[0]!, 0).styling?.version, key).not.toBe(14);
+      expect(planShot(g, g.slots[0]!, 0).styling?.version, key).not.toBe(15);
     }
   });
   it('gives both visible sets a different family from the last purchase, ahead of older history', () => {
@@ -1275,7 +1339,7 @@ describe('a single product in colored low light', () => {
     const seen = new Set<number>();
     for (const child of splitProducts(d)) {
       const g = buildPlan(child).retouch!.goal;
-      expect(versions(g)).toEqual([14, 3, 14]);
+      expect(versions(g)).toEqual([15, 3, 15]);
       const ns = [g.slots[0]!.shoot!.environment, g.slots[2]!.shoot!.environment];
       expect(sceneFamilies[ns[0]!]).not.toBe(sceneFamilies[ns[1]!]);
       for (const n of ns) {

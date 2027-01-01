@@ -574,7 +574,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     const freshEdition = directed
       ? 13
       : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
-        ? 14
+        ? 15
         : 12;
     const initialStudio = automaticSet ? (freshStudio(draft) ? freshEdition : 5) : 3;
     const archivedStudio =

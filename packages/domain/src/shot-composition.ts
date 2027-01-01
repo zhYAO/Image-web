@@ -1,5 +1,11 @@
 import type { CommerceSlot } from './commerce';
-import { usesRoomSeries, usesStagedCover, type ShotDesign, type StudyArea } from './commerce-direction';
+import {
+  isNightEdition,
+  usesRoomSeries,
+  usesStagedCover,
+  type ShotDesign,
+  type StudyArea,
+} from './commerce-direction';
 
 type Stage = NonNullable<ShotDesign['staging']>;
 type Kind = Stage['kind'];
@@ -458,7 +464,7 @@ export function composeFrame(
     { kind } = stage;
   const { text, positive, specific, preserve, explicit, cue } = options;
   const series = usesRoomSeries(shot.styling?.version);
-  const nightSet = shot.styling?.version === 14;
+  const nightSet = isNightEdition(shot.styling?.version);
   const stagedCover = usesStagedCover(shot.styling?.version) && kind === 'signature';
   const lock = cameraConstraints(text);
   // Four roles recur every fourth clone. Advance one camera when the
