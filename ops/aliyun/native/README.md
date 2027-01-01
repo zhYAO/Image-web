@@ -38,6 +38,10 @@ bash ops/aliyun/native/package.sh /private/tmp/zimage-native.tar.gz
 
 安装脚本只给 API 进程加 `--expose-gc`。单张绘制的预估内存不足时，如果主机仍能保留 225 MiB 且进程内差额不超过 64 MiB，可释放闲置缓存并请求一次回收。全进程两次回收间隔至少 2 秒。随后重新读取宿主和本单元实际占用，不扣减页缓存。如果仍放不下则返回可重试的 503。拼长图、上传解码和工作进程沿用各自的保护。回收不能保证任意尺寸可用。
 
+API 关闭已校验的存储对象时，尝试释放该文件的干净缓存页。安装时检查系统自带的 [GNU dd](https://www.gnu.org/software/coreutils/manual/coreutils.pdf#page=131)，仅在支持 `iflag=nocache count=0` 时设置 `ZIMAGE_NATIVE_FILE_ADVICE=1`。子进程仅使用继承的文件描述符，不传用户路径、凭据或输出文件。此操作不会删除对象、改变文件内容或清理整机缓存。工作进程默认关闭该功能。
+
+单个 API 进程同时最多运行一个回收任务，包含排队在内最多 16 个。子进程限时 160 毫秒，单个文件最多等待 200 毫秒。在工具不可用、队列满、统计异常、单元余量不足或宿主无法再留出 225 MiB 时跳过。关闭文件本身的错误仍正常传递。若实际运行环境无法回收文件页，连续读取多批图片后仍可能触发 503。排查时核对 `memory.current`、`memory.stat` 中的 `anon` 和 `file` 以及 `memory.events`，不要手动扣除文件页来放宽解码限制。
+
 验收要在连续生图后从原任务重复打开首图、穿搭图和三图套系，校验浏览器预览、下载的 PNG 及 ZIP 内容和余额。若遇 503，先区分图片处理容量与原文件传输超时，再核对对应服务的 `memory.current`、`memory.stat`、`memory.events` 和 `NRestarts`。只重读已完成图片，不重新下单。
 
 ## 可选的大图观察工具

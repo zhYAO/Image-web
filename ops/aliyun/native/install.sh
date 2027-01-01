@@ -55,8 +55,16 @@ fi
 "${base[@]}" -p "EnvironmentFile=$etc/runtime.env" "$node" scripts/native-admin.mjs check
 
 unit() {
-  local suffix=$1 program=$2 heap=$3 max=$4 render_flags=''
-  if [[ -z "$suffix" ]]; then render_flags='--expose-gc'; fi
+  local suffix=$1 program=$2 heap=$3 max=$4 render_flags='' file_advice=0
+  if [[ -z "$suffix" ]]; then
+    render_flags='--expose-gc'
+    # Only use the system GNU tool, never PATH or an uploaded program.
+    if [[ -f /usr/bin/dd && -x /usr/bin/dd && ! -L /usr/bin/dd &&
+          "$(stat -c '%u:%a' /usr/bin/dd)" == 0:755 ]] &&
+       "${base[@]}" /usr/bin/dd if=server.js iflag=nocache count=0 status=none; then
+      file_advice=1
+    fi
+  fi
   local target="/etc/systemd/system/$name$suffix.service"
   if [[ -e "$target" ]]; then grep -Fqx "# Managed by ZImage native $name" "$target"; fi
   test ! -L "$target"
@@ -81,6 +89,7 @@ EnvironmentFile=$root/current-id.env
 Environment=ZIMAGE_NATIVE_PYTHON=/usr/bin/python3
 Environment=ZIMAGE_NATIVE_DJPEG=$decoder
 Environment=ZIMAGE_NATIVE_API_MIB=$max
+Environment=ZIMAGE_NATIVE_FILE_ADVICE=$file_advice
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
 ExecStart=$node $render_flags --max-old-space-size=$heap --max-semi-space-size=4 $program
 SuccessExitStatus=143

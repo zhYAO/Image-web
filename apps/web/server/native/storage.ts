@@ -7,7 +7,7 @@ import {
 import { constants } from "node:fs";
 import { mkdir, open, unlink } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { Readable } from "node:stream";
+import { closeStoredObject, storedObjectStream } from "./storage-file";
 import { service, transaction } from "./database";
 import { nativeOrigin, nativeSecret } from "./settings";
 
@@ -51,7 +51,7 @@ async function persist(id: string, bytes: Uint8Array) {
     await handle.writeFile(bytes);
     await handle.sync();
   } finally {
-    await handle.close();
+    await closeStoredObject(handle);
   }
   const parent = await open(directory, "r");
   try {
@@ -142,7 +142,9 @@ export async function serveAsset(id: string, request: Request) {
     !timingSafeEqual(Buffer.from(proof), Buffer.from(signature(id, expires)))
   )
     return rejected();
+  let body: ReadableStream<Uint8Array> | undefined;
   try {
+    request.signal.throwIfAborted();
     const { rows } = await transaction(service, (db) =>
       db.query<Stored>(
         "select id,name,metadata from storage.objects o where id=$1 and storage.can_read(o)",
@@ -152,9 +154,7 @@ export async function serveAsset(id: string, request: Request) {
     const row = rows[0];
     if (!row) return rejected();
     const file = await openStored(row);
-    const body = Readable.toWeb(
-      file.createReadStream({ signal: request.signal }),
-    ) as ReadableStream<Uint8Array>;
+    body = await storedObjectStream(file, request.signal);
     return new Response(body, {
       headers: {
         ...headers,
@@ -163,6 +163,7 @@ export async function serveAsset(id: string, request: Request) {
       },
     });
   } catch {
+    await body?.cancel().catch(() => undefined);
     return Response.json(
       {
         code: "network",
@@ -297,7 +298,7 @@ export function nativeBucket(bucket: string) {
               error: null,
             };
           } finally {
-            await file.close();
+            await closeStoredObject(file);
           }
         } catch (error) {
           return (error as NodeJS.ErrnoException).code === "ENOENT"
@@ -336,9 +337,7 @@ export function nativeBucket(bucket: string) {
           try {
             const { file } = await load();
             return {
-              data: Readable.toWeb(
-                file.createReadStream({ signal: context?.signal }),
-              ),
+              data: await storedObjectStream(file, context?.signal),
               error: null,
             };
           } catch {
