@@ -116,9 +116,10 @@ export function compileCommerceSlot(
     const guide = slot.retouch.referenceId;
     const material = {...brief,productReferenceIds:brief.productReferenceIds.filter(id=>id!==guide)};
     const direct = {...slot,referenceIds:slot.referenceIds.filter(id=>id!==guide)};
-    const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel) :
+    const sample = slots.find(s=>s.retouch?.kind==='sample');
+    const photo = apparel?.presentation ? compileGarmentPhoto(material,slot,apparel,sample) :
       compileDesignedShot(material,direct,slots);
-    const cover = slots.find(s=>s.retouch?.kind==='sample')?.shoot;
+    const cover = sample?.shoot;
     if (!apparel && slot.shoot && usesCoverProjection(slot.shoot, cover))
       return checkLength([
         '两张照片是同一件商品。第1张实拍核对商品身份、结构、数量、色泽、标识和磨损。第2张只用于核对机位与比例。保持第2张的水平视线、外轮廓宽高比、底宽、上沿窄度和部件朝向，不折中两个拍摄角度。',

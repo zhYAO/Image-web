@@ -170,6 +170,27 @@ export const frontButtons =
 export const frontCuffs =
   '按画面左右逐侧核对卷边。沿每只袖子找到各自的折线，先看接缝和布边，再看折线外实际露出的色纹。若露出反面，原袖面花纹止于折线。仍露正面就保留那里的实拍纹样。按本侧宽度、层数与露面还原，不照搬另一侧。阴影、拼接和内搭不当作翻边。未翻折的袖缘保持原样。';
 
+// Wrist height and the visible side of a fold are independent of sleeve
+// length. The product and wearer need different ways to preserve a bend.
+export function wornFront(model: boolean, placket?: WornDetails['placket']) {
+  return (
+    (model ? '穿搭正面，以第1张穿搭实拍定位。' : '正面空衣。') +
+    (placket
+      ? opening[placket]
+      : '先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭处按原宽留空，部分扣合处只在原扣位相接。闭合段不打开。') +
+    (placket === 'closed'
+      ? ''
+      : model
+        ? '有内搭时留在原开口后方。'
+        : '移走内搭后仍按原开口宽度露出衣内暗面。') +
+    '逐侧找到手腕与袖缘的交界，固定该袖端相对腰线的高度、肘部弯向和卷边宽度。' +
+    (model ? '弯臂的手腕仍在原位，不新增遮挡。' : '弯曲的空袖用隐形内撑定形，不垂直拉长。') +
+    '两袖沿各自的折线分开看。先还原画面左端翻出的布面，再独立还原右端。露出反面的地方按本侧里色和底纹收边，正面的花纹停在折线。仍露正面的一侧保留原花纹。未翻折、原本伸直或看不到袖缘的部分照实保留。' +
+    '沿每条襟边从上到下一一对准原扣位，原间距不变。单侧一列就只留这一列，另一边照实留扣眼。确有双排才保留双排。' +
+    '在前片外侧分两处核对胸口和腰间。可见的袋盖、袋扣留在各自接缝，不并入门襟。遮住的位置不补对称。'
+  );
+}
+
 function front(d: WornDetails | undefined, w: Wear) {
   if (!d?.placket && w.pose !== 'front') return;
   const intro = d?.placket

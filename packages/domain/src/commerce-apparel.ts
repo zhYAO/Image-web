@@ -103,7 +103,8 @@ export function hiddenCuff(details?: WornDetails) {
 // 25 refines unmarked front proofs without changing saved directions.
 // 26 preserves the position of visible buttons independently on each edge.
 // 27 traces sleeve surfaces and occlusion on each side of a worn garment.
-export const GARMENT_PHOTO_VERSION = 27;
+// 28 follows the photographed wrists and pocket rows on an automatic front cover.
+export const GARMENT_PHOTO_VERSION = 28;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -133,6 +134,7 @@ export const garmentPresentationSchema = z
       24,
       25,
       26,
+      27,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),

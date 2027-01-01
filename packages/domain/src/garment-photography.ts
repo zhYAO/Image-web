@@ -1,5 +1,5 @@
 import { affirmative, garmentKind } from './garment-kind';
-import { frontButtons, frontCuffs, onlyWhole, visibleWear } from './garment-worn';
+import { frontButtons, frontCuffs, onlyWhole, visibleWear, wornFront } from './garment-worn';
 export { garmentKind } from './garment-kind';
 import type { RetouchEdition } from './commerce-retouch';
 import {
@@ -1146,26 +1146,35 @@ function restyle(
 // Explicit styling and complex cuts stay on the full restoration path.
 const specialFront =
   /腰带|系带|束带|披肩|斗篷|围巾|大衣|风衣|开衫|斜襟|斜门|偏襟|双排扣|不对称|斜裁|抽绳|高低摆|拖尾|开[叉衩]|套装|拉链|连帽|裹身|侧拍|按原姿态|手臂|双臂|卷袖|翻袖|袖口|敞开|不扣|合上|闭合|扣(?:好|上|合|紧)|解开|提裙|提起|扬起|飘起|\b(?:belt\w*|sash|cape|shawl|scarf|trench|overcoat|long coat|cardigan|asymmetr\w*|double[- ]breasted|split|slit|train|wrap|hood\w*|zip\w*|suit|cuffs?|arms?|button\w*|unbutton\w*|open|closed|fasten\w*|lift\w*)\b/iu;
-function frontProof(p: GarmentPresentation, frame: ReturnType<typeof garmentFrame>, facts: string) {
+function frontProof(
+  p: GarmentPresentation,
+  frame: ReturnType<typeof garmentFrame>,
+  facts: string,
+  model = false,
+) {
   const source = p.inputs[0];
+  const anchored = p.version >= 28 && frame.pose === 'front' && !!frame.wear?.traceCuffs;
+  if (model && !anchored) return;
   if (
     p.inputs.length !== 1 ||
     !source?.onBody ||
     source.view !== 'front' ||
     source.extract ||
-    source.wornDetails ||
-    frame.setup?.support !== 'volume' ||
-    frame.support !== 'volume' ||
-    frame.setup.wrap ||
-    frame.setup.belt ||
-    frame.setup.trousers ||
+    (source.wornDetails && !(anchored && source.wornDetails.placket && !source.wornDetails.hemLifted)) ||
+    (model
+      ? frame.support !== 'model'
+      : frame.setup?.support !== 'volume' ||
+        frame.support !== 'volume' ||
+        frame.setup.wrap ||
+        frame.setup.belt ||
+        frame.setup.trousers ||
+        frame.background !== whiteHeroBackground) ||
     frame.layers ||
     frame.locked ||
     frame.motion ||
     frame.macro ||
     frame.cutout ||
     frame.oblique ||
-    frame.background !== whiteHeroBackground ||
     ornament.test(facts) ||
     specialFront.test(facts)
   )
@@ -1177,13 +1186,13 @@ function frontProof(p: GarmentPresentation, frame: ReturnType<typeof garmentFram
     frame.sleeve !== 'short' &&
     frame.sleeve !== 'pose'
   )
-    return (
-      '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。' +
-      (p.version >= 26 ? frontButtons : '逐边数清可见明扣与扣眼，分清袋扣和门襟扣。') +
-      (frame.wear?.traceCuffs
-        ? frontCuffs
-        : '按画面左右逐侧看卷边。保留每侧自己的翻折宽度与层数，露出正面花纹的一侧保留原花纹，露出反面的一侧才显里色。未翻折处保持原样。')
-    );
+    return anchored
+      ? wornFront(model, source.wornDetails?.placket)
+      : '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。' +
+          (p.version >= 26 ? frontButtons : '逐边数清可见明扣与扣眼，分清袋扣和门襟扣。') +
+          (frame.wear?.traceCuffs
+            ? frontCuffs
+            : '按画面左右逐侧看卷边。保留每侧自己的翻折宽度与层数，露出正面花纹的一侧保留原花纹，露出反面的一侧才显里色。未翻折处保持原样。');
   if (
     frame.pose === 'settle' &&
     frame.hem === 'natural' &&
@@ -1193,7 +1202,12 @@ function frontProof(p: GarmentPresentation, frame: ReturnType<typeof garmentFram
     return '正面空裙，无风静止。以腰线中点为轴竖直垂放。放下原片中暂时被提起的裙边，两侧最外层都落到裙脚。每侧从腰线顺重力向下，侧缘与底边相接形成连续的落边。把多余裙量收进柔软的纵向褶皱，保留原裙长、宽度、交叠与各层真实层差。薄纱透光处仍是面料。';
 }
 
-export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, apparel: CommerceApparel) {
+export function compileGarmentPhoto(
+  brief: CommerceBrief,
+  slot: CommerceSlot,
+  apparel: CommerceApparel,
+  cover?: CommerceSlot,
+) {
   const p = apparel.presentation!;
   const mod = apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
   if (!mod || mod.kind !== 'ai') throw Error('请检查服装模块与画面顺序。');
@@ -1217,6 +1231,17 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     !edit &&
     !brief.visualStrategy &&
     frontProof(p, frame, product);
+  const wornCompanion =
+    p.version >= 28 &&
+    mod.id === 'outfit' &&
+    slot.retouch?.kind === 'guide' &&
+    cover?.retouch?.kind === 'sample' &&
+    !cover.retouch.neutral &&
+    !cover.instruction.trim() &&
+    apparel.modules.some((m) => m.kind === 'ai' && m.id === 'hero' && m.slotId === cover.id) &&
+    !edit &&
+    !brief.visualStrategy &&
+    frontProof(p, frame, product, true);
   const restoration =
     frame.setup && restorePanels(frame.setup, p, product, frame.unrolled, frame.preserveLegs, frame.pose);
   const evidence =
@@ -1380,6 +1405,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
     !garmentStructureConfirmed(p.inputs[structure]!);
   return [
     front ||
+      wornCompanion ||
       (frame.wear
         ? frame.wear.directions
         : p.version >= 22 && visibleOutline(frame.pose, onModel, frame.sleeve === 'pose', p.version)),
@@ -1434,6 +1460,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       frame.sleeve !== 'pose' &&
       !frame.wear?.side &&
       !frame.wear?.hasCuffs &&
+      !wornCompanion &&
       '所选面朝向镜头，人物自然站立，双手、头发和配饰避开关键结构与纹样，不用新搭配遮住原物。',
     p.version >= 18 &&
       frame.worn &&

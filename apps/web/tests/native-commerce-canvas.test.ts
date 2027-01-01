@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe("native paid canvas selection", () => {
-  it.each([20, 21, 22, 23, 24, 25, 26, 27])(
+  it.each([20, 21, 22, 23, 24, 25, 26, 27, 28])(
     "keeps the paid portrait canvas for v%i",
     async (version) => {
       records({
@@ -92,7 +92,7 @@ describe("native paid canvas selection", () => {
   });
   it.each([
     { presentation: { version: 19 } },
-    { presentation: { version: 28 } },
+    { presentation: { version: 29 } },
     { logoReferenceId: "brand" },
     { modules: [{ kind: "ai", slotId: "other" }] },
     { modules: [{ kind: "copy", slotId: "slot" }] },
