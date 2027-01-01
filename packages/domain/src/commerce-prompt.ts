@@ -125,6 +125,11 @@ export function compileCommerceSlot(
           ? '在'+roomName(slot.shoot.environment,true,cover.styling.version === 12)+'重新布景与布光，画面中必须看得见上述新场地的特征。第2张的背景、台面、摆位和阴影全部舍弃。机身保持水平，只后移相机。将实物轮廓等比缩小，逐一核对上沿、腰身和底部相对总高的宽度，不能把实物拉长或收细。只拍一件，不拼贴。'
           : '按本张要求重新布景与布光，只后移相机扩大景别，不升高机位。舍弃第2张的背景、台面、构图、摆位和阴影。只拍一件商品，不拼贴。',
       ].join('\n'),slot.role);
+    if (!apparel && slot.shoot?.styling?.version === 13)
+      return checkLength([
+        '保留第1张实拍中指定的商品、可见面和朝向。第'+(slot.referenceIds.indexOf(guide)+1)+'张仅对照商品本身的色泽和材质。舍弃参考图中的背景、承托面、位置和大小，拉远镜头另拍。',
+        photo,
+      ].join('\n'),slot.role);
     if (!apparel && (slot.shoot?.styling?.version ?? 0) >= 2)
       return checkLength([photo,
         '第'+(slot.referenceIds.indexOf(guide)+1)+'张是已确认的美化图，仅比较商品表面受光与整洁度，忽略它的环境和构图。只从实拍核对结构、数量、标识和磨损。'

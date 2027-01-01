@@ -650,6 +650,13 @@ export function composeFrame(
         focus ||= '原有配色分界与投影';
         break;
       case 'study':
+        if (shot.styling?.version === 13) {
+          place('实物重心在画面' + side + '下方的三分线交点');
+          size('完整实物的长边不到一半，约占画幅四成');
+          add('贴地长投影伸向另一侧的大片净空，实物从头到尾清晰，不在画面正中');
+          focus ||= '可见部件的色差、边界与整体投影';
+          break;
+        }
         place('主体在' + side + '半幅');
         size('完整轮廓占画幅约六成');
         add(whole ? '保留两端和外缘，使用掠光呈现可见结构' : '全貌清晰，强调相邻部位与外缘');

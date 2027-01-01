@@ -155,6 +155,7 @@ const purposes: Record<Subject, string> = {
   packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
 };
 export function studioName(environment: number, style: Styling) {
+  if (style.version === 13) return environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
   if (style.version === 7 || usesRoomSeries(style.version))
     return roomName(environment, usesRoomSeries(style.version), style.version === 12);
@@ -312,6 +313,23 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
     style.version >= 2 && style.subject === 'footwear'
       ? '保留实拍中鞋面、鞋带与边缘的相对位置和磨损，按选定朝向和数量陈列，不展现未拍到的底纹'
       : purposes[style.subject];
+  if (style.version === 13 && shot.photo) {
+    const colors = coverColors[shot.photo.tone];
+    const arc = shot.environment % 2;
+    return {
+      name: studioName(shot.environment, style),
+      scene:
+        (arc ? '一整片无缝背景形成宽弧形亮区，渐暗到远端' : '斜向明暗分界横贯整片背景，实物完整落在亮区') +
+        '。用' +
+        colors[shot.environment % colors.length] +
+        '分出明暗层次，颜色只施于背景。' +
+        subject,
+      surface: arc
+        ? '连续弯向远处的细磨砂地面，四边无台沿和接缝'
+        : '无边界的平滑哑面地面，延伸到画幅以外，地平线不可见',
+      lighting: '低角度斜侧光形成一道清晰的长投影，近处少量补光分开各部件，保留实物原色',
+    };
+  }
   if (style.version === 8)
     return { name: studioName(shot.environment, style), surface, ...studioDetail(shot) };
   if ((style.version === 7 || usesRoomSeries(style.version)) && shot.photo && !graphic)

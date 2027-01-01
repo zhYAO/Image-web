@@ -15,6 +15,8 @@ import {
   garmentShotReferences,
   hasSizing,
   productSetPlan,
+  productOrientation,
+  studioBase,
   commerceImageInputs,
   compileCommerceSlot,
   retouchPreview,
@@ -564,7 +566,11 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     // A mode change on an existing direct order is not a new shoot.
     // Unversioned direct orders may still opt into the established V5 proof.
     const first = draft.retouchMode === 'first';
-    const initialStudio = automaticSet ? (freshStudio(draft) ? 12 : 5) : 3;
+    const directed =
+      draft.creativeMain !== false &&
+      ((draft.orientation && draft.orientation !== 'auto') ||
+        productOrientation(plan.brief.description ?? ''));
+    const initialStudio = automaticSet ? (freshStudio(draft) ? (directed ? 13 : 12) : 5) : 3;
     const archivedStudio =
       (!first && (previous?.styling ?? 0) >= 7) ||
       (draft.retouchMode === 'reference' && previous?.styling === 6)
@@ -596,7 +602,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         tool === 'product-set' && cameraVersion === 4
           ? previous
             ? previous.perspective
-            : initialStudio === 12
+            : studioBase(initialStudio) === 12
               ? inputs.length === 1 && inputs[0]?.profile?.upperArc && !inputs[0]?.region
                 ? 3
                 : 2
@@ -619,7 +625,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     const direction = plan.editor.direction;
     plan.slots.forEach((slot, i) => {
       slot.shoot = planShot(plan, slot, i);
-      if (direction.styling !== 12 || slot.shoot.styling?.version !== 8) return;
+      if (studioBase(direction.styling) !== 12 || slot.shoot.styling?.version !== 8) return;
       // Adjusting an existing order never consults a newer observation.
       // Preserve the paid detail when a different slot is edited.
       let shift;

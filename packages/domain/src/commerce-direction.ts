@@ -104,7 +104,14 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+
+// A direction is the recipe for the set. A slot records the camera it
+// actually uses. V13 reuses V12 except for a direction-bound whole study.
+// Never count that study as a room, a macro, or a new source of perspective.
+export function studioBase(version?: z.infer<typeof studioEdition>) {
+  return version === 13 ? 12 : version;
+}
 
 export function usesStagedCover(version?: number): version is 10 | 11 | 12 {
   return version === 10 || version === 11 || version === 12;

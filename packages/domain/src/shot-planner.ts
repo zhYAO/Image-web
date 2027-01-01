@@ -2,6 +2,7 @@ import { sceneFamilies } from './product-environment';
 import type { CommercePlan, CommerceSlot } from './commerce';
 import {
   physicalSet,
+  studioBase,
   usesRoomSeries,
   usesStagedCover,
   type DirectionPlan,
@@ -513,6 +514,27 @@ const restrictedView =
 const preservePose =
   /平放|横放|横躺|放倒|躺放|倒放|平铺|按原角度|原姿态|保持原图|只换底|只换背景|flat[- ]?lay|lying (?:flat|down)|horizontal(?:ly)?|on its side/iu;
 
+// A busy source can identify a single item, e.g. by its direction in a
+// group. Remove only source selectors, never free-form lighting or
+// placement requests. This normalization is not sent to the provider.
+function allowsWholeStudy(text: string) {
+  const words = cameraClauses(text.normalize('NFKC'));
+  if (Object.values(cameraConstraints(words)).some(Boolean) || noProps.test(words)) return false;
+  const location = words
+    .replace(
+      /(?:鞋头|鞋尖|壶嘴|杯柄|把手|接口)\s*(?:朝向?|向|在|位于)\s*(?:画面)?(?:左|右)(?:侧|边|方)?/gu,
+      '',
+    )
+    .replace(/(?:只取|仅取|选取)(?:前排|后排|中间|中央|左边|右边|左侧|右侧|最前|最右|最左)+/gu, '')
+    .replace(/保留(?=磨损|使用痕迹|旧痕|鞋带|划痕|污渍|磨痕)/gu, '');
+  return (
+    freeLocation(location) &&
+    !/背景|台面|展台|[光影]|照明|反射|留空|局部|满幅|占满|填满|特写|近拍|裁[剪切]|镜头|主体位|海边|室[外内]|[上下左右]角|靠[上下]|画面[左右中]|(?:浅|深|亮|暗)调|\b(?:desk|frame|shadow\w*|backlit|backlight|crop\w*|macro|close[- ]?up|studio|close shot|outdoors?|indoors?)\b/iu.test(
+      location,
+    )
+  );
+}
+
 const levelElevation =
   '重拍同一可见面的立面，舍弃原片的俯拍透视。先把相机降低到实物上缘高度，水平中长焦，竖轴找正。改变占幅只调整距离。仅当实物为直立容器，顶面的投影应窄到近似一条横线，高度不超过口沿宽度的十分之一，上表面细节因视点降低自然隐去。保留原来的盖体厚度、侧面开合件和手柄朝向，底部浅弧与上缘同轴。其他形态沿实拍可见面保留姿态。按实物核对宽高比、腰身曲线和底宽，底缘落地，接触阴影从底缘生根。';
 
@@ -523,6 +545,7 @@ const reprojection =
 // stable module name means moving a module cannot reshuffle another plan.
 export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): ShotDesign {
   const d = plan.editor!.direction!;
+  const edition = studioBase(d.styling);
   const referencePosition = d.referencePositions?.[slot.referenceIds.at(-1)!];
   const index = slot.module ? DETAIL_MODULES.indexOf(slot.module) : (referencePosition ?? i);
   const source = sourceFor(plan, d, slot, index);
@@ -566,7 +589,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (sharedScene
       ? sceneVariant
       : varied && (plan.scene === 'product-set' || d.sampleScene)
-        ? sequenceOf(variant, d.avoidScenes!, 5, usesRoomSeries(d.styling))[index]!
+        ? sequenceOf(variant, d.avoidScenes!, 5, usesRoomSeries(edition))[index]!
         : (variant + index * 5) % 16);
   const styled = plan.scene === 'clone' && hasCamera && source === 'style' && !cameraLock.test(text);
   // Rotate the role of a successful style composition across shoots.
@@ -606,7 +629,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
   // Later editions start at V5. Each change applies only to its own
   // resolved shot. Fallback frames retain their original camera.
   const studio = (d.styling ?? 0) >= 6 ? 5 : d.styling;
-  const series = usesRoomSeries(d.styling);
+  const series = usesRoomSeries(edition);
   const handle = series && (d.orientation === 'handle-left' || d.orientation === 'handle-right');
   const freeFrame =
     !slot.instruction.trim() &&
@@ -621,7 +644,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     !lockedNight &&
     photo?.clarity === 'usable' &&
     (photo.geometry?.axis !== 'diagonal' ||
-      (d.styling === 12 && !photo.geometry.busy && !product[0]?.view && d.orientation === 'auto')) &&
+      (edition === 12 && !photo.geometry.busy && !product[0]?.view && d.orientation === 'auto')) &&
     product.length === 1 &&
     !product[0]?.region &&
     product[0]?.role === 'primary' &&
@@ -720,7 +743,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     // could equally be a bottle or shoe photographed at an angle. Only
     // release the inferred axis on an otherwise unconstrained new cover.
     const autoDiagonal =
-      d.styling === 12 && kind === 'signature' && !frame.userFrame && frame.expectedAxis === 'vertical';
+      edition === 12 && kind === 'signature' && !frame.userFrame && frame.expectedAxis === 'vertical';
     if (
       !frame.macro &&
       (!frame.userFrame || handleOnly) &&
@@ -730,7 +753,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
       // V10/11 upgraded just the cover. V12 binds the material and structure
       // in the wide and negative-space views too. Studies stay independent.
       styling.version =
-        d.styling === 12 || (usesStagedCover(d.styling) && kind === 'signature') ? d.styling : series ? 9 : 7;
+        edition === 12 || (usesStagedCover(edition) && kind === 'signature') ? edition : series ? 9 : 7;
       // A shared horizon is a camera decision. Never infer a hidden face,
       // rotate a flat object or inherit the accepted cover's room.
       if (series) {
@@ -780,8 +803,33 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
     if (frame.macro && !frame.userFrame && !frame.view?.keepLight && !frame.view?.graphic) {
       styling.version = 8;
-      if (d.styling === 12 && d.studyShift) shot.composition = (composition + d.studyShift) % 16;
+      if (edition === 12 && d.studyShift) shot.composition = (composition + d.studyShift) % 16;
     }
+  }
+  // A selected landmark preserves the photographed side. It does not
+  // prescribe how far the camera is from the object. Recheck the whole
+  // frame here so a saved brief and a newly built one take the same path.
+  if (
+    d.styling === 13 &&
+    kind === 'study' &&
+    styling &&
+    singleSample &&
+    !camera &&
+    !ref &&
+    d.creativeMain &&
+    d.inputs.length === 1 &&
+    !product[0]?.view &&
+    (plan.editor?.mode === 'listing' || plan.editor?.mode === 'compact') &&
+    !d.edited.includes(slot.id) &&
+    d.override?.[slot.id] === undefined &&
+    !slot.instruction.trim() &&
+    !plan.brief.visualStrategy?.trim() &&
+    !plan.brief.facts?.trim() &&
+    allowsWholeStudy(text)
+  ) {
+    const f = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
+    if (f.orientation && !f.macro && !f.explicit && !f.view?.keepLight && !f.view?.fixed && !f.view?.graphic)
+      styling.version = 13;
   }
   if (d.styling === 6 && styling && kind === 'study') {
     const request = automaticDetailFrame(text);
@@ -1256,9 +1304,11 @@ function compileComposition(
       shot.styling.version >= 2 &&
       shot.styling.subject === 'footwear' &&
       /横躺|侧躺|侧放|lying on (?:its|the) side/iu.test(positiveClauses(constraints)) &&
-      (shot.styling.version >= 4
-        ? '侧躺静物。鞋头、鞋面、后跟和鞋底始终处在同一个侧滚角。沿鞋侧原有着地点布置短接触阴影。完整保留鞋带结、鞋眼、提环的位置和磨痕。鞋底与鞋面作为一个整体侧放，不在它下方再画一层平放的鞋底。'
-        : '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。'),
+      (shot.styling.version === 13
+        ? '鞋头、鞋面、后跟与鞋底保留原片的侧滚角，维持鞋带、鞋眼、提环和磨损位置。阴影从鞋侧原有着地点延伸。'
+        : shot.styling.version >= 4
+          ? '侧躺静物。鞋头、鞋面、后跟和鞋底始终处在同一个侧滚角。沿鞋侧原有着地点布置短接触阴影。完整保留鞋带结、鞋眼、提环的位置和磨痕。鞋底与鞋面作为一个整体侧放，不在它下方再画一层平放的鞋底。'
+          : '按原片侧躺，鞋头与鞋跟的方向、鞋面朝向和侧滚角都不变，实拍中接触地面的边仍接触承托面。不要扶正，不露出原片看不到的鞋底或另一面。'),
     orientation && '从观看者方向核对，' + orientation + '保持部件的相对位置，禁止翻转。',
     specific && '本张指定画面优先，' + JSON.stringify(specific),
     visual && !background && '本组拍摄要求，' + JSON.stringify(visual),
@@ -1280,6 +1330,8 @@ function compileComposition(
         : '重新布景。提取参考的主色、光源特征和明暗节奏，换用不同的背景结构。' +
           (view?.userFrame ? '服从指定取景。' : '舍弃参考的主体位置、大小与机位，以本张构图为准。') +
           (shot.views.length ? '参考中的主物及其配件都不得出现。' : '')),
+    shot.styling?.version === 13 &&
+      '保留拍摄方向和原来的承重面，只拉远拍摄距离。主体四周必须看见连续地面，按实物比例缩小整件，原图和参考图均不锁定主体大小。',
     !keepComposition &&
       !view?.fixed &&
       !view?.userFrame &&

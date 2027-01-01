@@ -6,6 +6,9 @@ import {
   shotCamera,
   sceneFamilies,
   studyArea,
+  studioRoom,
+  applyRetouch,
+  shotDesignSchema,
   studyShift,
   type StudyArea,
   type CommercePlan,
@@ -13,7 +16,7 @@ import {
 } from '@zimage/domain';
 import { draft, id, completed } from './workbench-fixtures';
 import { replanFromOriginals } from '@/features/commerce/workbench/replan';
-import { buildPlan, shootText } from '@/features/commerce/workbench/plans';
+import { buildPlan, shootText, imageKey } from '@/features/commerce/workbench/plans';
 import { allocateScenes, splitProducts } from '@/features/commerce/workbench/groups';
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
 import { chargeableSlots } from '@/features/commerce/workbench/billing';
@@ -1068,6 +1071,167 @@ describe('the last physical studio set', () => {
       expect(buildPlan(c).retouch!.goal.editor!.direction!.arrangement).toEqual(next);
       delete c.arrangement;
       expect(buildPlan(c).retouch!.goal.editor!.direction!.arrangement).toBeUndefined();
+    }
+  });
+});
+describe('direction-sensitive full studies', () => {
+  const subject = '只取前排中央横躺、鞋头朝画面右侧的一只棕色旧徒步鞋，保留磨损、鞋带和侧面细节。';
+  function anchored(mode: 'listing' | 'compact' = 'compact') {
+    const d = sample();
+    d.retouchMode = 'first';
+    d.set.mode = mode;
+    d.description = subject;
+    d.photos[0]!.report!.profile.geometry = { busy: true, axis: 'horizontal' };
+    return d;
+  }
+  it.each(['listing', 'compact'] as const)(
+    'keeps the selected item and reserves the low horizon study for the correct position in %s',
+    (mode) => {
+      const d = anchored(mode),
+        pos = mode === 'listing' ? 3 : 1;
+      const order = buildPlan(d);
+      const g = order.retouch!.goal;
+      const study = g.slots[pos]!.shoot!;
+      expect(g.editor!.direction!.styling).toBe(13);
+      expect(study.styling?.version).toBe(13);
+      expect(g.slots.filter((s) => s.shoot!.styling?.version === 13)).toHaveLength(1);
+      expect(study.staging?.kind).toBe('study');
+      expect(studyArea(study)).toBeUndefined();
+      expect(studioRoom(study)).toBeUndefined();
+      expect(camera(g, pos).macro).toBe(false);
+      expect(order.retouch?.guideSlotIds).toContain(g.slots[pos]!.id);
+      const text = rendered(g)[pos]!;
+      expect(text).toMatch(/完整入镜.*不到一半/);
+      expect(text).toContain('鞋头在画面右侧');
+      expect(text).toContain('侧滚角');
+      expect(text).toContain('长投影');
+      expect(text).not.toMatch(/六成|短接触阴影|台面|浅景深|一条清晰细节带|厚板|岩纹承托面|两端出框/);
+      expect(shootText(g, pos)).toContain('不到一半');
+      const accepted = applyRetouch(order, {
+        taskId: id(),
+        revision: 1,
+        generationId: id(),
+        selectionVersion: 1,
+        referenceId: id(),
+      });
+      expect(rendered(accepted)[pos]).toContain('舍弃参考图中的背景');
+      const old = structuredClone(g);
+      old.editor!.direction!.styling = 12;
+      // A saved plan is parsed by the API. Its key order differs from the
+      // transient object returned during construction.
+      old.slots.forEach((s, i) => (s.shoot = shotDesignSchema.parse(planShot(old, s, i))));
+      expect(rendered(old)[pos]).toContain('完整轮廓占画幅约六成');
+      expect(rendered(old).filter((_, i) => i !== pos)).toEqual(rendered(g).filter((_, i) => i !== pos));
+      expect(imageKey(g, g.slots[0]!)).toBe(imageKey(old, old.slots[0]!));
+      const stale = structuredClone(order);
+      stale.retouch!.goal.slots[pos]!.shoot = old.slots[pos]!.shoot;
+      expect(commercePlanSchema.safeParse(stale).success).toBe(false);
+    },
+  );
+  it('changes a confirmed handle study without transferring footwear cues, and freezes it on reopen', () => {
+    const d = anchored();
+    d.description = '釉面马克杯';
+    d.orientation = 'handle-left';
+    d.photos[0]!.report!.profile.geometry = { busy: false, axis: 'vertical' };
+    const order = completed(d),
+      g = order.retouch!.goal;
+    const text = rendered(g)[1]!;
+    expect(text).toContain('不到一半');
+    expect(text).toContain('杯柄在画面左侧');
+    expect(text).not.toMatch(/鞋|翻转商品|短接触阴影/);
+    const reopen = fromTask(order, 'adjust');
+    const same = buildPlan(reopen);
+    expect(same.retouch!.goal.slots).toEqual(g.slots);
+    expect(chargeableSlots(reopen, same)).toEqual([]);
+    reopen.set.mode = 'listing';
+    const expanded = buildPlan(reopen).retouch!.goal;
+    expect(expanded.slots.map((s) => s.shoot!.styling?.version === 13)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+  });
+  it('respects placement, lighting, location, frame size, angle, crop and hand-selected scenes', () => {
+    for (const cue of [
+      '商品在左边',
+      '只用自然光',
+      '保持柔光',
+      '不要阴影',
+      '正面拍摄',
+      '侧拍',
+      '靠窗拍',
+      '灰色背景',
+      '占画面七成',
+      '主体居中',
+      '暗调复古',
+      '海边',
+      '木纹台面',
+      '锁定原构图',
+      '只换背景',
+      '全景',
+      '无道具',
+      '不要展台',
+      '局部近拍',
+      'use soft light',
+      'on a wooden desk',
+      'right side of frame',
+      'keep the original angle',
+    ]) {
+      const d = anchored();
+      d.description += '。' + cue;
+      let g;
+      try {
+        g = buildPlan(d).retouch!.goal;
+      } catch (error) {
+        expect(String(error), cue).toMatch(/预拍|拍摄要求|机位|近摄|画面|美化|特写|首张/);
+        continue;
+      }
+      expect(g.slots[1]?.shoot?.styling?.version, cue).not.toBe(13);
+      expect(rendered(g)[1], cue).not.toContain('不到一半');
+    }
+    for (const lock of [
+      'region',
+      'piece',
+      'manual',
+      'limited',
+      'white',
+      'instruction',
+      'low',
+      'view',
+      'direct',
+      'reference',
+    ]) {
+      const d = anchored();
+      const photo = d.photos[0]!;
+      const p = photo.report!.profile;
+      if (lock === 'region') photo.region = { x: 0.25, y: 0.22, w: 0.4, h: 0.33 };
+      if (lock === 'piece') {
+        photo.pieces = 2;
+        d.description = '鞋头朝右，户外鞋';
+      }
+      if (lock === 'manual') d.manual = true;
+      if (lock === 'limited') {
+        p.clarity = 'limited';
+        expect(() => buildPlan(d)).toThrow(/原片|方案|参考|清晰/);
+        continue;
+      }
+      if (lock === 'white') d.creativeMain = false;
+      if (lock === 'instruction') d.set.edits.compact[1] = '放在窗台';
+      if (lock === 'low') {
+        p.light = 'low';
+        p.ground = 'dark';
+      }
+      if (lock === 'view') photo.view = 'side';
+      if (lock === 'direct') d.retouchMode = undefined;
+      if (lock === 'reference') d.retouchMode = 'reference';
+      const result = buildPlan(d),
+        g = result.retouch?.goal ?? result;
+      expect(
+        g.slots.some((s) => s.shoot?.styling?.version === 13),
+        lock,
+      ).toBe(false);
     }
   });
 });

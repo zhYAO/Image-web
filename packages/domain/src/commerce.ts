@@ -4,6 +4,7 @@ import { planShot } from './shot-planner';
 import { garmentKind } from './garment-photography';
 import {
   directionSchema,
+  studioBase,
   evidenceProblem,
   shotDesignSchema,
   sampleReportSchema,
@@ -204,7 +205,7 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
         issue('该方案不支持立面透视调整。', 'editor');
       if (!['product-set', 'product-main', 'clone', 'detail'].includes(scene))
         issue('此场景不支持独立分镜。');
-      if (direction.studyShift && (direction.styling !== 12 ||
+      if (direction.studyShift && (studioBase(direction.styling) !== 12 ||
           !slots.some((s) => s.shoot?.styling?.version === 8 && s.shoot.staging?.kind === 'study')))
         issue('仅当前自动套图的可见细节支持轮换取景部位。', 'editor');
       const error = evidenceProblem(direction, brief.productReferenceIds, brief.styleReferenceIds, scene);

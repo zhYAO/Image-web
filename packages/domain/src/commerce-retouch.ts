@@ -4,7 +4,7 @@ import { garmentFrame, garmentSlotFrame } from './garment-photography';
 import { retouchEvidenceProblem } from './garment-evidence';
 export { retouchEvidenceProblem } from './garment-evidence';
 import { garmentFinish } from './garment-retouch';
-import { usesCoverProjection, usesRoomSeries, usesStagedCover } from './commerce-direction';
+import { studioBase, usesCoverProjection, usesRoomSeries, usesStagedCover } from './commerce-direction';
 import { shotCamera } from './shot-planner';
 import { resolveImageModel } from './model-registry';
 import { MAX_APPAREL_REFERENCES, MAX_PRODUCT_REFERENCES } from './reference-image';
@@ -248,7 +248,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
   const first = mode === 'first' ? main.id : undefined;
   const sharesProjection =
     first &&
-    usesStagedCover(d.styling) &&
+    usesStagedCover(studioBase(d.styling)) &&
     (d.styling === 10 || (d.inputs[0]?.profile?.upperArc && !d.inputs[0].region)) &&
     d.perspective === 3 &&
     d.inputs.length === 1 &&
@@ -269,7 +269,7 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
       if (mode === 'first' && s.shoot?.styling?.version === 7 && kind === 'context') return false;
       if (
         mode === 'first' &&
-        usesRoomSeries(d.styling) &&
+        usesRoomSeries(studioBase(d.styling)) &&
         d.creativeMain &&
         (kind === 'context' || kind === 'balance') &&
         s.shoot?.source === 'sample' &&
