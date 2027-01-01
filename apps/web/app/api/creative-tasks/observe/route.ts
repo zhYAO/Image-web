@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       client,
       history === '1' || history === '2',
       history === '2',
+      request.headers.get('X-ZImage-Rim-Observation') === '1',
     );
     return Response.json(report, { headers: { 'cache-control': 'private, no-store' } });
   });

@@ -44,6 +44,8 @@ export const sampleProfileSchema = z
     edgeColors: edgeColors.optional(),
     marks: z.number().int().min(5).max(16).optional(),
     structure: z.string().regex(/^[0-9a-f]{16}$/),
+    // Two opposing curved boundaries above one tall color field in low light.
+    rimAboveColumn: z.literal(true).optional(),
   })
   .strict();
 export type SampleProfile = z.infer<typeof sampleProfileSchema>;
@@ -104,24 +106,28 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
 
-export function isNightEdition(version?: number): version is 14 | 15 {
-  return version === 14 || version === 15;
+export function isNightEdition(version?: number): version is 14 | 15 | 17 {
+  return version === 14 || version === 15 || version === 17;
 }
 
-// Both close-up editions share the same four areas in paid history.
-export function isAutoStudy(version?: number): version is 8 | 16 {
-  return version === 8 || version === 16;
+export function isFramedStudy(version?: number): version is 16 | 18 {
+  return version === 16 || version === 18;
+}
+
+// All close-up editions share the same four areas in paid history.
+export function isAutoStudy(version?: number): version is 8 | 16 | 18 {
+  return version === 8 || isFramedStudy(version);
 }
 
 // A direction is the recipe for the set. A slot records the camera it
 // actually uses. V13 reuses V12 except for a direction-bound whole study.
 // Never count that study as a room, a macro, or a new source of perspective.
 export function studioBase(version?: z.infer<typeof studioEdition>) {
-  // V14/15 change only two dark sets. Neither enables cover projection.
-  // V16 only changes the automatic detail, never the set's other cameras.
-  return version === 13 || isNightEdition(version) || version === 16 ? 12 : version;
+  // The dark sets never inherit a cover or its lighting.
+  // A framed study only changes the automatic detail.
+  return version === 13 || isNightEdition(version) || isFramedStudy(version) ? 12 : version;
 }
 
 export function usesStagedCover(version?: number): version is 10 | 11 | 12 {

@@ -114,7 +114,7 @@ export class HttpCommerceGateway implements CommerceGateway {
       return this.json('/api/creative-tasks/observe', sampleReportSchema, {
         method: 'POST',
         body,
-        ...(readUpperArc && { headers: { 'X-ZImage-Study-History': '2' } }),
+        ...(readUpperArc && { headers: { 'X-ZImage-Study-History': '2', 'X-ZImage-Rim-Observation': '1' } }),
       });
     };
     // This endpoint only reads the original. Never replay the upload,

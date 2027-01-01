@@ -2,6 +2,7 @@ import { nightSet, roomArt, roomName } from './product-environment';
 import { studyArea } from './shot-composition';
 import {
   isAutoStudy,
+  isFramedStudy,
   isNightEdition,
   usesRoomSeries,
   type SampleProfile,
@@ -162,7 +163,7 @@ const purposes: Record<Subject, string> = {
   packaging: '展示包装外观、边角和真实封口，保留标签，避免反光遮住可读处',
 };
 export function studioName(environment: number, style: Styling, shot?: ShotDesign) {
-  if (style.version === 16) return detailSet(shot, environment).name;
+  if (isFramedStudy(style.version)) return detailSet(shot, environment).name;
   if (isNightEdition(style.version)) return nightSet(environment).name;
   if (style.version === 13) return environment % 2 ? '弧形渐光 · 长投影' : '斜向光界 · 长投影';
   if (style.version === 8) return '局部 · ' + detailBackdrops[environment]![0];
@@ -337,7 +338,7 @@ export function studioDetail(shot: ShotDesign, keepLight = false) {
       scene: '遵守指定照明，仅呈现实拍可辨的局部与相邻关系，不为取景补画任何部件或标识',
       lighting: '',
     };
-  if (shot.styling?.version === 16) return detailSet(shot, shot.environment);
+  if (isFramedStudy(shot.styling?.version)) return detailSet(shot, shot.environment);
   const [base, lighting] = current
     ? closeSets[shot.environment]!
     : closeLights[shot.environment % closeLights.length]!;
@@ -398,7 +399,7 @@ export function studioArt(shot: ShotDesign, graphic: boolean) {
       lighting: '低角度斜侧光形成一道清晰的长投影，近处少量补光分开各部件，保留实物原色',
     };
   }
-  if (style.version === 16) return { surface, ...detailSet(shot, shot.environment) };
+  if (isFramedStudy(style.version)) return { surface, ...detailSet(shot, shot.environment) };
   if (style.version === 8)
     return { name: studioName(shot.environment, style), surface, ...studioDetail(shot) };
   if ((style.version === 7 || usesRoomSeries(style.version)) && shot.photo && !graphic)

@@ -24,7 +24,7 @@ import { allocateScenes, splitProducts } from '@/features/commerce/workbench/gro
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
 import { chargeableSlots } from '@/features/commerce/workbench/billing';
 
-function savedStudio(d: ReturnType<typeof sample>, version: 12 | 14) {
+function savedStudio(d: ReturnType<typeof sample>, version: 12 | 14 | 15 | 16) {
   const goal = buildPlan(d).retouch!.goal;
   goal.editor!.direction!.styling = version;
   goal.slots.forEach((slot, i) => (slot.shoot = planShot(goal, slot, i)));
@@ -831,6 +831,13 @@ describe('upright product camera', () => {
 });
 
 describe('automatic studio detail areas', () => {
+  it('replays a v16 detail with counted markings and all original keys', () => {
+    const d = shoot();
+    d.photos[0]!.report!.profile.marks = 7;
+    expect(studioDigest(savedStudio(d, 16))).toBe(
+      '47ecb926b29bbd4afc439b780bd541b20fe2324bf7de2238a1b76b66d87eef14',
+    );
+  });
   const areas: StudyArea[] = ['upper', 'middle', 'lower', 'edge'];
   function shoot(mode: 'listing' | 'compact' = 'compact') {
     const d = sample();
@@ -847,8 +854,8 @@ describe('automatic studio detail areas', () => {
     const order = buildPlan(d),
       now = order.retouch!.goal;
     expect(old.slots[1]!.shoot!.styling!.version).toBe(8);
-    expect(now.editor!.direction!.styling).toBe(16);
-    expect(now.slots.map((s) => s.shoot!.styling?.version)).toEqual([12, 16, 12]);
+    expect(now.editor!.direction!.styling).toBe(18);
+    expect(now.slots.map((s) => s.shoot!.styling?.version)).toEqual([12, 18, 12]);
     expect(order.retouch!.version).toEqual(before.retouch!.version);
     expect(order.retouch!.guideSlotIds).not.toContain(now.slots[1]!.id);
     expect(studyArea(now.slots[1]!.shoot!)).toEqual(studyArea(old.slots[1]!.shoot!));
@@ -867,7 +874,7 @@ describe('automatic studio detail areas', () => {
     expect(chargeableSlots(edit, adjusted)).toEqual([]);
     // Freeform API facts are not permission to apply a new automatic crop.
     g.brief.sellingPoints = '细节参考说明';
-    expect(planShot(g, g.slots[1]!, 1).styling?.version).not.toBe(16);
+    expect(planShot(g, g.slots[1]!, 1).styling?.version).not.toBe(18);
     expect(commercePlanSchema.safeParse(g).success).toBe(false);
   });
 
@@ -897,7 +904,7 @@ describe('automatic studio detail areas', () => {
           {
             upper: axis === 'horizontal' ? '画面左端' : axis === 'diagonal' ? '斜向较高的一端' : '最上端',
             lower: axis === 'horizontal' ? '画面右端' : axis === 'diagonal' ? '斜向较低的一端' : '最下端',
-            middle: '主体占约八成',
+            middle: '从两处画框边缘穿出',
             edge: '背景占约一半',
           }[area],
         );
@@ -929,14 +936,23 @@ describe('automatic studio detail areas', () => {
     }
   });
 
-  it('uses a measured count only when the row itself is in the crop', () => {
+  it('keeps whole-frame counts out of cropped shots without changing old paid instructions', () => {
     const d = shoot();
     d.photos[0]!.report!.profile.marks = 7;
     const goal = buildPlan(d).retouch!.goal;
     const [hero, detail] = rendered(goal);
     expect(hero).toContain('实拍上疑似可见一列 7');
-    expect(detail).toContain('疑似有一列 7');
-    expect(detail).toContain('整排清晰入镜');
+    const legacy = rendered(savedStudio(d, 16).retouch!.goal)[1]!;
+    expect(legacy).toContain('疑似有一列 7');
+    expect(legacy).toContain('整排清晰入镜');
+    for (let i = 0; i < 16; i++) {
+      goal.slots[1]!.shoot!.composition = i;
+      const crop = rendered(goal)[1]!;
+      expect(crop).toContain('只核对本裁切内');
+      expect(crop).toContain('商品原图');
+      expect(crop).toContain('可见段');
+      expect(crop).not.toMatch(/一列 7|商品主图|主体占约八成|数量、配件位置/);
+    }
     expect(detail).toContain('截断处不补全');
     expect(detail).toContain('不写数字');
     expect(rendered(savedStudio(d, 12).retouch!.goal)[1]).not.toContain('一列 7');
@@ -946,7 +962,7 @@ describe('automatic studio detail areas', () => {
     const d = shoot();
     const first = buildPlan({ ...d, variant: 0 }).retouch!.goal.slots[1]!.shoot!;
     const second = buildPlan({ ...d, variant: 1 }).retouch!.goal.slots[1]!.shoot!;
-    expect(first.styling?.version).toBe(16);
+    expect(first.styling?.version).toBe(18);
     expect(studyArea(first)).toBe('upper');
     expect(studyArea(second)).toBe('upper');
     expect(studyShift(second, ['upper'])).toBeDefined();
@@ -1212,6 +1228,68 @@ describe('a single product in colored low light', () => {
     return d;
   };
   const versions = (p: CommercePlan) => p.slots.map((s) => s.shoot?.styling?.version);
+
+  it.each(['vertical', 'balanced'] as const)(
+    'rebuilds both %s whole views from a tall measured rim without reusing its set',
+    (axis) => {
+      const d = automatic();
+      const input = d.photos[0]!.report!.profile;
+      input.geometry!.axis = axis;
+      input.rimAboveColumn = true;
+      const task = completed(d),
+        p = task.retouch!.goal;
+      expect(versions(p)).toEqual([17, 3, 17]);
+      expect(task.retouch!.guideSlotIds).toEqual([]);
+      const [hero, study, wide] = rendered(p);
+      for (const t of [rendered(task)[0]!, hero!, wide!]) {
+        expect(t.startsWith('水平重拍')).toBe(true);
+        expect(t.split('顶面只留')).toHaveLength(2);
+        expect(t).toContain('圆顶');
+        expect(t).toContain('平放');
+        expect(t).toContain('本机位可见的原标识');
+        expect(t).toContain('洋红');
+        expect(t).not.toMatch(/口沿高度|为商品主图|俯拍观察/);
+      }
+      expect(wide).toContain('四成');
+      expect(hero).toContain('实物最长边');
+      expect(study).not.toContain('水平重拍');
+      const edit = fromTask(task, 'adjust');
+      expect(chargeableSlots(edit, buildPlan(edit))).toEqual([]);
+      edit.set.edits.compact[2] = '按原片俯拍';
+      const adjusted = buildPlan(edit).retouch!.goal;
+      expect(rendered(adjusted)[0]).toBe(hero);
+      expect(rendered(adjusted)[2]).not.toContain('水平重拍');
+      const full = applyRetouch(task, {
+        taskId: task.id,
+        revision: 1,
+        generationId: task.selections[0]!.generationId,
+        selectionVersion: 1,
+      });
+      expect(rendered(full)[2]).toBe(wide);
+    },
+  );
+
+  it('does not allow a direction number or a colored background alone to force a new angle', () => {
+    for (const patch of [
+      {},
+      { rimAboveColumn: true, contrast: 'flat' },
+      { rimAboveColumn: true, geometry: { axis: 'horizontal', busy: false } },
+      { rimAboveColumn: true, geometry: { axis: 'vertical', busy: true } },
+    ]) {
+      const d = automatic();
+      Object.assign(d.photos[0]!.report!.profile, patch);
+      const g = buildPlan(d).retouch!.goal;
+      expect(versions(g)).not.toContain(17);
+      g.editor!.direction!.styling = 17;
+      expect(planShot(g, g.slots[0]!, 0).styling?.version).not.toBe(17);
+    }
+  });
+
+  it('replays the v15 colored set with its original vocabulary and keys', () => {
+    expect(studioDigest(savedStudio(automatic(), 15))).toBe(
+      '37f743ba4fb010787cee124fb46509f841a43965f7f2780202d50593f3a5e296',
+    );
+  });
 
   it('retains the v14 paid cameras, sample proof and lens instructions byte for byte', () => {
     const proof = savedStudio(automatic(), 14);

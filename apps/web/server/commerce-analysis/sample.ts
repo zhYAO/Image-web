@@ -2,13 +2,14 @@ import { recentlyUploaded } from '../assets/recent-uploads';
 import { alignedMarks } from '../images/aligned-marks';
 import { isolatedRaster, runImageTool } from '../native/image-tool';
 import { inspectRaster } from '../images/raster-header';
-import { hasUpperArc, photoGeometry } from '../images/photo-geometry';
+import { hasRimAboveColumn, hasUpperArc, photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
 import { deliveredSets, shotHistoryFields } from './shot-history';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   MAX_UPLOAD_BYTES,
   sampleProfileSchema,
+  coloredNight,
   sampleReportSchema,
   sampleRequestSchema,
   type ProductRegion,
@@ -203,7 +204,7 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
     const geometry = photoGeometry(map, sw, sh);
     const complete = !region.x && !region.y && region.w === 1 && region.h === 1;
     const upperArc = complete && contrast >= 12 && hasUpperArc(map, sw, sh, geometry);
-    return sampleProfileSchema.parse({
+    const profile = sampleProfileSchema.parse({
       version: 1,
       fingerprint,
       structure,
@@ -225,6 +226,9 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
       clarity: Math.min(sw, sh) < 160 || contrast < 12 || n < 120 ? 'limited' : 'usable',
       angle: Math.abs(delta) < 18 || !nLeft || !nRight ? 'even' : delta > 0 ? 'left' : 'right',
     });
+    if (complete && coloredNight(profile) && profile.contrast !== 'flat' && hasRimAboveColumn(data, sw, sh))
+      profile.rimAboveColumn = true;
+    return profile;
   });
 }
 
@@ -252,9 +256,12 @@ export async function profileOfAuthorizedRow(
   const { results, pending } = native
     ? (shared.__zimageNativeMeasurements ??= measurements())
     : localMeasurements;
+  // A box spanning the complete upload measures exactly the same pixels
+  // as an omitted region. Observation capabilities are applied after lookup.
+  const box = region ?? whole;
   const key = JSON.stringify([
-    1, isolatedRaster(), userId, row.session_id, row.id, row.storage_bucket,
-    row.storage_path, row.mime_type, row.size_bytes, region && [region.x, region.y, region.w, region.h],
+    2, isolatedRaster(), userId, row.session_id, row.id, row.storage_bucket,
+    row.storage_path, row.mime_type, row.size_bytes, [box.x, box.y, box.w, box.h],
   ]);
   const cached = results.get(key);
   if (cached) {
@@ -424,6 +431,7 @@ export async function observeOwnedSample(
   userClient?: SupabaseClient,
   readStudies = false,
   readRooms = false,
+  readRim = false,
 ): Promise<SampleReport> {
   const { sessionId, id, role, region, cameraVersion, readUpperArc } = sampleRequestSchema.parse(raw);
   const [entry] = await ownedReferenceMetadata(admin, userId, {
@@ -449,7 +457,8 @@ export async function observeOwnedSample(
       : { historyAvailable: role !== 'product', recent: [] };
   // A page opened before the rollout still parses strict v1 objects.
   const report = sampleReportSchema.parse({ profile, ...history });
-  if (!readUpperArc || role !== 'product' || region || cameraVersion !== 4) delete report.profile.upperArc;
+  if (!readUpperArc || !original) delete report.profile.upperArc;
+  if (!readRim || !original) delete report.profile.rimAboveColumn;
   if (cameraVersion !== 4) {
     delete report.framing;
     delete report.adjacentFraming;

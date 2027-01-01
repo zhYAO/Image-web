@@ -118,6 +118,7 @@ export async function authorizeCommercePlan(
       ...measured,
       geometry: input.profile.geometry && measured.geometry,
       upperArc: input.profile.upperArc && measured.upperArc,
+      rimAboveColumn: input.profile.rimAboveColumn && measured.rimAboveColumn,
       marks: input.profile.marks && measured.marks,
       emphasis: input.profile.emphasis && measured.emphasis,
       edgeColors: input.profile.edgeColors && measured.edgeColors,

@@ -3,6 +3,7 @@ import {
   allowsOverheadCamera,
   automaticCaption,
   rankedDirections,
+  measuredNightRim,
   planShot,
   studyShift,
   isAutoStudy,
@@ -575,7 +576,9 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     const freshEdition = directed
       ? 13
       : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
-        ? 15
+        ? measuredNightRim(inputs[0]?.profile)
+          ? 17
+          : 15
         : 12;
     const initialStudio = automaticSet ? (freshStudio(draft) ? freshEdition : 5) : 3;
     const archivedStudio =
@@ -640,7 +643,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       freshStudio(draft) &&
       !plan.brief.sellingPoints?.trim() &&
       plan.slots.some((s) => s.shoot?.styling?.version === 8);
-    if (upgradeStudy) direction.styling = 16;
+    if (upgradeStudy) direction.styling = 18;
     plan.slots.forEach((slot, i) => {
       if (studioBase(direction.styling) !== 12 || !slot.shoot || !isAutoStudy(slot.shoot.styling?.version))
         return;

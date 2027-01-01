@@ -2,6 +2,9 @@ import { Blob } from 'node:buffer';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { sampleRequestSchema, sampleProfileSchema, sampleReportSchema } from '@zimage/domain';
+import { draft } from './workbench-fixtures';
+import { buildPlan } from '@/features/commerce/workbench/plans';
+import { authorizeCommercePlan } from '@/server/commerce/commerce-inputs';
 import { solid, exifJpeg } from './raster-fixture';
 import { measureSample, observeOwnedSample, profileOfAuthorizedRow } from '@/server/commerce-analysis/sample';
 const owner = crypto.randomUUID(),
@@ -42,10 +45,48 @@ describe('source-driven observation without another provider call', () => {
       expect((await measureSample(owner, bytes)).upperArc).toBeUndefined();
     expect((await measureSample(owner, good, { x: 0, y: 0, w: 1, h: 0.9 })).upperArc).toBeUndefined();
   });
-  it('never adds a new arc field to legacy observations, including cached v4 reports', async () => {
-    const bytes = await raisedTop(45),
-      photoId = crypto.randomUUID();
+  // One continuous colored column with a darker, oval boundary. A dome
+  // alone, a flat band, short box, bright label or clipped base is ambiguous.
+  function column(
+    shape: 'rim' | 'dome' | 'band' | 'short' | 'cut' | 'label' | 'tilted' | 'open' = 'rim',
+    color = '#c73542',
+    alpha = 255,
+  ) {
+    const bars: Array<[number, number, number, number, string]> = [];
+    for (let x = -60; x <= 60; x++) {
+      const arc = Math.round(34 * Math.sqrt(1 - (x / 60) ** 2));
+      const top = 65 - (shape === 'band' ? 34 : arc);
+      const middle = 65 + (shape === 'dome' || shape === 'band' ? 34 : arc);
+      const end = shape === 'short' ? 170 : shape === 'cut' ? 320 : 286;
+      bars.push([160 + x, top, 1, middle - top, shape === 'label' ? '#dee2ff' : '#282439']);
+      if (shape !== 'open' || Math.abs(x) > 24) bars.push([160 + x, middle, 1, end - middle, color]);
+    }
+    const width = shape === 'tilted' ? 640 : 320;
+    return solid(
+      width,
+      320,
+      '#31064c',
+      bars.map(([x, y, w, h, t]) => [(x * width) / 320, y, (w * width) / 320, h, t]),
+      alpha,
+    );
+  }
+  it('only flags a bounded tall color field below a dark rim, independent of product hue', async () => {
+    for (const color of ['#c73542', '#35c742', '#3542c7', '#b32fb3']) {
+      const p = await measureSample(owner, await column('rim', color));
+      expect(p.rimAboveColumn, color).toBe(true);
+      expect(p.upperArc).toBeUndefined();
+    }
+    for (const shape of ['dome', 'band', 'short', 'cut', 'label', 'tilted', 'open'] as const)
+      expect((await measureSample(owner, await column(shape))).rimAboveColumn, shape).toBeUndefined();
+    expect((await measureSample(owner, await column('rim', undefined, 15))).rimAboveColumn).toBeUndefined();
+    expect(
+      (await measureSample(owner, await column(), { x: 0, y: 0, w: 1, h: 0.99 })).rimAboveColumn,
+    ).toBeUndefined();
+  });
+  function observedPhoto(bytes: Uint8Array) {
+    const photoId = crypto.randomUUID();
     const row = {
+      source_generation_id: null,
       id: photoId,
       user_id: owner,
       session_id: sessionId,
@@ -71,8 +112,52 @@ describe('source-driven observation without another provider call', () => {
       storage: { from: () => ({ download }) },
     } as unknown as SupabaseClient;
     const request = { ...input, id: photoId };
+    const read = (req: unknown, rim = false) =>
+      observeOwnedSample(client, owner, req, undefined, false, false, rim);
+    return { client, download, request, read };
+  }
+  it('strips the opt-in dark rim from old clients, other roles and regions without poisoning the cache', async () => {
+    const { read, request, download } = observedPhoto(await column());
+    const old = { ...request, readUpperArc: true };
+    expect((await read(old)).profile).not.toHaveProperty('rimAboveColumn');
+    expect((await read(old, true)).profile.rimAboveColumn).toBe(true);
+    for (const variant of [
+      { ...old, role: 'style' },
+      { ...old, role: 'background' },
+      { ...old, cameraVersion: undefined },
+      { ...old, region: { x: 0, y: 0, w: 1, h: 1 } },
+    ])
+      expect((await read(variant, true)).profile).not.toHaveProperty('rimAboveColumn');
+    expect((await read(old)).profile).not.toHaveProperty('rimAboveColumn');
+    expect((await read(old, true)).profile.rimAboveColumn).toBe(true);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+  it('uses server measurements to admit a rim camera while keeping older proofs valid', async () => {
+    for (const shape of ['rim', 'dome'] as const) {
+      const { read, request, client, download } = observedPhoto(await column(shape));
+      const d = draft();
+      d.description = '';
+      d.retouchMode = 'first';
+      d.set.mode = 'compact';
+      const root = d.photos[0]!;
+      root.id = request.id;
+      root.report = await read(request);
+      const legacy = buildPlan(d);
+      expect(legacy.retouch!.goal.editor!.direction!.styling).toBe(15);
+      await expect(authorizeCommercePlan(client, owner, legacy, sessionId)).resolves.toBeUndefined();
+      root.report = await read(request, true);
+      root.report.profile.rimAboveColumn = true;
+      const order = buildPlan(d);
+      expect(order.retouch!.goal.editor!.direction!.styling).toBe(17);
+      const check = authorizeCommercePlan(client, owner, order, sessionId);
+      if (shape === 'dome') await expect(check).rejects.toMatchObject({ status: 400 });
+      else await expect(check).resolves.toBeUndefined();
+      expect(download).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('never adds a new arc field to legacy observations, including cached v4 reports', async () => {
+    const { read, request, download } = observedPhoto(await raisedTop(45));
     const enabled = { ...request, readUpperArc: true };
-    const read = (req: unknown) => observeOwnedSample(client, owner, req);
     expect((await read(enabled)).profile.upperArc).toBe(true);
     for (const legacy of [request, { ...enabled, cameraVersion: undefined }])
       expect((await read(legacy)).profile).not.toHaveProperty('upperArc');

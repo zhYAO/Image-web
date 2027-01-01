@@ -185,7 +185,7 @@ describe('concurrent first-time product plans', () => {
     expect(plain.retouch?.guideSlotIds).not.toContain(plain.retouch!.goal.slots[2]!.id);
     form.photos[0]!.report!.profile.upperArc = true;
     const task = completed(form);
-    expect(task.retouch?.goal.editor?.direction?.styling).toBe(16);
+    expect(task.retouch?.goal.editor?.direction?.styling).toBe(18);
     expect(buildPlan({ ...form, retouchMode: 'reference' }).retouch?.goal.editor?.direction?.styling).toBe(5);
     expect(task.slots[0]?.shoot?.styling?.version).toBe(12);
     expect(task.retouch?.goal.editor?.direction?.perspective).toBe(3);
@@ -246,7 +246,7 @@ describe('concurrent first-time product plans', () => {
         expect(goal.slots.map((s) => s.shoot!.environment)).toEqual(
           before.slots.map((s) => s.shoot!.environment),
         );
-        expect(goal.slots[study]!.shoot?.styling?.version).toBe(16);
+        expect(goal.slots[study]!.shoot?.styling?.version).toBe(18);
         expect(plan.retouch?.guideSlotIds).not.toContain(goal.slots[study]!.id);
         const rows = goal.brief.productReferenceIds.map((id) => ({ id, source_generation_id: null }));
         expect(() => retouchAssets(goal, rows)).toThrow();

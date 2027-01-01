@@ -2,6 +2,7 @@ import type { CommerceSlot } from './commerce';
 import {
   isNightEdition,
   isAutoStudy,
+  isFramedStudy,
   usesRoomSeries,
   usesStagedCover,
   type ShotDesign,
@@ -303,11 +304,13 @@ export function studyArea(shot?: ShotDesign): StudyArea | undefined {
 }
 
 // These ends refer to the photograph, never the supposed use of the object.
-function studyFrame(area: StudyArea, axis: Stage['axis']) {
+function studyFrame(area: StudyArea, axis: Stage['axis'], tight: boolean) {
   if (area === 'middle')
     return {
       focus: '中段的连续纹理或接缝',
-      crop: '主体占约八成，沿一侧实物外缘留出窄条背景，两端都出框',
+      crop: tight
+        ? '放大到中段充满画面，实物沿原走向从两处画框边缘穿出，两端都在画外。沿一侧外缘只留窄条背景'
+        : '主体占约八成，沿一侧实物外缘留出窄条背景，两端都出框',
     };
   if (area === 'edge')
     return {
@@ -552,9 +555,9 @@ export function composeFrame(
       : undefined;
   let focus = cue || moduleFocus;
   const detail = shot.styling?.version === 6 && macro && kind === 'study';
-  const area = shot.styling?.version === 16 && macro && !fixed ? studyArea(shot) : undefined;
+  const area = isFramedStudy(shot.styling?.version) && macro && !fixed ? studyArea(shot) : undefined;
   if (area) {
-    const study = studyFrame(area, stage.axis);
+    const study = studyFrame(area, stage.axis, shot.styling?.version === 18);
     focus = study.focus;
     add('本张是局部特写。保留实拍朝向与倾角，只拍' + focus);
     add(study.crop);
@@ -589,7 +592,7 @@ export function composeFrame(
     switch (kind) {
       case 'signature':
         if (nightSet) {
-          view('中长焦对准实物可见面，保持真实承重面');
+          if (shot.styling?.version !== 17) view('中长焦对准实物可见面，保持真实承重面');
           size('完整实物最长边占画幅约' + (shot.environment & 2 ? '三分之二' : '四分之三'));
           place('实物中轴在画面从左数' + (side === '右' ? '六' : '四') + '成处，布景从另一侧入画');
           add('焦点落在实物，接触阴影从底缘生根');

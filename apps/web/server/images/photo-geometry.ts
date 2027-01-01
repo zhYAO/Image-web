@@ -122,3 +122,93 @@ export function hasUpperArc(
   }
   return true;
 }
+
+// Evidence on the existing 80 × 80 upright grid, never an object label.
+// A tall color field alone could be a flat package. Look for a dark oval
+// above it, with an upper and lower boundary bending in opposite directions.
+export function hasRimAboveColumn(rgba: Uint8Array | Uint8ClampedArray, w: number, h: number): boolean {
+  if (Math.min(w, h) < 160 || rgba.length !== 80 * 80 * 4) return false;
+  const stride = 80 * 4;
+  const at = (x: number, y: number) => stride * y + 4 * x;
+  // Project chroma along the mean of the central patch. Treat the three
+  // channels equally so the test makes no assumption about the SKU color.
+  const color = [0, 0, 0];
+  for (let y = 36; y < 52; y++)
+    for (let x = 32; x < 48; x++) {
+      const i = at(x, y);
+      const gray = (rgba[i]! + rgba[i + 1]! + rgba[i + 2]!) / 3;
+      for (let c = 0; c < 3; c++) color[c] = color[c]! + (rgba[i + c]! - gray) / 256;
+    }
+  const strength = Math.hypot(...color);
+  if (strength < 32) return false;
+  const minimum = strength * Math.max(28, strength * 0.48);
+  const inside = (x: number, y: number) => {
+    const i = at(x, y);
+    return rgba[i]! * color[0]! + rgba[i + 1]! * color[1]! + rgba[i + 2]! * color[2]! >= minimum;
+  };
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i]! < 224) return false;
+  const row = (y: number) => {
+    let left = 40,
+      right = 40;
+    // Tolerate one-pixel breaks from specular highlights.
+    if (!inside(40, y) && !(inside(39, y) && inside(41, y))) return;
+    while (left > 0 && (inside(left - 1, y) || (left >= 2 && inside(left - 2, y)))) left--;
+    while (right < 79 && (inside(right + 1, y) || (right <= 77 && inside(right + 2, y)))) right++;
+    if (left < 2 || right > 77) return;
+    return { span: right - left + 1, center: Math.round((left + right) / 2) };
+  };
+  const middle = row(40);
+  if (!middle || middle.span < 12 || middle.span > 48) return false;
+  const { span, center } = middle;
+  const matches = (y: number) => {
+    const section = row(y);
+    return (
+      section &&
+      section.span >= span * 0.65 &&
+      section.span <= span * 1.35 &&
+      Math.abs(section.center - center) <= span * 0.2
+    );
+  };
+  let start = 40,
+    end = 40;
+  while (start > 0 && matches(start - 1)) start--;
+  while (end < 79 && matches(end + 1)) end++;
+  // Convert the middle width to vertical grid units before testing aspect.
+  const unit = (span * w) / h;
+  if (unit < 10 || start < 10 || end >= 77 || end - start + 1 < 1.25 * unit) return false;
+  // Following both sides of the top edge rejects a clipped or rectangular
+  // band. The nearer edge may be interrupted on one side by hardware.
+  const arc = (x: number) => {
+    let top = 0,
+      lower = 0;
+    for (let y = 2; y <= start + 2; y++) {
+      const i = at(x, y);
+      if (!top && [0, 1, 2].some((c) => Math.abs(rgba[i + c - stride]! - rgba[i + c + stride]!) >= 15))
+        top = y;
+      if (inside(x, y) && inside(x, y + 1)) {
+        lower = y;
+        break;
+      }
+    }
+    return { top, lower };
+  };
+  const mid = arc(center),
+    radius = Math.round(span * 0.46);
+  if (
+    mid.top < 3 ||
+    Math.abs(mid.lower - start) > 2 ||
+    mid.lower - mid.top < unit * 0.2 ||
+    mid.lower - mid.top > unit
+  )
+    return false;
+  for (let y = mid.top + 2; y < mid.lower - 1; y++) {
+    const i = at(center, y);
+    if (Math.max(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!) > 140) return false;
+  }
+  const sides = [arc(center - radius), arc(center + radius)];
+  return (
+    sides.every(({ top }) => top > mid.top && top < mid.lower) &&
+    sides[0]!.top + sides[1]!.top - 2 * mid.top >= unit * 0.14 &&
+    sides.some(({ lower, top }) => lower > top && mid.lower - lower >= unit * 0.09)
+  );
+}
