@@ -6,6 +6,7 @@ import {
   applyRetouch,
   retouchRoute,
   candidateDirections,
+  rankedDirections,
   captionFor,
   captionLines,
   commercePlanSchema,
@@ -509,6 +510,39 @@ describe('product staging after the seller opts into a new shoot', () => {
           expect(fresh[0]).toBe(sequence[2]);
         }
     }
+  });
+  it('keeps specialized locations out of general auto sets unless indicated or the only cover left', () => {
+    const all = Array.from({ length: 16 }, (_, i) => i);
+    for (const text of [
+      '',
+      '玻璃花瓶',
+      '腕表，不要运动场',
+      '杯身有运动鞋图案',
+      '运动鞋是道具，主体是耳机',
+      'glass, no stadium',
+      'watch, ignore the sneakers',
+    ]) {
+      const fresh = rankedDirections(warm, text, 'abc', [], all, true);
+      expect(fresh.fit?.avoidTrack, text).toBe(true);
+      expect(fresh.choices, text).not.toContain(8);
+      expect(new Set(fresh.choices).size).toBe(15);
+      expect(candidateDirections(warm, text, 'abc')).toContain(8);
+    }
+    for (const text of ['运动鞋', '运动手表', '跑步水壶', 'running shoes', 'sports watch', '拍在运动场']) {
+      expect(candidateDirections(warm, text, 'abc', [], [], true), text).toContain(8);
+    }
+    const last = rankedDirections(
+      warm,
+      '',
+      'abc',
+      all.filter((i) => i !== 8),
+      [],
+      true,
+    );
+    expect(last.choices).toEqual([8]);
+    expect(last.fit?.avoidTrack).toBe(false);
+    expect(candidateDirections(warm, '', 'abc', all, [], true)).toEqual([]);
+    expect(rankedDirections(undefined, '', 'abc', [], [], true).fit).toBeUndefined();
   });
   it('does not infer materials from excluded props, camera directions or decorations', () => {
     const choose = (description: string) => candidateDirections(warm, description, 'abc', [], [], true);

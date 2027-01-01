@@ -1,7 +1,7 @@
-import { sceneFamilies, sequenceOf } from '@zimage/domain';
+import { sceneFamilies, sequenceOf, type SceneFit } from '@zimage/domain';
 
 // All lists run from newest to oldest. Across five slots the secondary
-// costs are below 3*16*5 for recency and 4*512+16*15+4*15+10+1344 for style.
+// costs are below 3*16*5 for recency and 4*512+16*15+4*15+10+1600 for style.
 const layoutWeight = 4096;
 const recencyWeight = 36 * layoutWeight;
 const conflictWeight = 256 * recencyWeight;
@@ -28,6 +28,7 @@ export function matchScenes(
   earlier: number[][],
   others: number[][],
   series = false,
+  fit?: SceneFit,
 ) {
   const used = new Set(planned.flat());
   const old = new Set(earlier.flat());
@@ -50,9 +51,14 @@ export function matchScenes(
     const affinity = (i === 0 ? 16 : 1) * rank.indexOf(n) + (preferred[i] === n ? 0 : 2);
     const age = recency(positions[i], n) + recency(earlier[i], n) + recency(others[i], n);
     const crossPosition = (avoid.includes(n) ? 6 : 0) + (old.has(n) ? 1 : 0);
+    // Within equally fresh families, prefer a cover that fits the
+    // observed sample over a fallback promoted by another tab's framing.
+    const family = sceneFamilies[n];
     const cover =
       series && i === 0
-        ? (held.has(sceneFamilies[n]) ? 1024 : 0) + (recent.includes(sceneFamilies[n]) ? 320 : 0)
+        ? (held.has(family) ? 1024 : 0) +
+          (recent.includes(family) ? 320 : 0) +
+          (fit && !fit.preferred.includes(n) ? 256 : 0)
         : 0;
     return conflict * conflictWeight + age * recencyWeight + crossPosition * layoutWeight + affinity + cover;
   };
@@ -60,6 +66,7 @@ export function matchScenes(
   const best = Array<Option | undefined>(size);
   best[0] = { cost: 0, picks: [] };
   for (const family of families) {
+    if (fit?.avoidTrack && sceneFamilies[family[0]!] === 'stadium') continue;
     const active = Array<Option | undefined>(size);
     for (const n of family) {
       const costs = Array.from({ length: count }, (_, i) => penalty(n, i));

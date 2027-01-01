@@ -1,3 +1,4 @@
+import { shotHistoryFields } from "../commerce-analysis/shot-history";
 import {
   failure,
   identifier,
@@ -43,7 +44,8 @@ const history = ` join public.commerce_tasks c on c.id=t.task_id
   join public.sessions s on s.id=c.session_id
   join lateral (
     select jsonb_agg(to_jsonb(delivered)) as runs from (
-      select jsonb_agg(jsonb_build_object('slot_id',i.slot_id,'generations',jsonb_build_object('status',g.status))) as commerce_run_items
+      select jsonb_agg(jsonb_build_object('slot_id',i.slot_id,'generation_id',i.generation_id,
+        'generations',jsonb_build_object('status',g.status))) as commerce_run_items
       from public.commerce_runs r
       join public.commerce_run_items i on i.run_id=r.id and i.task_id=r.task_id
       join public.generations g on g.id=i.generation_id and g.status='succeeded'
@@ -99,9 +101,12 @@ function projection(table: string, columns: string): [string, string] {
         ${assets("t", "id,status,asset_status,asset_expires_at,created_at")}`,
         joinSession,
       ];
-    case "commerce_revisions:variant:plan->editor->direction->>variant,shots:plan->slots,commerce_tasks!inner(user_id,sessions!inner(status)),commerce_runs!inner(commerce_run_items!inner(slot_id,generations!generation_id!inner(status)))":
+    case `commerce_revisions:${shotHistoryFields}`:
       return [
-        `t.plan#>>'{editor,direction,variant}' as variant,t.plan->'slots' as shots,
+        `t.task_id,t.revision,t.plan#>>'{retouch,mode}' as retouch_mode,t.plan#>>'{retouch,stage}' as retouch_stage,
+        t.plan#>>'{retouch,sampleId}' as proof_slot,t.plan#>>'{retouch,taskId}' as proof_task,
+        t.plan#>>'{retouch,revision}' as proof_revision,t.plan#>>'{retouch,generationId}' as proof_generation,
+        t.plan#>>'{editor,direction,variant}' as variant,t.plan->'slots' as shots,
         jsonb_build_object('user_id',c.user_id,'sessions',jsonb_build_object('status',s.status)) as commerce_tasks,
         d.runs as commerce_runs`,
         history,

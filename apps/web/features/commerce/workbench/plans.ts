@@ -2,7 +2,7 @@ import {
   APLUS_SPECS,
   allowsOverheadCamera,
   automaticCaption,
-  candidateDirections,
+  rankedDirections,
   planShot,
   sequenceOf,
   shotCamera,
@@ -276,16 +276,28 @@ function automaticDirection(
     cameras && cameras.scope === cameraScope(draft) ? cameras.variants : otherDraftScenes?.map((s) => s[0]!);
   // Carry the selected source even if it fell outside the history window.
   const recent = prior ? [prior.variants[0]!, ...(root.report?.recent ?? [])] : root.report?.recent;
+  const ranks = rankedDirections(
+    root.report?.profile,
+    draft.description,
+    root.key,
+    recent,
+    used,
+    freshSet(draft),
+  );
   const choices = preferFraming(
     draft,
     root,
-    candidateDirections(root.report?.profile, draft.description, root.key, recent, used, freshSet(draft)),
+    ranks.choices,
     prior ? [...new Set([...prior.variants, ...(peers ?? [])])] : peers,
   );
   const proposed =
     draft.variant === undefined &&
     automatic &&
-    (positions || root.report?.earlierPositions || root.report?.otherPositions || otherDraftScenes?.length)
+    (ranks.fit?.avoidTrack ||
+      positions ||
+      root.report?.earlierPositions ||
+      root.report?.otherPositions ||
+      otherDraftScenes?.length)
       ? allocateScenes(
           choices,
           count,
@@ -294,7 +306,9 @@ function automaticDirection(
           otherDraftScenes,
           root.report?.earlierPositions,
           root.report?.otherPositions,
-          freshStudio(draft),
+          freshStudio(draft) ||
+            (!!otherDraftScenes?.length && freshSet(draft) && draft.creativeMain !== false),
+          draft.creativeMain !== false ? ranks.fit : undefined,
         )
       : undefined;
   return {

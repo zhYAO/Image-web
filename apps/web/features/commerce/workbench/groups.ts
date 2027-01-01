@@ -1,4 +1,10 @@
-import { candidateDirections, sequenceOf, productRegionSchema, type DirectionPlan } from '@zimage/domain';
+import {
+  rankedDirections,
+  sequenceOf,
+  productRegionSchema,
+  type DirectionPlan,
+  type SceneFit,
+} from '@zimage/domain';
 import { initialDraft, usesPhoto, type Form, type Photo } from './draft';
 import { matchScenes } from './scene-assignment';
 
@@ -196,16 +202,18 @@ export function allocateScenes(
   earlier: number[][] = [],
   others: number[][] = [],
   series = false,
+  fit?: SceneFit,
 ) {
   if (!Number.isInteger(count) || count < 1 || count > 5 || !choices.length) {
     throw Error('每组可策划 1 至 5 张，请检查张数和拍摄方向。');
   }
   if (
+    fit?.avoidTrack ||
     (series && (planned.length || positions[0]?.length)) ||
     earlier.some((r) => r.length) ||
     others.some((r) => r.length)
   )
-    return matchScenes(choices, count, avoid, positions, planned, earlier, others, series);
+    return matchScenes(choices, count, avoid, positions, planned, earlier, others, series, fit);
   const used = new Set(planned.flat());
   const orders = [avoid];
   if (avoid.length + count > 16) {
@@ -373,20 +381,16 @@ export function splitProducts(form: Form): Form[] {
     if (p.purpose === 'apparel') continue;
     const used = new Set(planned.flat());
     const avoid = [...new Set([...used, ...(p.report?.usedScenes ?? [])])];
-    const choices = preferFraming(
-      form,
-      p,
-      candidateDirections(
-        p.report?.profile,
-        p.facts ?? '',
-        p.key,
-        [...assigned.values(), ...(p.report?.recent ?? [])],
-        avoid,
-        // Split reservations stay fixed if a child later changes proof mode.
-        freshSet(form),
-      ),
-      [...assigned.values()],
+    // Split reservations stay fixed if a child later changes proof mode.
+    const ranks = rankedDirections(
+      p.report?.profile,
+      p.facts ?? '',
+      p.key,
+      [...assigned.values(), ...(p.report?.recent ?? [])],
+      avoid,
+      freshSet(form),
     );
+    const choices = preferFraming(form, p, ranks.choices, [...assigned.values()]);
     if (!choices.length) throw Error('可用风格已分配完，请减少商品数量或分批策划。');
     const custom = form.set.mode === 'custom';
     if (
@@ -406,6 +410,7 @@ export function splitProducts(form: Form): Form[] {
       p.report?.earlierPositions,
       p.report?.otherPositions,
       !custom,
+      form.creativeMain !== false ? ranks.fit : undefined,
     );
     reserved.set(p.key, best.order);
     // Persist split-set assignments even if the user later changes

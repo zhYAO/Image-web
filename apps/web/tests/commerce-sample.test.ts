@@ -1,6 +1,6 @@
 import { Blob } from 'node:buffer';
 import { describe, it, expect, vi } from 'vitest';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { sampleRequestSchema, sampleProfileSchema } from '@zimage/domain';
 import { solid, exifJpeg } from './raster-fixture';
 import { measureSample, observeOwnedSample } from '@/server/commerce-analysis/sample';
@@ -171,7 +171,7 @@ describe('source-driven observation without another provider call', () => {
       expect(download).toHaveBeenCalledTimes(stage === 'storage' ? 1 : 0);
     },
   );
-  it('checks active owner and asset metadata before every read, including cached profiles', async () => {
+  async function ownedSample(id: string) {
     const bytes = await solid(300, 300, '#111122', [[50, 10, 180, 280, '#084acc']]);
     const row = {
       id,
@@ -200,6 +200,159 @@ describe('source-driven observation without another provider call', () => {
       },
       storage: { from: () => ({ download }) },
     } as unknown as SupabaseClient;
+    return { client, row, download };
+  }
+
+  function receipt(slot_id: string, generation_id: string = crypto.randomUUID(), status = 'succeeded') {
+    return { slot_id, generation_id, generations: { status } };
+  }
+
+  function purchasedSet(variant: number, scene: number) {
+    const task = crypto.randomUUID(),
+      generation = crypto.randomUUID();
+    const shot = (environment: number) => ({
+      id: crypto.randomUUID(),
+      shoot: { source: 'sample', environment },
+    });
+    const cover = { ...shot(variant), retouch: { kind: 'sample', neutral: false } };
+    const other = shot(scene);
+    const run = (...args: Parameters<typeof receipt>) => ({ commerce_run_items: [receipt(...args)] });
+    const preview = {
+      task_id: task,
+      revision: 1,
+      variant: String(variant),
+      retouch_mode: 'first',
+      retouch_stage: 'preview',
+      proof_slot: cover.id,
+      shots: [cover],
+      commerce_runs: [run(cover.id), run(cover.id, generation)],
+    };
+    const accepted = {
+      ...preview,
+      revision: 2,
+      retouch_stage: 'accepted',
+      proof_task: task,
+      proof_revision: '1',
+      proof_generation: generation,
+      shots: [cover, other, shot(15)],
+      commerce_runs: [run(other.id), run(other.id)],
+    };
+    return { preview, accepted, run };
+  }
+
+  async function observations() {
+    const request = { ...input, id: crypto.randomUUID() };
+    const { client } = await ownedSample(request.id);
+    return async (same: unknown[], adjacent: unknown[] = []) => {
+      const urls: URL[] = [];
+      const db = createClient('https://example.invalid', 'test-key', {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: {
+          fetch: async (url) => {
+            const target = new URL(String(url));
+            urls.push(target);
+            const query = target.searchParams;
+            const fingerprint = query.get('plan->editor->direction->inputs->0->profile->>fingerprint');
+            const rows = fingerprint?.startsWith('neq.') ? adjacent : same;
+            return Response.json(rows.slice(0, Number(query.get('limit'))));
+          },
+        },
+      });
+      const result = await observeOwnedSample(client, owner, request, db);
+      expect(urls).toHaveLength(2);
+      expect(urls.map((url) => url.searchParams.get('limit')).sort()).toEqual(['18', '20']);
+      for (const { pathname, searchParams } of urls) {
+        expect(pathname).toBe('/rest/v1/commerce_revisions');
+        expect(searchParams.get('commerce_tasks.user_id')).toBe('eq.' + owner);
+        expect(searchParams.get('commerce_tasks.sessions.status')).toBe('eq.active');
+        expect(searchParams.get('commerce_runs.commerce_run_items.generations.status')).toBe('eq.succeeded');
+        const fields = searchParams.get('select');
+        expect(fields).toContain('proof_generation:plan->retouch->>generationId');
+        expect(fields).toContain('slot_id,generation_id,generations!generation_id!inner(status)');
+        expect(fields).not.toContain('goal');
+      }
+      return result;
+    };
+  }
+
+  it('counts first-shot proofs and their remaining purchases as one delivered set in both windows', async () => {
+    const read = await observations();
+    const a = purchasedSet(14, 0),
+      b = purchasedSet(10, 8),
+      c = purchasedSet(12, 11);
+    // A compatible proof can predate the last edit. Even tied timestamps
+    // must not require the accepted revision to come first.
+    const continued = { ...a.accepted, proof_revision: '2', revision: 3 };
+    const rows = [a.preview, continued, b.accepted, b.preview, c.accepted, c.preview];
+    const history = await read(rows);
+    expect(history.recent).toEqual([14, 10, 12]);
+    expect(history.positionScenes).toEqual([[14, 10, 12], [0, 8, 11], [], [], []]);
+    expect(history.usedScenes).toEqual([14, 0, 10, 8, 12, 11]);
+    expect(history.framing?.set).toEqual([14, 10, 12]);
+    const adjacent = await read([], rows);
+    expect(adjacent.adjacentScenes).toEqual([14, 0, 10, 8]);
+    expect(adjacent.otherPositions?.[0]).toEqual([12]);
+    expect(JSON.stringify([history, adjacent])).not.toContain(a.preview.task_id);
+    expect(JSON.stringify([history, adjacent])).not.toContain(a.accepted.proof_generation);
+    const repeat = purchasedSet(14, 9);
+    expect((await read([continued, repeat.accepted, repeat.preview, a.preview])).recent).toEqual([14, 14]);
+  });
+
+  it('requires both successful deliveries and the exact source before sharing a history entry', async () => {
+    const read = await observations();
+    const { preview, accepted, run } = purchasedSet(4, 2);
+    const cover = preview.shots[0]!;
+    expect((await read([preview])).usedScenes).toEqual([4]);
+    expect((await read([accepted])).positionScenes).toEqual([[], [2], [], [], []]);
+    for (const patch of [
+      { proof_generation: crypto.randomUUID() },
+      { proof_revision: '1x' },
+      { proof_revision: '2' },
+      { proof_task: crypto.randomUUID() },
+      { task_id: crypto.randomUUID() },
+      { proof_slot: crypto.randomUUID() },
+      { retouch_stage: 'preview' },
+      { retouch_mode: 'reference' },
+      { shots: [{ ...cover, retouch: { kind: 'sample', neutral: true } }, accepted.shots[1]] },
+      { shots: [{ ...cover, shoot: { source: 'sample', environment: 5 } }, accepted.shots[1]] },
+    ]) {
+      expect((await read([{ ...accepted, ...patch }, preview])).recent).toEqual([4, 4]);
+    }
+    expect(
+      (await read([{ ...preview, commerce_runs: [{ commerce_run_items: [{ slot_id: cover.id }] }] }])).recent,
+    ).toEqual([]);
+    // The sample and chosen generation must be on the same successful item.
+    const unrelated = {
+      ...preview,
+      commerce_runs: [run(cover.id), run(crypto.randomUUID(), accepted.proof_generation)],
+    };
+    expect((await read([accepted, unrelated])).recent).toEqual([4, 4]);
+    const changed = { ...accepted, revision: 4, proof_revision: '3' };
+    expect((await read([changed, accepted, preview])).recent).toEqual([4, 4]);
+    const stamp = receipt(cover.id, accepted.proof_generation);
+    const one = { ...stamp, generations: [stamp.generations] };
+    const many = { ...stamp, generations: [stamp.generations, stamp.generations] };
+    const asList = (item: typeof one) => ({ ...preview, commerce_runs: [{ commerce_run_items: [item] }] });
+    expect((await read([accepted, asList(one)])).recent).toEqual([4]);
+    expect((await read([accepted, asList(many)])).usedScenes).toEqual([2]);
+    for (const status of ['failed', 'unknown']) {
+      const next = { ...accepted, commerce_runs: [run(accepted.shots[1]!.id, undefined, status)] };
+      expect((await read([next, preview])).usedScenes).toEqual([4]);
+      const prior = { ...preview, commerce_runs: [run(cover.id, accepted.proof_generation, status)] };
+      expect((await read([accepted, prior])).usedScenes).toEqual([2]);
+    }
+    for (const source of ['white', 'custom', 'background']) {
+      const locked = { ...cover, shoot: { source, environment: 4 } };
+      const prior = { ...preview, shots: [locked] };
+      const next = { ...accepted, shots: [locked, accepted.shots[1]] };
+      const report = await read([next, prior]);
+      expect(report.usedScenes).toEqual([2]);
+      if (source === 'custom') expect(report.framing?.custom).toEqual([4]);
+    }
+  });
+
+  it('checks active owner and asset metadata before every read, including cached profiles', async () => {
+    const { client, row, download } = await ownedSample(id);
     const result = await observeOwnedSample(client, owner, input);
     expect(result.profile.tone).toBe('cool');
     const lookup = vi.fn((relation: string) => {
@@ -222,7 +375,7 @@ describe('source-driven observation without another provider call', () => {
                 { id: 'rejected', shoot: { source: 'sample', environment: 3 } },
                 { id: 'blank', shoot: { source: 'white', environment: 9 } },
               ],
-              commerce_runs: [{ commerce_run_items: [{ slot_id: 'current' }, { slot_id: 'blank' }] }],
+              commerce_runs: [{ commerce_run_items: [receipt('current'), receipt('blank')] }],
             },
             { variant: null },
             { variant: '1' },
@@ -247,7 +400,7 @@ describe('source-driven observation without another provider call', () => {
           shoot: { source: 'sample', environment: variant },
         },
       ],
-      commerce_runs: [{ commerce_run_items: [{ slot_id: 'current' }] }],
+      commerce_runs: [{ commerce_run_items: [receipt('current')] }],
     }));
     const mixed = {
       from: () => {
@@ -273,7 +426,7 @@ describe('source-driven observation without another provider call', () => {
     ].map((source, i) => ({
       variant: i,
       shots: [{ id: 'done', shoot: { source, environment: 1 } }],
-      commerce_runs: [{ commerce_run_items: [{ slot_id: i === 3 ? 'pending' : 'done' }] }],
+      commerce_runs: [{ commerce_run_items: [receipt(i === 3 ? 'pending' : 'done')] }],
     }));
     const hasDirected = {
       from: () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CommerceGateway } from '@zimage/domain';
+import { sceneFamilies, type CommerceGateway } from '@zimage/domain';
 import { allocateScenes, splitProducts } from '@/features/commerce/workbench/groups';
 import { retouchAssets } from '@/server/commerce/retouch';
 import { act, renderHook, waitFor } from '@testing-library/react';
@@ -90,6 +90,41 @@ describe('concurrent first-time product plans', () => {
       expect(rooms.size).toBeGreaterThan(1);
       form.variant = 8;
       expect(room()).toBe(8);
+    },
+  );
+  it.each([undefined, 'reference', 'first'] as const)(
+    'rotates compatible covers without assigning unrelated sports venues to concurrent %s drafts',
+    (mode) => {
+      for (const facts of ['玻璃花瓶', '腕表', '帆布单肩包', '运动鞋']) {
+        const plans: number[][] = [];
+        for (let k = 0; k < 6; k++) {
+          const d = product();
+          d.set.mode = 'listing';
+          d.description = facts;
+          d.retouchMode = mode;
+          const root = d.photos[0]!;
+          root.facts = facts;
+          const peers = plans.slice().reverse();
+          const advertised = proposeDraftScenes(d, root, peers);
+          if (peers.length) root.otherDraftScenes = peers;
+          const plan = buildPlan(d);
+          const goal = plan.retouch?.goal ?? plan;
+          const shots = goal.slots.map((s) => s.shoot!.environment);
+          expect(shots).toEqual(advertised);
+          expect(new Set(shots).size).toBe(5);
+          if (facts !== '运动鞋')
+            expect(
+              shots.map((n) => sceneFamilies[n]),
+              facts,
+            ).not.toContain('stadium');
+          expect(plan.retouch?.mode).toBe(mode);
+          plans.push(shots);
+        }
+        for (let i = 0; i < 5; i++) expect(new Set(plans.map((row) => row[i])).size).toBe(6);
+        const families = plans.map((row) => sceneFamilies[row[0]!]);
+        if (facts === '帆布单肩包') expect(new Set(families).size).toBeGreaterThanOrEqual(4);
+        if (facts === '运动鞋') expect(families).toContain('stadium');
+      }
     },
   );
   it('uses studio twelve on new first frames and can reopen a paid trial close-up without re-planning it', () => {

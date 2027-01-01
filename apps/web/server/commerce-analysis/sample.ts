@@ -4,7 +4,7 @@ import { isolatedRaster, runImageTool } from '../native/image-tool';
 import { inspectRaster } from '../images/raster-header';
 import { hasUpperArc, photoGeometry } from '../images/photo-geometry';
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { deliveredSets, shotHistoryFields } from './shot-history';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   MAX_UPLOAD_BYTES,
@@ -263,14 +263,6 @@ export async function profileOfAuthorizedRow(
   return profile;
 }
 
-const historicalShot = z.object({
-  id: z.string(),
-  module: z.string().optional(),
-  shoot: z.object({
-    source: z.enum(['sample', 'suggested', 'background', 'custom', 'style']),
-    environment: z.number().int().min(0).max(15),
-  }),
-});
 async function recentDirections(
   userClient: SupabaseClient,
   userId: string,
@@ -282,9 +274,7 @@ async function recentDirections(
   const load = async (other: boolean) => {
     const query = userClient
       .from('commerce_revisions')
-      .select(
-        'variant:plan->editor->direction->>variant,shots:plan->slots,commerce_tasks!inner(user_id,sessions!inner(status)),commerce_runs!inner(commerce_run_items!inner(slot_id,generations!generation_id!inner(status)))',
-      )
+      .select(shotHistoryFields)
       .eq('commerce_tasks.user_id', userId)
       .eq('commerce_tasks.sessions.status', 'active')
       .eq('commerce_runs.commerce_run_items.generations.status', 'succeeded')
@@ -309,16 +299,8 @@ async function recentDirections(
     const positions = Array.from({ length: 5 }, () => new Set<number>());
     const earlier = Array.from({ length: 5 }, () => new Set<number>());
     let otherSceneCount = 0;
-    for (const row of data) {
-      const selected = new Set(
-        (row.commerce_runs ?? []).flatMap((run) => run.commerce_run_items.map((item) => item.slot_id)),
-      );
-      if (!Array.isArray(row.shots)) continue;
-      const delivered = row.shots.flatMap((shot, index) => {
-        const parsed = historicalShot.safeParse(shot);
-        return parsed.success && selected.has(parsed.data.id) ? [{ ...parsed.data, index }] : [];
-      });
-      if (!delivered.length) continue;
+    for (const row of deliveredSets(data)) {
+      const { delivered } = row;
       // A supplied room or custom instruction fixes the scenery. Rotate
       // the camera independently, without treating its unused environment
       // number as delivery of a free studio setting.

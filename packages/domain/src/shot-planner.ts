@@ -295,7 +295,9 @@ function photoOrder(profile: SampleProfile, rank: number[]) {
     (profile.contrast === 'high' && [0, 2, 3, 4, 8, 10, 12].includes(n) ? 1 : 0);
   return rank.slice().sort((a, b) => score(b) - score(a));
 }
-export function candidateDirections(
+export type SceneFit = { preferred: readonly number[]; avoidTrack: boolean };
+
+export function rankedDirections(
   profile: SampleProfile | undefined,
   description: string,
   seed: string,
@@ -354,7 +356,13 @@ export function candidateDirections(
   const offset = Number.parseInt((profile?.structure ?? seed).replace(/-/g, '').slice(-4), 16) || 0;
   const tie = offset % (profile ? 2 : rank.length);
   const base = [...rank.slice(tie), ...rank.slice(0, tie)];
-  const ordered = profile && !material ? photoOrder(profile, base) : base;
+  // A warm or diagonal product alone does not suggest an athletic use.
+  // Keep an explicit venue, a manual choice or the last available cover.
+  const sports =
+    /运动鞋|球鞋|跑鞋|运动(?:型|款|用)?(?:手表|腕表|手环|水杯|水壶|水瓶|场)|跑步|田径|球场|体育场|\b(?:athletic|running|sneakers?|sports?|stadium)\b/iu;
+  const avoidTrack = physicalSets && !!profile && !sports.test(subject);
+  const accepts = (n: number) => !avoidTrack || sceneFamilies[n] !== 'stadium';
+  const ordered = (profile && !material ? photoOrder(profile, base) : base).filter(accepts);
   if (physicalSets && profile) {
     // Low bits alone are frequently identical for similar crops. Mix all
     // measured rows and swatches, then rotate inside suitable choices only.
@@ -366,11 +374,24 @@ export function candidateDirections(
     const start = pivot % fits.length;
     ordered.unshift(...fits.slice(start), ...fits.slice(0, start));
   }
-  const eligible = [...new Set([...ordered, ...scenes.map((_, i) => i)])].filter((i) => !recent.includes(i));
-  return [
-    ...eligible.filter((i) => !used.includes(i)),
-    ...eligible.filter((i) => used.includes(i)).sort((a, b) => used.indexOf(b) - used.indexOf(a)),
-  ];
+  const remaining = [...new Set([...ordered, ...scenes.map((_, i) => i)])].filter((i) => !recent.includes(i));
+  const allowed = remaining.filter(accepts);
+  const eligible = allowed.length ? allowed : remaining;
+  return {
+    // Keep sample affinity separate from the order after history and peers.
+    fit:
+      physicalSets && profile
+        ? { preferred: ordered, avoidTrack: avoidTrack && !!allowed.length }
+        : undefined,
+    choices: [
+      ...eligible.filter((i) => !used.includes(i)),
+      ...eligible.filter((i) => used.includes(i)).sort((a, b) => used.indexOf(b) - used.indexOf(a)),
+    ],
+  };
+}
+
+export function candidateDirections(...args: Parameters<typeof rankedDirections>) {
+  return rankedDirections(...args).choices;
 }
 
 export function differentDimensions(a: ShotDesign, b: ShotDesign) {
