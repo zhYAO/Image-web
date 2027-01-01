@@ -364,6 +364,206 @@ describe('concurrent first-time product plans', () => {
       control.abort();
     }
   });
+  it.each([false, true])(
+    'keeps the first product’s studio history when only its sibling is edited (night %s)',
+    (night) => {
+      const form = product();
+      form.description = '';
+      form.set.mode = 'compact';
+      form.retouchMode = 'first';
+      form.photos = [product().photos[0]!, product().photos[0]!].sort((a, b) => a.key.localeCompare(b.key));
+      const root = form.photos[0]!,
+        sibling = form.photos[1]!;
+      if (night) {
+        Object.assign(root.report!.profile, {
+          geometry: { axis: 'balanced', busy: false },
+          light: 'low',
+          ground: 'dark',
+          contrast: 'soft',
+          edgeColors: ['blue', 'magenta'],
+        });
+      }
+      const before = splitProducts(form)[0]!.arrangement!;
+      root.report!.recentRooms = [before[0]!, before[2]!];
+      const expected = splitProducts(form)[0]!;
+      expect(expected.arrangement![0]).not.toBe(before[0]);
+      form.alternatives = { [id()]: 7 };
+      expect(splitProducts(form)[0]!.arrangement).toEqual(expected.arrangement);
+      form.intentScope = sibling.key;
+      form.set.edits.compact = ['柔和窗光'];
+      const [first, second] = splitProducts(form);
+      expect(first!.set.edits.compact).toEqual([]);
+      expect(second!.set.edits.compact).toEqual(['柔和窗光']);
+      expect(first!.arrangement).toEqual(expected.arrangement);
+      const goal = buildPlan(first!).retouch!.goal;
+      expect(goal.slots.map((s) => s.shoot!.environment)).toEqual(expected.arrangement);
+      expect(goal.slots[0]!.shoot!.styling?.version).toBe(night ? 15 : 12);
+    },
+  );
+
+  it('keeps the live offer aligned after an edit without observing or changing the reviewed peers again', async () => {
+    const { held } = tabs(),
+      owner = id(),
+      firstDraft = product(),
+      currentDraft = product();
+    currentDraft.set.mode = 'compact';
+    delete currentDraft.photos[0]!.report;
+    const gateway: CommerceGateway = createTestGateway().commerce;
+    gateway.observeSample = vi.fn().mockResolvedValue(firstDraft.photos[0]!.report);
+    const buy = vi.spyOn(gateway, 'submit');
+    const first = new AbortController();
+    await lease(owner, firstDraft, first.signal);
+    const hook = renderHook(() => {
+      const state = useDraft(owner, currentDraft);
+      const observation = useSampleReports(state.form, state.change, gateway, false, owner, state.current);
+      return { ...state, observation };
+    });
+    const offers = () =>
+      [...held].filter((s) => s.includes(':' + currentDraft.id + ':')).map((s) => s.split(':').at(-1));
+    const check = async (count: number) => {
+      const d = hook.result.current.form;
+      const plan = buildPlan(d);
+      const numbers = (plan.retouch?.goal ?? plan).slots.map((s) => s.shoot!.environment);
+      expect(numbers).toHaveLength(count);
+      await waitFor(() => expect(offers()).toEqual([numbers.map((n) => n.toString(16)).join('')]));
+      expect(d.photos[0]!.otherDraftScenes).toEqual([environments(firstDraft)]);
+    };
+    try {
+      await waitFor(() => expect(hook.result.current.observation.pending).toBe(false));
+      await check(3);
+      act(() => hook.result.current.change((d) => ({ ...d, set: { ...d.set, mode: 'listing' } })));
+      await check(5);
+      act(() => hook.result.current.change((d) => ({ ...d, description: '陶瓷杯', retouchMode: 'first' })));
+      await check(5);
+      act(() =>
+        hook.result.current.change((d) => ({
+          ...d,
+          set: { ...d.set, edits: { ...d.set.edits, listing: ['侧光'] } },
+        })),
+      );
+      await waitFor(() => expect(offers()).toEqual([]));
+      act(() =>
+        hook.result.current.change((d) => ({
+          ...d,
+          set: { ...d.set, edits: { ...d.set.edits, listing: [] } },
+        })),
+      );
+      await check(5);
+      expect(gateway.observeSample).toHaveBeenCalledOnce();
+      expect(buy).not.toHaveBeenCalled();
+    } finally {
+      hook.unmount();
+      first.abort();
+    }
+    await waitFor(() => expect(held.size).toBe(0));
+  });
+
+  it('publishes after a late supplement arrives, then releases on submission and on manual mode', async () => {
+    const { held } = tabs(),
+      owner = id(),
+      d = product();
+    d.set.mode = 'compact';
+    const extra = product().photos[0]!;
+    extra.bindTo = d.photos[0]!.key;
+    extra.purpose = 'supplement';
+    delete extra.id;
+    delete extra.report;
+    d.photos.push(extra);
+    const gateway: CommerceGateway = createTestGateway().commerce;
+    gateway.observeSample = vi.fn().mockResolvedValue(product().photos[0]!.report);
+    const hook = renderHook(
+      ({ locked }) => {
+        const state = useDraft(owner, d);
+        const reports = useSampleReports(state.form, state.change, gateway, locked, owner, state.current);
+        return { ...state, reports };
+      },
+      { initialProps: { locked: false } },
+    );
+    try {
+      expect(held.size).toBe(0);
+      act(() =>
+        hook.result.current.change((form) => ({
+          ...form,
+          photos: form.photos.map((p) => (p.key === extra.key ? { ...p, id: id() } : p)),
+        })),
+      );
+      await waitFor(() => expect(hook.result.current.reports.pending).toBe(false));
+      const expected = environments(hook.result.current.form)
+        .map((n) => n.toString(16))
+        .join('');
+      const published = () => [...held].map((s) => s.split(':').at(-1));
+      await waitFor(() => expect(published()).toEqual([expected]));
+      hook.rerender({ locked: true });
+      await waitFor(() => expect(held.size).toBe(0));
+      hook.rerender({ locked: false });
+      await waitFor(() => expect(published()).toEqual([expected]));
+      act(() => hook.result.current.change((form) => ({ ...form, manual: true })));
+      await waitFor(() => expect(held.size).toBe(0));
+      expect(gateway.observeSample).toHaveBeenCalledOnce();
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('ignores a late observation from the previous account even for the same draft and source', async () => {
+    const { held } = tabs();
+    const initial = product(),
+      a = id(),
+      b = id();
+    const late = initial.photos[0]!.report!;
+    const fresh = { ...late, recent: [7] };
+    delete initial.photos[0]!.report;
+    const gateway: CommerceGateway = createTestGateway().commerce;
+    let release!: (report: typeof late) => void;
+    const wait = new Promise<typeof late>((resolve) => {
+      release = resolve;
+    });
+    gateway.observeSample = vi.fn().mockReturnValueOnce(wait).mockResolvedValueOnce(fresh);
+    const hook = renderHook(
+      ({ owner }) => {
+        const state = useDraft(owner, initial);
+        const info = useSampleReports(state.form, state.change, gateway, false, owner, state.current);
+        return { ...state, info };
+      },
+      { initialProps: { owner: a } },
+    );
+    try {
+      expect(gateway.observeSample).toHaveBeenCalledOnce();
+      hook.rerender({ owner: b });
+      await waitFor(() => expect(hook.result.current.info.pending).toBe(false));
+      expect(gateway.observeSample).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        release(late);
+        await wait;
+      });
+      expect(hook.result.current.form.photos[0]!.report!.recent).toEqual([7]);
+      expect(held.size).toBe(1);
+      expect([...held][0]).toContain(':' + b + ':');
+    } finally {
+      hook.unmount();
+    }
+  });
+
+  it('drops a shared offer if the outer Web Lock times out after publication', async () => {
+    vi.useFakeTimers();
+    const { held, manager } = tabs();
+    const editor = new AbortController();
+    manager.request.mockImplementationOnce(async (_name, _options, run) => {
+      await run();
+      return new Promise(() => {});
+    });
+    try {
+      const result = lease(id(), product(), editor.signal);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(held.size).toBe(1);
+      await vi.advanceTimersByTimeAsync(300);
+      expect(await result).toBeUndefined();
+      expect(held.size).toBe(0);
+    } finally {
+      editor.abort();
+    }
+  });
+
   it('leaves receipts, manual shots, fixed backgrounds, apparel, group allocations and explicit choices alone', () => {
     const d = product(),
       p = d.photos[0]!;

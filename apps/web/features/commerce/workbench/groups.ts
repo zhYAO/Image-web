@@ -493,11 +493,15 @@ export function splitProducts(form: Form): Form[] {
       notice: `第${i + 1} 款，共 ${roots.length} 款。分组已保存，请分别核对款色、资料、Logo 和拍摄费用。`,
     }));
   // Allocate in stable identity order so a drag does not change creative intent.
+  const groups = roots.map((root) => ({
+    root,
+    child: { ...productGroup(form, root), alternatives: undefined },
+  }));
   const assigned = new Map<string, number>();
   const reserved = new Map<string, number[]>();
   const arrangements = new Map<string, number[]>();
   const planned: number[][] = [];
-  for (const p of roots.slice().sort((a, b) => a.key.localeCompare(b.key))) {
+  for (const { root: p, child } of groups.slice().sort((a, b) => a.root.key.localeCompare(b.root.key))) {
     if (p.purpose === 'apparel') continue;
     const used = new Set(planned.flat());
     const avoid = [...new Set([...used, ...(p.report?.usedScenes ?? [])])];
@@ -521,6 +525,9 @@ export function splitProducts(form: Form): Form[] {
       continue;
     }
     const count = custom ? form.set.count : form.set.mode === 'listing' ? 5 : 3;
+    // A sibling's photo or private shot instruction must not cancel this
+    // product's history or change the kind of studio it can use.
+    const subject = child.photos[0]!;
     const best = allocateScenes(
       choices,
       count,
@@ -530,8 +537,8 @@ export function splitProducts(form: Form): Form[] {
       p.report?.earlierPositions,
       p.report?.otherPositions,
       !custom,
-      setSceneFit(form, ranks.fit, p),
-      recentStudioRooms(form, p),
+      setSceneFit(child, ranks.fit, subject),
+      recentStudioRooms(child, subject),
     );
     reserved.set(p.key, best.order);
     // Persist split-set assignments even if the user later changes
@@ -540,8 +547,7 @@ export function splitProducts(form: Form): Form[] {
     assigned.set(p.key, best.variant);
     planned.push(best.sequence);
   }
-  return roots.map((p, index) => {
-    const child = productGroup(form, p);
+  return groups.map(({ root: p, child }, index) => {
     return {
       ...child,
       // Changing a split draft's length or per-view edits must not mutate
@@ -554,7 +560,6 @@ export function splitProducts(form: Form): Form[] {
       retained: undefined,
       previousPlan: undefined,
       approvedOriginalIds: undefined,
-      alternatives: undefined,
       variant: assigned.get(p.key),
       reservedScenes: reserved.get(p.key),
       arrangement: arrangements.get(p.key),

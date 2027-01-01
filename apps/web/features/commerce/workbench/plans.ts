@@ -115,6 +115,24 @@ export function outputCount(draft: Form) {
       return selectedApparel(draft).filter((m) => m !== 'size').length;
   }
 }
+function requestedShotProblem(draft: Form) {
+  return shootConflict(
+    [
+      draft.description,
+      draft.tool === 'detail'
+        ? draft.detail.strategy
+        : draft.tool === 'product-set' && draft.set.mode === 'custom' && draft.set.source === 'custom'
+          ? draft.set.prompt
+          : '',
+    ].join('。'),
+    draft.orientation,
+    draft.tool === 'product-set' &&
+      (draft.set.mode === 'custom'
+        ? draft.set.source === 'recommended' && draft.set.sceneIndex === 0
+        : draft.creativeMain === false),
+  );
+}
+
 export function formProblem(draft: Form) {
   const current = draft.photos.filter((p) => usesPhoto(draft, p));
   if (current.some((p) => p.error)) return '请替换或移除未上传成功的图片。';
@@ -136,21 +154,7 @@ export function formProblem(draft: Form) {
     return draft.tool === 'apparel-catalog' ? '请上传服装照片。' : '请上传商品原图。';
   if (draft.tool === 'clone' && !idsFor(draft, 'style').length) return '请添加复刻参考图。';
   if (draft.tool !== 'apparel-catalog') {
-    const conflict = shootConflict(
-      [
-        draft.description,
-        draft.tool === 'detail'
-          ? draft.detail.strategy
-          : draft.tool === 'product-set' && draft.set.mode === 'custom' && draft.set.source === 'custom'
-            ? draft.set.prompt
-            : '',
-      ].join('。'),
-      draft.orientation,
-      draft.tool === 'product-set' &&
-        (draft.set.mode === 'custom'
-          ? draft.set.source === 'recommended' && draft.set.sceneIndex === 0
-          : draft.creativeMain === false),
-    );
+    const conflict = requestedShotProblem(draft);
     if (conflict) return conflict;
     if (draft.tool === 'product-set') {
       const requested = draft.set.edits[draft.set.mode]
@@ -244,6 +248,15 @@ export function cameraScope(form: Form) {
 export function proposeDraftCamera(form: Form, root: Photo, peers: number[][]) {
   const scope = cameraScope(form);
   if (!scope || !root.report || form.alternatives) return;
+  // A camera can be held before all optional text is filled in. Never
+  // advertise a pending photo, conflicting request or unresolved group.
+  if (
+    form.photos.some((p) => usesPhoto(form, p) && (!p.id || p.error)) ||
+    needsSplit(form) ||
+    groupProblem(form) ||
+    requestedShotProblem(form)
+  )
+    return;
   if (form.tool === 'product-set' && form.set.edits.custom.some((v) => v.trim())) return;
   const observed = { ...root, otherDraftCameras: { scope, variants: peers.map((p) => p[0]!) } };
   return [

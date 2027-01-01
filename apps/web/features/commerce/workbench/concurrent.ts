@@ -33,10 +33,13 @@ function advertise(locks: LockManager, name: string, pending: AbortSignal, edito
           const timer = setTimeout(close, lifetime);
           function close() {
             clearTimeout(timer);
+            pending.removeEventListener('abort', close);
             editor.removeEventListener('abort', close);
             window.removeEventListener('pagehide', close);
             release();
           }
+          // The outer lock can time out after this offer was accepted.
+          pending.addEventListener('abort', close, { once: true });
           editor.addEventListener('abort', close, { once: true });
           window.addEventListener('pagehide', close, { once: true });
         });
