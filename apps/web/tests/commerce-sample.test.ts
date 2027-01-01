@@ -148,7 +148,7 @@ describe('source-driven observation without another provider call', () => {
       root.report = await read(request, true);
       root.report.profile.rimAboveColumn = true;
       const order = buildPlan(d);
-      expect(order.retouch!.goal.editor!.direction!.styling).toBe(17);
+      expect(order.retouch!.goal.editor!.direction!.styling).toBe(19);
       const check = authorizeCommercePlan(client, owner, order, sessionId);
       if (shape === 'dome') await expect(check).rejects.toMatchObject({ status: 400 });
       else await expect(check).resolves.toBeUndefined();

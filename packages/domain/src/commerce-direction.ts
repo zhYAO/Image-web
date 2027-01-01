@@ -106,10 +106,14 @@ export const photoEvidenceSchema = z
   .strict();
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
-const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+const studioEdition = z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
 
-export function isNightEdition(version?: number): version is 14 | 15 | 17 {
-  return version === 14 || version === 15 || version === 17;
+export function requiresNightRim(version?: number): version is 17 | 19 {
+  return version === 17 || version === 19;
+}
+
+export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 {
+  return version === 14 || version === 15 || requiresNightRim(version);
 }
 
 export function isFramedStudy(version?: number): version is 16 | 18 {

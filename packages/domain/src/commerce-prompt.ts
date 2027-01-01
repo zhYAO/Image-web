@@ -1,6 +1,6 @@
 import type { CommerceBrief, CommerceSlot } from './commerce';
 import type { CommerceApparel } from './commerce-apparel';
-import { usesCoverProjection, usesRoomSeries } from './commerce-direction';
+import { requiresNightRim, usesCoverProjection, usesRoomSeries } from './commerce-direction';
 import { roomName } from './product-environment';
 import { compileGarmentPhoto, garmentSlotFrame } from './garment-photography';
 import { compileDesignedShot } from './shot-planner';
@@ -99,7 +99,7 @@ export function compileCommerceSlot(
       return checkLength([goal,
         (slot.shoot?.perspective ?? 0) >= 2 && usesRoomSeries(slot.shoot?.styling?.version)
           ? '先把实物按本张的水平机位重拍，再整理反光与暗影。原片上因俯视才看得到的顶面自然缩窄，不为展示顶部标识抬高机位。保留实物原色、材质、部件、可见标识和磨损，不补出背面。'
-          : slot.shoot?.styling?.version === 15 || slot.shoot?.styling?.version === 17
+          : slot.shoot?.styling?.version === 15 || requiresNightRim(slot.shoot?.styling?.version)
             ? '先依本张机位重拍实物，再整理高光与暗影。降低机位的直立容器不为盖面标记抬高相机。保留原色、部件、可见标签与磨损，未展示的面保持隐藏。'
             : slot.shoot?.sideRest
               ? '只整理受光和杂乱暗影，保持侧躺角度与实际着地边，保留实物原色、材质、部件和磨损。'

@@ -1230,6 +1230,20 @@ describe('a single product in colored low light', () => {
   };
   const versions = (p: CommercePlan) => p.slots.map((s) => s.shoot?.styling?.version);
 
+  it('keeps paid night views and manually selected variations unchanged', () => {
+    const d = automatic();
+    d.photos[0]!.report!.profile.rimAboveColumn = true;
+    const saved = savedStudio(d, 17);
+    expect(studioDigest(saved)).toBe('ec578bf300fa8604af3ba4ab9b25d38670904003fa619ca142d0a27d55710c9c');
+    expect(rendered(saved.retouch!.goal)[2]).toContain('下方三分交点');
+    for (const variant of [0, 3]) {
+      const manual = buildPlan({ ...d, variant }).retouch!.goal;
+      expect(versions(manual)).toEqual([17, 3, 17]);
+    }
+    const split = buildPlan({ ...d, family: id(), variant: 0, arrangement: [0, 1, 2] }).retouch!.goal;
+    expect(versions(split)).toEqual([19, 3, 19]);
+    expect(rendered(split)[2]).toContain('水平后移');
+  });
   it.each(['vertical', 'balanced'] as const)(
     'rebuilds both %s whole views from a tall measured rim without reusing its set',
     (axis) => {
@@ -1239,11 +1253,11 @@ describe('a single product in colored low light', () => {
       input.rimAboveColumn = true;
       const task = completed(d),
         p = task.retouch!.goal;
-      expect(versions(p)).toEqual([17, 3, 17]);
+      expect(versions(p)).toEqual([19, 3, 19]);
       expect(task.retouch!.guideSlotIds).toEqual([]);
       const [hero, study, wide] = rendered(p);
       for (const t of [rendered(task)[0]!, hero!, wide!]) {
-        expect(t.startsWith('水平重拍')).toBe(true);
+        expect(t.startsWith(t === wide ? '核对原片承重姿态' : '水平重拍')).toBe(true);
         expect(t.split('顶面只留')).toHaveLength(2);
         expect(t).toContain('圆顶');
         expect(t).toContain('平放');
@@ -1252,6 +1266,10 @@ describe('a single product in colored low light', () => {
         expect(t).not.toMatch(/口沿高度|为商品主图|俯拍观察/);
       }
       expect(wide).toContain('四成');
+      expect(wide).toContain('水平后移');
+      expect(wide).toContain('画面中线');
+      expect(wide).not.toMatch(/下方三分交点|俯看/);
+      expect(hero).not.toContain('水平后移');
       expect(hero).toContain('实物最长边');
       expect(study).not.toContain('水平重拍');
       const edit = fromTask(task, 'adjust');
@@ -1259,7 +1277,7 @@ describe('a single product in colored low light', () => {
       edit.set.edits.compact[2] = '按原片俯拍';
       const adjusted = buildPlan(edit).retouch!.goal;
       expect(rendered(adjusted)[0]).toBe(hero);
-      expect(rendered(adjusted)[2]).not.toContain('水平重拍');
+      expect(rendered(adjusted)[2]).not.toMatch(/水平重拍|水平后移/);
       const full = applyRetouch(task, {
         taskId: task.id,
         revision: 1,
@@ -1281,6 +1299,9 @@ describe('a single product in colored low light', () => {
       Object.assign(d.photos[0]!.report!.profile, patch);
       const g = buildPlan(d).retouch!.goal;
       expect(versions(g)).not.toContain(17);
+      expect(versions(g)).not.toContain(19);
+      g.editor!.direction!.styling = 19;
+      expect(planShot(g, g.slots[0]!, 0).styling?.version).not.toBe(19);
       g.editor!.direction!.styling = 17;
       expect(planShot(g, g.slots[0]!, 0).styling?.version).not.toBe(17);
     }

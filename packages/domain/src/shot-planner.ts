@@ -3,6 +3,7 @@ import type { CommercePlan, CommerceSlot } from './commerce';
 import {
   physicalSet,
   isNightEdition,
+  requiresNightRim,
   isAutoStudy,
   isFramedStudy,
   studioBase,
@@ -878,7 +879,7 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     styling?.version === 3 &&
     lockedNight &&
     coloredNight(photo) &&
-    (d.styling !== 17 || measuredNightRim(photo)) &&
+    (!requiresNightRim(d.styling) || measuredNightRim(photo)) &&
     (kind === 'signature' || kind === 'context') &&
     plan.scene === 'product-set' &&
     plan.editor?.mode === 'compact' &&
@@ -1135,7 +1136,7 @@ function boundSources(slot: CommerceSlot, shot: ShotDesign) {
       return (
         num +
         (ref.role === 'primary'
-          ? shot.styling?.version === 17 || shot.styling?.version === 18
+          ? requiresNightRim(shot.styling?.version) || shot.styling?.version === 18
             ? '为商品原图'
             : '为商品主图'
           : ref.role === 'member'
@@ -1342,7 +1343,8 @@ function compileComposition(
   const direction = shot.photo;
   const nightSet = isNightEdition(shot.styling?.version);
   // Axis describes the photograph, not the identity or posture of the subject.
-  const levelNight = shot.styling?.version === 17;
+  const levelNight = requiresNightRim(shot.styling?.version);
+  const wideNight = shot.styling?.version === 19 && shot.staging?.kind === 'context';
   const nightCamera = levelNight || shot.styling?.version === 15;
   const framedStudy = isFramedStudy(shot.styling?.version) && macro;
   const cropOnly = shot.styling?.version === 18 && macro;
@@ -1360,7 +1362,10 @@ function compileComposition(
   return [
     shot.sideRest &&
       '鞋侧承重，整只鞋按原片的角度侧躺。鞋底侧立，鞋面和后跟随鞋底一起倾斜。只沿鞋侧原来的着地点落接触影，远处投影依本张灯光。不要扶正、翻面或在鞋下再加一层平底。保留可见结构与磨损，看不见的底纹、系带和配件不补画。',
+    wideNight &&
+      '核对原片承重姿态。只有直立且有高侧壁的实物按以下远景重拍。相机固定在实物中腰高度，镜头对正可见侧壁，水平后移取全景。主体缩小但机位不升高，视平线仍穿过实物中点。盖面前后沿几乎重合，水平顶面只留一道细边，可见高度不超过宽的十分之一。盖体厚度照实，竖轴与画面侧边平行，底弧极浅，接触影紧贴底缘。保留圆顶、凸起和提手，随视点消失的顶部压印不补画。平放或侧壁不明确时，沿用原承托面与原角度。',
     levelNight &&
+      !wideNight &&
       '水平重拍直立主体的可见立面。镜头降到主体中段，视平线穿过中点，竖轴与画面侧边平行。重新推算透视，原片俯视才看得到的水平顶面只留一条窄边，可见高度不超过宽的十分之一。上、下沿同轴，底弧浅而贴地。圆顶、凸起和提手照实保留。若为平放物或看不出直立侧壁，保留原来的承托面与角度。',
     '单幅' +
       label +

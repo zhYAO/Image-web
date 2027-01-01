@@ -573,11 +573,16 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       draft.creativeMain !== false &&
       ((draft.orientation && draft.orientation !== 'auto') ||
         productOrientation(plan.brief.description ?? ''));
+    // A split group can carry a preallocated variant, including zero.
+    const automatic =
+      draft.variant === undefined || (draft.family && draft.arrangement?.[0] === draft.variant);
     const freshEdition = directed
       ? 13
       : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
         ? measuredNightRim(inputs[0]?.profile)
-          ? 17
+          ? automatic
+            ? 19
+            : 17
           : 15
         : 12;
     const initialStudio = automaticSet ? (freshStudio(draft) ? freshEdition : 5) : 3;
@@ -671,10 +676,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
           originalPlan.slots.length === plan.slots.length
         )
           shift = previous.studyShift;
-      } else if (
-        freshStudio(draft) &&
-        (draft.variant === undefined || (draft.family && draft.arrangement?.[0] === draft.variant))
-      ) {
+      } else if (freshStudio(draft) && automatic) {
         const prior = root.priorShoot?.study,
           recent = root.report?.recentStudies ?? [];
         shift = studyShift(

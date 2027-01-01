@@ -1,6 +1,7 @@
 import type { CommerceSlot } from './commerce';
 import {
   isNightEdition,
+  requiresNightRim,
   isAutoStudy,
   isFramedStudy,
   usesRoomSeries,
@@ -592,7 +593,7 @@ export function composeFrame(
     switch (kind) {
       case 'signature':
         if (nightSet) {
-          if (shot.styling?.version !== 17) view('中长焦对准实物可见面，保持真实承重面');
+          if (!requiresNightRim(shot.styling?.version)) view('中长焦对准实物可见面，保持真实承重面');
           size('完整实物最长边占画幅约' + (shot.environment & 2 ? '三分之二' : '四分之三'));
           place('实物中轴在画面从左数' + (side === '右' ? '六' : '四') + '成处，布景从另一侧入画');
           add('焦点落在实物，接触阴影从底缘生根');
@@ -654,7 +655,11 @@ export function composeFrame(
         if (nightSet) {
           view('沿有实拍依据的一面退远取景，后景结构清楚可辨');
           size('完整商品最长边占画幅约四成');
-          place('实物落在' + side + '下方三分交点，另一侧展开远景');
+          place(
+            shot.styling?.version === 19
+              ? '实物中心与画面中线等高，在' + side + '侧三分线上，另一侧展开远景'
+              : '实物落在' + side + '下方三分交点，另一侧展开远景',
+          );
           add('透视统一，实物锐利，近处承托面与远处环境层次分明');
           focus ||= '实物与周围空间的尺度关系';
           break;
