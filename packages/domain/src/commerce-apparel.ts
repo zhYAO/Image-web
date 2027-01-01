@@ -100,7 +100,8 @@ export function hiddenCuff(details?: WornDetails) {
   return details?.leftCuff === 'tucked' || details?.rightCuff === 'tucked';
 }
 // 24 records the photographed opening, cuffs, profile and temporary hem lift.
-export const GARMENT_PHOTO_VERSION = 24;
+// 25 refines unmarked front proofs without changing saved directions.
+export const GARMENT_PHOTO_VERSION = 25;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -127,6 +128,7 @@ export const garmentPresentationSchema = z
       21,
       22,
       23,
+      24,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),

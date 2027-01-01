@@ -32,7 +32,12 @@ export function garmentConstruction(
   name: string,
   view: GarmentView,
   request: string,
-  intent?: { positive: string; onBody?: boolean; release?: boolean },
+  intent?: {
+    positive: string;
+    onBody?: boolean;
+    release?: boolean;
+    version?: GarmentPresentation['version'];
+  },
 ): Construction | undefined {
   if (kind === 'set') return;
   const knit =
@@ -72,9 +77,13 @@ export function garmentConstruction(
     const strapless = !!intent && /抹胸|无肩带|无吊带|strapless|bandeau/iu.test(name);
     const motion =
       !!intent &&
-      /(?:保留|保持|表现|拍出|需要|希望|让|要有|呈现|展示|带有).{0,10}(?:风吹|飘动|飞扬|扬起|飘起|飘逸感|动态|动感)|(?:裙摆|裙角)(?:随风|飘动|飞扬|扬起)|\b(?:windswept|blowing in the wind|keep (?:the )?motion)\b/iu.test(
-        intent.positive,
-      );
+      (((intent.version ?? 0) >= 25 &&
+        /\b(?:keep|show|retain|capture|preserve) (?:an? |the |her |its |this )?wind[- ]?blown\b/iu.test(
+          intent.positive,
+        )) ||
+        /(?:保留|保持|表现|拍出|需要|希望|让|要有|呈现|展示|带有).{0,10}(?:风吹|飘动|飞扬|扬起|飘起|飘逸感|动态|动感)|(?:裙摆|裙角)(?:随风|飘动|飞扬|扬起)|\b(?:windswept|blowing in the wind|keep (?:the )?motion)\b/iu.test(
+          intent.positive,
+        ));
     // A description of the input or a request to let go is not a new
     // posing instruction. Retain explicit requests to repeat that pose.
     const lifting = intent?.release

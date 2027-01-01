@@ -11,6 +11,7 @@ import {
   type CommercePlan,
   type CommerceTask,
 } from '@zimage/domain';
+import type { Photo } from './draft';
 
 export function hasUnconfirmedView(plan?: CommercePlan) {
   return !!plan?.retouch?.goal.apparel?.presentation?.inputs.some(
@@ -43,9 +44,31 @@ export function needsGarmentComparison(plan: CommercePlan) {
   );
 }
 
+// In the editor, the picker still displays excluded uploads. On a saved
+// task, only the references included in that task are numbered.
+function wornSource(plan: CommercePlan, index: number, photos?: readonly Photo[]) {
+  const p = plan.apparel?.presentation;
+  const source = p?.inputs[index];
+  if (
+    !p ||
+    p.version < 24 ||
+    !source?.onBody ||
+    source.extract ||
+    (source.view !== 'front' && source.view !== 'side')
+  )
+    return;
+  const i = photos
+    ? photos
+        .filter((photo) => photo.role === 'product')
+        .findIndex((photo) => photo.id === source.id && photo.purpose !== 'excluded')
+    : index;
+  if (i < 0) return;
+  return { view: source.view, label: '图 ' + (i + 1) + ' 的穿搭细节' };
+}
+
 // The reference-only proof drops out of the delivered slots. Its target
 // angle still needs a check even when the original was labelled "front".
-export function garmentProofCheck(plan: CommercePlan) {
+export function garmentProofCheck(plan: CommercePlan, photos?: readonly Photo[]) {
   const r = plan.retouch;
   if (!r?.goal.apparel) return;
   const { goal } = r;
@@ -61,6 +84,8 @@ export function garmentProofCheck(plan: CommercePlan) {
       plan.brief.facts,
     );
     const back = frame?.view === 'back' || frame?.sideFacing === 'back';
+    const source = frame?.wear && wornSource(plan, frame.index, photos);
+    const observed = frame?.wear && plan.apparel?.presentation?.inputs[frame.index]?.wornDetails;
     if (frame?.trousers)
       notes.push(
         back
@@ -74,11 +99,18 @@ export function garmentProofCheck(plan: CommercePlan) {
     else if (back) notes.push('核对后领、肩线、背部图案和下摆。侧后方只核对露出的部分，不能展开成整背。');
     else if (frame?.view === 'side')
       notes.push('核对近侧衣片、袖口与侧缝，不能添加被挡住的扣件或另一侧的装饰。');
-    else if (frame?.pose === 'front')
-      notes.push(
-        '沿领口到下摆核对前襟开合、明扣在哪一侧，再分别核对两只袖口的卷边。若不符，请在拍摄要求中补充后重新核对。',
-      );
-    else if (frame?.coat) notes.push('从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。');
+    else if (frame?.pose === 'front') {
+      notes.push('沿领口到下摆核对前襟开合、明扣在哪一侧，再分别核对两只袖口的卷边。');
+      if (source?.view === 'front') {
+        const missing = [];
+        if (!observed?.placket) missing.push('前襟');
+        if (!observed?.leftCuff && !observed?.rightCuff) missing.push('两侧袖口');
+        else if (!observed.leftCuff) missing.push('画面左袖');
+        else if (!observed.rightCuff) missing.push('画面右袖');
+        if (missing.length)
+          notes.push('若开合或翻面容易看错，可在' + source.label + '中标明' + missing.join('和') + '。');
+      } else notes.push('若不符，请在拍摄要求中补充后重新核对。');
+    } else if (frame?.coat) notes.push('从领口到下摆数主襟扣，袋盖扣和袖口扣分开核对。确认开合和带尾位置。');
     else if (
       frame?.kind === 'dress' &&
       /吊带|肩带|slip dress|straps?\b/iu.test(plan.apparel?.productName ?? '') &&
@@ -93,7 +125,6 @@ export function garmentProofCheck(plan: CommercePlan) {
           ? '若有配饰，先看眼镜、吊坠与印花的边界，再核对单侧装饰。'
           : '检查领边、肩线、袖口与下摆的位置，单侧装饰不要复制到另一面。',
       );
-    const observed = frame?.wear && plan.apparel?.presentation?.inputs[frame.index]?.wornDetails;
     if (observed?.placket)
       notes.push(
         '前襟应' +
@@ -103,8 +134,11 @@ export function garmentProofCheck(plan: CommercePlan) {
     if (observed?.leftCuff || observed?.rightCuff) notes.push('按画面左右核对袖口的正反面、颜色和可见范围。');
     if (observed?.facing)
       notes.push('衣身应朝画面' + (observed.facing === 'left' ? '左' : '右') + '方，核对近侧与远侧的遮挡。');
-    if (frame?.pose === 'settle')
+    if (frame?.pose === 'settle') {
+      if (source && frame.hem === 'natural' && !observed?.hemLifted)
+        notes.push('若实拍时裙边离地，可在' + source.label + '中标明裙摆被提起或吹起。');
       notes.push('检查松手后的垂坠和层次。若裙角仍悬在空中或真实裙片被抹平，请勿采用。');
+    }
     if (frame?.pose === 'rear')
       notes.push('对照两侧弯肘和肩袖条带。已露出的袖缘要保留，没拍到的袖口若被补画，请勿采用。');
     else if (

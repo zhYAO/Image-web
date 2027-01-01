@@ -563,10 +563,13 @@ describe('V2.1 editor', () => {
     };
     expect(screen.queryByText('穿搭细节')).toBeNull();
     fireEvent.click(wear);
+    expect(panel().open).toBe(false);
+    expect(panel().querySelector('summary')).toHaveTextContent('前襟 · 袖口 · 提裙');
     open();
     set('第 1 张的前襟', 'open');
     set('第 1 张的画面左袖', 'outer');
     set('第 1 张的画面右袖', 'inner');
+    expect(panel().querySelector('summary')).toHaveTextContent('已标 3 项');
     fireEvent(window, new Event('pagehide'));
     expect(savedDrafts(data.owner)[0]?.draft.photos[0]?.wornDetails).toEqual({
       placket: 'open',
@@ -582,6 +585,7 @@ describe('V2.1 editor', () => {
     click('清除穿搭细节');
     expect(screen.getByRole('option', { name: '关键结构完整可见' })).toBeEnabled();
     set(view, 'side-front');
+    expect(panel().querySelector('summary')).toHaveTextContent('朝向 · 提裙');
     open();
     set('第 1 张的衣身朝向', 'left');
     fireEvent.click(wear);

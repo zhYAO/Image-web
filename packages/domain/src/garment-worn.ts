@@ -11,6 +11,7 @@ export function onlyWhole(p: GarmentPresentation) {
 }
 
 type Wear = {
+  version: GarmentPresentation['version'];
   kind: GarmentPresentation['garment'];
   support?: string;
   motion?: boolean;
@@ -22,8 +23,34 @@ type Wear = {
   requests: string;
 };
 
-function fasteningConflicts(placket: WornDetails['placket'], text: string) {
+// Only an explicit split across the two ends is evidence of partial closure.
+// Test any other clauses separately so a later “全部扣好” still conflicts.
+function splitFastening(text: string) {
+  const local =
+    /^(?:(?:前襟|门襟)\s*)?([上下])(?:面|部|端|半部(?:分)?)?(?:[一二两三四五六七八九\d]+颗(?:扣子|纽扣)?)?\s*(扣上|扣好|合上|敞开|不扣|不要扣)$/u;
+  let upper = 0,
+    lower = 0;
+  const other = text.split('。').filter((part) => {
+    const match = local.exec(part.trim());
+    if (!match) return true;
+    const state = /^(?:扣上|扣好|合上)$/u.test(match[2]!) ? 1 : 2;
+    if (match[1] === '上') upper |= state;
+    else lower |= state;
+    return false;
+  });
+  if (!upper || !lower || upper === lower || upper === 3 || lower === 3) return;
+  return other.join('。');
+}
+
+function fasteningConflicts(placket: WornDetails['placket'], text: string, version: number) {
   if (!placket) return false;
+  if (version >= 25) {
+    const remaining = splitFastening(text);
+    if (remaining !== undefined) {
+      if (placket !== 'partial') return true;
+      text = remaining;
+    }
+  }
   const yes = affirmative(text);
   const partly =
     /半(?:开|扣|拉)|只(?:系|扣|拉)|部分(?:扣|合|开)|\b(?:partly|partially|half)[ -](?:open|buttoned|fastened|zipped)\b/iu;
@@ -31,6 +58,15 @@ function fasteningConflicts(placket: WornDetails['placket'], text: string) {
     /(?:敞开|全开|解开全部|拉链拉到底部|不扣(?:扣子)?(?:穿|[。，,]|$))|\b(?:fully open|open (?:the |a )?(?:coat|jacket|front)|unbutton(?:ed)?|unzip(?:ped)?)\b/iu;
   const shut =
     /(?:合上|合拢|闭合|扣(?:好|上|紧|合)|拉上拉链|拉链拉上)|\b(?:closed|close (?:the |a )?(?:coat|jacket|front)|fasten(?:ed)?|buttoned|zip(?:ped)? up)\b/iu;
+  if (version >= 25) {
+    // “全部扣子保留” describes the hardware, not a request to fasten it.
+    const fullyShut =
+      /(?:全(?:部|都)?|都|完全)(?:扣(?:好|紧|上|合|起来|(?=[。，,]|$))|拉上|合上|合拢|闭合)|\bfully (?:buttoned|closed|fastened|zipped)\b/iu;
+    const fullyOpen =
+      /全开|解开全部|(?:全部|完全)(?:敞开|解开|拉开)|\bfully (?:open|unbuttoned|unzipped)\b/iu;
+    if ((placket !== 'closed' && fullyShut.test(yes)) || (placket !== 'open' && fullyOpen.test(yes)))
+      return true;
+  }
   if (partly.test(yes)) return placket !== 'partial';
   const forbidOpen =
     /(?:不要|禁止|不可|避免|不能|不许|不).{0,5}(?:敞开|全开|拉开|解开)|\b(?:do not|never|don't) (?:open|unfasten|unzip|unbutton)\b/iu;
@@ -63,7 +99,7 @@ function conflict(d: WornDetails, w: Wear) {
   const yes = affirmative(target);
   const cuffs = [d.leftCuff, d.rightCuff];
   if (w.kind === 'bottom' && (d.placket || cuffs.some(Boolean))) return '下装不使用上衣的门襟和袖口';
-  if (fasteningConflicts(d.placket, front)) return '门襟开合与拍摄要求不同';
+  if (fasteningConflicts(d.placket, front, w.version)) return '门襟开合与拍摄要求不同';
   if (hiddenCuff(d)) {
     if (w.support !== 'volume' && w.support !== 'model')
       return '平铺或挂拍会露出实拍中藏起的袖口，请换立体展示或补图';
@@ -161,6 +197,14 @@ export function visibleWear(input: Photo, w: Wear) {
           ? '近臂按原轨迹遮住同一处衣片，远臂仍按实拍藏在衣身后，只有原本露出的部分可见。'
           : ''),
     d && cuffs(d),
+    w.version >= 25 &&
+      hasCuffs &&
+      !hiddenCuff(d) &&
+      !w.short &&
+      !w.explicitArms &&
+      !(d?.leftCuff && d.rightCuff) &&
+      (d?.leftCuff ? '画面右袖' : '画面左袖') +
+        '单独按实拍可见范围保留袖缘、卷边方向和露出的面料，不照搬另一侧。',
     w.pose === 'rear' &&
       !hasCuffs &&
       '背面朝镜头。沿两侧肩线逐侧看轮廓。袖口不可见且止在弯肘的一侧，肘下是背景，前臂折向胸前并由衣身遮住。另一侧按它自己的轮廓摆放。原片中直袖和已露出的袖缘保留原长。肩袖条带到可见边缘为止，不沿用领口或下摆的色序。',

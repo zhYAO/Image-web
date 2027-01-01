@@ -1305,7 +1305,7 @@ describe('visible outline on worn garments', () => {
     const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
     const [hero, model] = render(t);
     const proof = retouchPreview(t, 'first');
-    expect(proof.apparel?.presentation?.version).toBe(24);
+    expect(proof.apparel?.presentation?.version).toBe(25);
     for (const shot of [hero, model, ...render(proof)]) {
       expect(shot).toContain('逐侧');
       expect(shot).toContain('弯肘');
@@ -1711,5 +1711,153 @@ describe('v24 observed worn arrangements and physical views', () => {
     const kept = catalog('外套', [casual], ['hero']);
     kept.brief.description = '前襟保持敞开，不要扣好。';
     expect(render(kept)[0]).toContain('两片前襟从领口到下摆完全分开');
+  });
+});
+
+describe('front proof geometry without a pose override', () => {
+  const source: Photo = { ...front, onBody: true };
+  const hero = (p: CommercePlan) => render(retouchPreview(p, 'first'))[0]!;
+  const focus = /腰线中点|前中线/;
+  it.each(['吊带长连衣裙', '薄纱半身长裙', 'maxi dress', 'pleated skirt'])(
+    'drops loose skirt panels below the waist on %s',
+    (name) => {
+      const p = catalog(name, [source], ['hero', 'outfit']);
+      const proof = retouchPreview(p, 'first');
+      const text = render(proof)[0]!;
+      expect(text.slice(0, 180)).toContain('腰线中点');
+      expect(text).toContain('两侧最外层都落到裙脚');
+      expect(text).toContain('层差');
+      expect(text).not.toMatch(/风吹|悬空|横向受力|开衩|拖尾|独立吊坠|袖花|领扣|不推定为正面/);
+      const accepted = applyRetouch(proof, {
+        taskId: crypto.randomUUID(),
+        revision: 1,
+        generationId: crypto.randomUUID(),
+        selectionVersion: 1,
+        referenceId: crypto.randomUUID(),
+      });
+      expect(render(accepted)[0]).toBe(text);
+      expect(render(accepted)[1]).not.toMatch(focus);
+      expect(render(p).join('')).not.toMatch(focus);
+      expect(render(retouchPreview(p, 'reference'))[0]).not.toMatch(focus);
+    },
+  );
+  it('keeps pattern, neckline, identity and safety instructions while reading the two front edges', () => {
+    const p = catalog('蓝色菱纹短外套', [{ ...source, detailState: 'print' }], ['hero', 'outfit']);
+    const t = hero(p);
+    expect(t.slice(0, 160)).toContain('前中线');
+    expect(t).toMatch(/领口.*内搭/);
+    expect(t).toContain('扣位');
+    expect(t).toContain('格纹');
+    expect(t).toContain('字形');
+    expect(t).toContain('卷边');
+    expect(t).toContain('菱纹短外套');
+    expect(t).toContain('实物证据优先');
+    expect(t).not.toMatch(/不推定为正面|独立吊坠|完全分开/);
+    const dress = catalog('吊带连衣裙', [source], ['hero']);
+    dress.brief.description = '展示肩带、袖带、胸前交叠和腰线。';
+    const text = hero(dress);
+    expect(text).toMatch(focus);
+    expect(text).toContain('调节扣');
+    expect(text).toContain(dress.brief.description);
+  });
+  it.each([
+    '系带连衣裙',
+    '开衩长裙',
+    '羊毛大衣',
+    '围巾与连衣裙套装',
+    '高低摆连衣裙',
+    '斗篷长裙',
+    '衬衫',
+    '斜襟短外套',
+    'belted dress',
+    'trench coat',
+    'asymmetric maxi dress',
+  ])('leaves %s on its ordinary path', (name) => {
+    const p = catalog(name, [source], ['hero', 'outfit']);
+    expect(hero(p)).not.toMatch(focus);
+  });
+  it('does not overwrite annotations, explicit placement, multi-view, back, nonwhite or saved photography', () => {
+    const options = catalog('短外套', [source], ['hero', 'outfit']);
+    const side = structuredClone(options);
+    side.brief.description = '侧拍';
+    expect(() => hero(side)).toThrow(/侧面/);
+    const locked = structuredClone(options);
+    locked.brief.description = '按原姿态';
+    expect(() => hero(locked)).toThrow(/已锁定视图/);
+    for (const keyword of ['扣好纽扣', '保留原背景', '保留胸针', '浅蓝背景']) {
+      const p = structuredClone(options);
+      p.brief.description = keyword;
+      expect(hero(p), keyword).not.toMatch(focus);
+    }
+    const edited = structuredClone(options);
+    edited.slots[0]!.instruction = '不要包';
+    expect(hero(edited)).not.toMatch(focus);
+    for (const photo of [
+      { ...source, onBody: undefined },
+      { ...back, onBody: true as const },
+      { ...source, wornDetails: { placket: 'closed' as const } },
+    ]) {
+      expect(hero(catalog('短外套', [photo], ['hero']))).not.toMatch(focus);
+    }
+    const marked = catalog('长裙', [{ ...source, wornDetails: { hemLifted: true } }], ['hero']);
+    expect(hero(marked)).not.toMatch(focus);
+    expect(hero(marked)).toContain('放下原片');
+    expect(hero(catalog('短外套', [source, detail(source)], ['hero', 'fabric']))).not.toMatch(focus);
+    for (const name of ['外套', '长裙']) {
+      const saved = catalog(name, [source], ['hero'], { version: 24 });
+      expect(hero(saved)).not.toMatch(focus);
+    }
+  });
+  it('does not mirror a marked cuff on the unspecified side or change previous versions', () => {
+    const photo: Photo = { ...source, wornDetails: { leftCuff: 'inner' } };
+    const p = catalog('外套', [photo], ['hero', 'outfit']);
+    for (const t of [hero(p), ...render(p)]) {
+      expect(t).toContain('画面左袖翻边露出反面');
+      expect(t).toContain('画面右袖单独按实拍');
+      expect(t).not.toMatch(focus);
+    }
+    expect(hero(catalog('外套', [photo], ['hero'], { version: 24 }))).not.toContain('画面右袖单独按实拍');
+  });
+  it('keeps requested wind motion local to the specified shot and original release for the others', () => {
+    const item = catalog('长裙', [source], ['hero', 'outfit']);
+    item.slots[1]!.instruction = 'Keep the wind-blown pose';
+    expect(hero(item)).toMatch(focus);
+    expect(render(item)[1]).not.toContain('无风静止');
+    item.slots[1]!.instruction = 'avoid a windblown pose';
+    expect(render(item)[1]).toContain('无风静止');
+    item.slots[1]!.instruction = '';
+    item.brief.description = 'Keep the windblown shape';
+    expect(hero(item)).not.toMatch(focus);
+    const marked = catalog('长裙', [{ ...source, wornDetails: { hemLifted: true } }], ['hero']);
+    marked.brief.description = 'keep the wind-blown pose';
+    expect(() => hero(marked)).toThrow(/穿搭细节|动作/);
+  });
+  it('recognizes explicit partial closure without treating opposing whole-garment commands as compatible', () => {
+    const p = catalog('上衣外套', [{ ...source, wornDetails: { placket: 'partial' } }], ['hero']);
+    for (const text of ['上面两颗扣上，下面敞开', '上面两颗扣上，下面不要扣', '下面扣好，上面敞开']) {
+      p.brief.description = text;
+      expect(hero(p)).toContain('只有实拍相接');
+      for (const placket of ['closed', 'open'] as const) {
+        const whole = catalog('外套', [{ ...source, wornDetails: { placket } }], ['hero']);
+        whole.brief.description = text;
+        expect(() => hero(whole)).toThrow(/穿搭细节/);
+      }
+    }
+    for (const text of ['门襟全部扣子保留', '保留全部扣眼', '口袋全部扣好，门襟半开', '不要全开，保持半开']) {
+      p.brief.description = text;
+      expect(hero(p)).toContain('只有实拍相接');
+    }
+    for (const text of [
+      '全开，全扣',
+      '上面两颗扣上，下面敞开。全部扣好',
+      '门襟全部合上',
+      '门襟全开',
+      '半开，全部扣好',
+      '半开。请全部合拢',
+      '半扣。fully open',
+    ]) {
+      p.brief.description = text;
+      expect(() => hero(p)).toThrow(/门襟|穿搭细节/);
+    }
   });
 });

@@ -50,10 +50,16 @@ afterEach(() => {
 });
 
 describe("native paid canvas selection", () => {
-  it.each([20, 21, 22, 23, 24])("keeps the paid portrait canvas for v%i", async (version) => {
-    records({ ...original, apparel: { ...original.apparel, presentation: { version } } });
-    expect(await resolveGeometry(claim, signal)).toBe("1056x1408");
-  });
+  it.each([20, 21, 22, 23, 24, 25])(
+    "keeps the paid portrait canvas for v%i",
+    async (version) => {
+      records({
+        ...original,
+        apparel: { ...original.apparel, presentation: { version } },
+      });
+      expect(await resolveGeometry(claim, signal)).toBe("1056x1408");
+    },
+  );
   it.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
     "binds %s to the purchased slot, owner and session",
     async (model) => {
@@ -86,7 +92,7 @@ describe("native paid canvas selection", () => {
   });
   it.each([
     { presentation: { version: 19 } },
-    { presentation: { version: 25 } },
+    { presentation: { version: 26 } },
     { logoReferenceId: "brand" },
     { modules: [{ kind: "ai", slotId: "other" }] },
     { modules: [{ kind: "copy", slotId: "slot" }] },

@@ -13,7 +13,7 @@ import {
   sleeveDirection,
   visibleOutline,
 } from './garment-restoration';
-import { finishFromEvidence } from './garment-retouch';
+import { finishFromEvidence, ornament } from './garment-retouch';
 import { retouchEvidenceProblem } from './garment-evidence';
 import {
   garmentConstruction,
@@ -130,6 +130,7 @@ const isolated =
   /(?:只|仅)(?:要|需|做|做个|做一下|需要)?(?:抠图|换底|换背景|去背景)|(?:cut[- ]?out|background change) only/iu;
 const whiteForbidden =
   /(?:不(?:要|用|需要|能)?|禁止|避免|非|拒绝|无|请勿|不得)(?:用|使用|纯)?白(?:色)?(?:底|背景)|(?:no|without) white background/iu;
+const whiteHeroBackground = '纯白无缝背景，浅色衣物也用细腻明暗分清边界。';
 const userBackground =
   /(?:底色|布景|背景|白底|黑底|灰底|街拍|室内|室外|庭院|海边|公园|街道|咖啡馆|background|outdoors?|indoors?)/iu;
 // The structural view determines the outline. A separately confirmed
@@ -663,7 +664,7 @@ export function garmentFrame(
           name,
           view,
           requests,
-          precise ? { positive, onBody, release: p.version >= 22 } : undefined,
+          precise ? { positive, onBody, release: p.version >= 22, version: p.version } : undefined,
         )
       : undefined;
   const hero = specified ?? (p.heroStyle === 'auto' && subject?.flatCover ? 'flat' : p.heroStyle);
@@ -866,6 +867,7 @@ export function garmentFrame(
   const wear =
     p.version >= 24 && onBody
       ? visibleWear(source, {
+          version: p.version,
           kind,
           support: frame.support,
           pose,
@@ -949,7 +951,7 @@ export function garmentFrame(
       userBackground.test(positive) || whiteForbidden.test(requests)
         ? '按指定场景和背景限制布光，色彩不污染面料。'
         : id === 'hero'
-          ? '纯白无缝背景，浅色衣物也用细腻明暗分清边界。'
+          ? whiteHeroBackground
           : id === 'outfit'
             ? '自然光生活场景，背景简洁，整体色调呼应商品。'
             : '干净中性背景，层次柔和。',
@@ -1139,6 +1141,54 @@ function restyle(
   return { rest, directions: directions.filter(Boolean).join('') };
 }
 
+// Only the non-neutral cover is reused verbatim after the user accepts it.
+// Explicit styling and complex cuts stay on the full restoration path.
+const specialFront =
+  /腰带|系带|束带|披肩|斗篷|围巾|大衣|风衣|开衫|斜襟|斜门|偏襟|双排扣|不对称|斜裁|抽绳|高低摆|拖尾|开[叉衩]|套装|拉链|连帽|裹身|侧拍|按原姿态|手臂|双臂|卷袖|翻袖|袖口|敞开|不扣|合上|闭合|扣(?:好|上|合|紧)|解开|提裙|提起|扬起|飘起|\b(?:belt\w*|sash|cape|shawl|scarf|trench|overcoat|long coat|cardigan|asymmetr\w*|double[- ]breasted|split|slit|train|wrap|hood\w*|zip\w*|suit|cuffs?|arms?|button\w*|unbutton\w*|open|closed|fasten\w*|lift\w*)\b/iu;
+function frontProof(p: GarmentPresentation, frame: ReturnType<typeof garmentFrame>, facts: string) {
+  const source = p.inputs[0];
+  if (
+    p.inputs.length !== 1 ||
+    !source?.onBody ||
+    source.view !== 'front' ||
+    source.extract ||
+    source.wornDetails ||
+    frame.setup?.support !== 'volume' ||
+    frame.support !== 'volume' ||
+    frame.setup.wrap ||
+    frame.setup.belt ||
+    frame.setup.trousers ||
+    frame.layers ||
+    frame.locked ||
+    frame.motion ||
+    frame.macro ||
+    frame.cutout ||
+    frame.oblique ||
+    frame.background !== whiteHeroBackground ||
+    ornament.test(facts) ||
+    specialFront.test(facts)
+  )
+    return;
+  if (
+    frame.pose === 'front' &&
+    frame.coat &&
+    frame.kind === 'top' &&
+    frame.sleeve !== 'short' &&
+    frame.sleeve !== 'pose'
+  )
+    return (
+      '正面空衣。先沿画面左右两条前襟从领口看到下摆。对照前中线，连续露出内搭的地方按原宽留出开口，移走内搭后仍保留两条分离的襟边，间隙中露出衣内暗面。部分扣合处只在原扣位相接。若仅领口露出内搭，下方仍按实拍扣合。逐边数清可见明扣与扣眼，分清袋扣和门襟扣。' +
+      '按画面左右逐侧看卷边。保留每侧自己的翻折宽度与层数，露出正面花纹的一侧保留原花纹，露出反面的一侧才显里色。未翻折处保持原样。'
+    );
+  if (
+    frame.pose === 'settle' &&
+    frame.hem === 'natural' &&
+    !frame.coat &&
+    (frame.kind === 'dress' || frame.kind === 'bottom')
+  )
+    return '正面空裙，无风静止。以腰线中点为轴竖直垂放。放下原片中暂时被提起的裙边，两侧最外层都落到裙脚。每侧从腰线顺重力向下，侧缘与底边相接形成连续的落边。把多余裙量收进柔软的纵向褶皱，保留原裙长、宽度、交叠与各层真实层差。薄纱透光处仍是面料。';
+}
+
 export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, apparel: CommerceApparel) {
   const p = apparel.presentation!;
   const mod = apparel.modules.find((m) => m.kind === 'ai' && m.slotId === slot.id);
@@ -1154,24 +1204,20 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   if (frame.problem) throw Error(frame.problem);
   const current = p.version >= 2;
   const flat = p.version >= 4 && frame.support === 'flat';
+  const product = [apparel.productName, brief.facts, description, edit].join('。');
+  const front =
+    p.version >= 25 &&
+    mod.id === 'hero' &&
+    slot.retouch?.kind === 'sample' &&
+    !slot.retouch.neutral &&
+    !edit &&
+    !brief.visualStrategy &&
+    frontProof(p, frame, product);
   const restoration =
-    frame.setup &&
-    restorePanels(
-      frame.setup,
-      p,
-      [apparel.productName, brief.facts, description, edit].join('。'),
-      frame.unrolled,
-      frame.preserveLegs,
-      frame.pose,
-    );
+    frame.setup && restorePanels(frame.setup, p, product, frame.unrolled, frame.preserveLegs, frame.pose);
   const evidence =
     !restoration && slot.retouch?.version === 10
-      ? finishFromEvidence(
-          frame,
-          mod.id,
-          [apparel.productName, brief.facts, description, edit].join('。'),
-          verified,
-        )
+      ? finishFromEvidence(frame, mod.id, product, verified)
       : undefined;
   const styling = restoration
     ? { directions: restoration, rest: true }
@@ -1312,10 +1358,7 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
   const witness = observed && protect ? fullView(p.inputs, frame.index, p.version) : frame.index;
   const structure = garmentStructureConfirmed(p.inputs[witness]!) ? witness : frame.index;
   const pattern = garmentPrintSource(p, structure);
-  const design =
-    protect &&
-    (pattern >= 0 ||
-      mentionsGarmentPattern([apparel.productName, brief.facts, description, edit].join('。')));
+  const design = protect && (pattern >= 0 || mentionsGarmentPattern(product));
   const portrait = portraitCanvas(apparel, slot, mod.id, frame);
   const uncertainCuffs =
     observed &&
@@ -1329,14 +1372,15 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       : !/短袖|无袖|吊带|背心|抹胸|袖子很短|\b(?:short[- ]sleeve[d]?|sleeveless|tank top|vest|strapless)\b/iu.test(
           apparel.productName ?? '',
         ) &&
-        (p.version < 21 ||
-          !shortSleeve.test([apparel.productName, brief.facts, description, edit].join('。')))) &&
+        (p.version < 21 || !shortSleeve.test(product))) &&
     !garmentStructureConfirmed(p.inputs[structure]!);
   return [
-    frame.wear
-      ? frame.wear.directions
-      : p.version >= 22 && visibleOutline(frame.pose, onModel, frame.sleeve === 'pose', p.version),
+    front ||
+      (frame.wear
+        ? frame.wear.directions
+        : p.version >= 22 && visibleOutline(frame.pose, onModel, frame.sleeve === 'pose', p.version)),
     p.version >= 23 &&
+      (!front || /条纹|条带|罗纹|stripe|ribbing/iu.test(product)) &&
       protect &&
       frame.worn &&
       !frame.locked &&
@@ -1345,8 +1389,11 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       (frame.wear
         ? '若有条纹，先核对下摆最外一道的颜色。由外向内数清各道宽窄、色序和两端的底色。领边和肩袖各按本区的条带单独还原，隐藏处保持遮挡。'
         : '若有带条纹的罗纹，衣摆、领边、左右袖缘各自从衣身接缝数到最外一道，保留起止颜色、道数和宽窄，互不套用。只取可见部分。'),
-    styling?.directions,
-    protect &&
+    !front && styling?.directions,
+    front &&
+      '保留缝在衣片上的装饰，移除独立配饰、人物与街景。只保留实拍能辨认的印花、字形与位置，不猜测遮住的部分。',
+    !front &&
+      protect &&
       (frame.worn || frame.view === 'auto') &&
       !frame.locked &&
       '沿实拍同一面整理垂坠、压痕和受光，保留缝口和面料细纹。遮挡处只沿可见裁片收边，不能补出翻领、口袋、扣件或另一侧饰件。',
@@ -1465,16 +1512,19 @@ export function compileGarmentPhoto(brief: CommerceBrief, slot: CommerceSlot, ap
       frame.macro &&
       '只重拍清楚的局部，保持纹理方向、比例与原来的磨损痕迹。不把被挡住或失焦的缝线、扣件和标识补全。',
     current &&
+      !front &&
       !frame.cutout &&
       (frame.worn || frame.view === 'auto') &&
       (frame.wear || frame.motion || styling?.rest || uncertainCuffs
         ? '仅按能看清的一面拍摄，不推定为正面。分清单品与独立配饰，不复制人物身份和街景。'
         : '若为穿搭实拍，先区分目标单品和配饰，勿复制人物身份、姿势、街景及风吹造成的瞬时变形。只按能看清的那一面取景，不能推定为正面。'),
-    restoration
-      ? '保持色泽、厚薄、版型比例、原有磨损和标识。按实拍逐一核对可见扣件、开合方向、口袋、接缝和图案位置。禁止镜像、改款或补字。'
-      : evidence
-        ? '保持实物的色泽、面料、版型比例和原有磨损。逐处核对可见口袋、接缝与衣物自带标识，禁止镜像、改款、补字或续画被挡住的结构。'
-        : '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
+    front
+      ? '保持真实色泽、厚薄、版型、磨损和标识。按原图核对可见接缝、口袋与纹样，禁止镜像、改款、补字或续画遮住的结构。'
+      : restoration
+        ? '保持色泽、厚薄、版型比例、原有磨损和标识。按实拍逐一核对可见扣件、开合方向、口袋、接缝和图案位置。禁止镜像、改款或补字。'
+        : evidence
+          ? '保持实物的色泽、面料、版型比例和原有磨损。逐处核对可见口袋、接缝与衣物自带标识，禁止镜像、改款、补字或续画被挡住的结构。'
+          : '保留真实颜色、材质、版型比例、原有标识。逐一对照可见裁片、纽扣数量与间距、开合方向、口袋和图案位置，禁止镜像、改款、补字。遮挡或无法证实的部位沿原可见范围取景，不猜测未拍的结构。',
     safety,
   ]
     .filter(Boolean)

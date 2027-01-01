@@ -49,7 +49,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(24);
+    expect(p.version).toBe(25);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);
@@ -417,6 +417,35 @@ describe('v23 fastening checks and missing garment evidence', () => {
 });
 
 describe('v24 location and lifecycle of worn details', () => {
+  it('points to the photographed wearer only for relevant and missing details', () => {
+    const d = worn('front');
+    d.retouchMode = 'first';
+    const check = () => garmentProofCheck(buildPlan(d));
+    expect(check()).toMatch(/图 1 的穿搭细节.*前襟.*两侧袖口/);
+    const first = d.photos[0]!;
+    const picker = [
+      { ...first, role: 'background' as const },
+      { ...first, purpose: 'excluded' as const },
+      first,
+    ];
+    expect(garmentProofCheck(buildPlan(d), picker)).toContain('图 2 的穿搭细节');
+    expect(garmentProofCheck(buildPlan(d), picker.slice(0, 2))).not.toContain('的穿搭细节');
+    const old = buildPlan(d);
+    old.apparel!.presentation!.version = 23;
+    expect(garmentProofCheck(old)).not.toContain('的穿搭细节');
+    d.photos[0]!.wornDetails = { placket: 'open', rightCuff: 'inner' };
+    expect(check()).toMatch(/图 1 的穿搭细节.*画面左袖/);
+    d.photos[0]!.wornDetails.leftCuff = 'outer';
+    expect(check()).not.toContain('图 1 的穿搭细节');
+    d.photos[0]!.wornDetails = undefined;
+    d.apparel.productName = '吊带长连衣裙';
+    expect(check()).toMatch(/图 1 的穿搭细节.*提起/);
+    d.photos[0]!.wornDetails = { hemLifted: true };
+    expect(check()).not.toContain('图 1 的穿搭细节');
+    d.photos[0]!.wornDetails = undefined;
+    d.apparel.productName = '高低摆连衣裙';
+    expect(check()).not.toContain('图 1 的穿搭细节');
+  });
   it('shows the exact facing and fastening for the proof under review', () => {
     const d = worn('front');
     d.retouchMode = 'first';

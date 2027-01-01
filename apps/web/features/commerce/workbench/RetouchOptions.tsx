@@ -106,7 +106,7 @@ export function RetouchOptions({
 }) {
   const proof = plan?.retouch;
   const goal = proof?.goal;
-  const checkShot = plan && garmentProofCheck(plan);
+  const checkShot = plan && garmentProofCheck(plan, form.photos);
   const apparel = form.tool === 'apparel-catalog';
   const current = form.retouchMode ?? (form.backgroundOnly ? 'background' : 'direct');
   const count = outputCount(form);

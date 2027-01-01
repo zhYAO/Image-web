@@ -3,7 +3,7 @@ import type { garmentFrame } from './garment-photography';
 
 type Frame = ReturnType<typeof garmentFrame>;
 
-const ornament =
+export const ornament =
   /[项項颈頸挂掛][链鏈鍊圈]|胸[针針]|吊[坠墜饰飾]|[坠墜][饰飾]|[挂掛]件|配[饰飾]|首[饰飾]|\b(?:necklaces?|pendants?|jewell?ery|brooch(?:es)?|chokers?|charms?|accessor(?:y|ies))\b/iu;
 export const design =
   /卫衣|帽衫|印花|图案|绣花|刺绣|不对称|镂空|挖空|露腰|hoodie|sweatshirt|print|graphic|embroider|asymmetr|cut.?out/iu;

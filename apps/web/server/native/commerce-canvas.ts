@@ -73,7 +73,8 @@ export async function resolveGeometry(
       apparel?.presentation?.version === 21 ||
       apparel?.presentation?.version === 22 ||
       apparel?.presentation?.version === 23 ||
-      apparel?.presentation?.version === 24) &&
+      apparel?.presentation?.version === 24 ||
+      apparel?.presentation?.version === 25) &&
     !apparel.logoReferenceId &&
     Array.isArray(apparel.modules) &&
     slot?.provider === claim.provider &&

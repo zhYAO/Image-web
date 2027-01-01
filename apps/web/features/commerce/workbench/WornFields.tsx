@@ -32,6 +32,7 @@ export function WornFields({
   )
     return null;
   const d = photo.wornDetails;
+  const hints = { front: '前襟 · 袖口 · 提裙', side: '朝向 · 提裙', back: '袖口 · 弯肘' };
   function update(key: keyof WornDetails, value?: string | true) {
     const next = { ...d };
     if (value) Object.assign(next, { [key]: value });
@@ -68,10 +69,10 @@ export function WornFields({
   return (
     <details className={s.disclosure}>
       <summary>
-        穿搭细节<span>{d ? `已标 ${Object.keys(d).length} 项` : '选填'}</span>
+        穿搭细节<span>{d ? `已标 ${Object.keys(d).length} 项` : hints[view]}</span>
       </summary>
       <div className={s.group}>
-        <small>按你看到的画面分左右。只标看得清的地方，换视图会清除本张标注。</small>
+        <small>选填，按画面分左右。只标看得清的地方，换视图会清除本张标注。</small>
         {view === 'side' && select('facing', '衣身朝向', facing)}
         {view === 'front' && select('placket', '前襟', placket)}
         {view !== 'side' && (
