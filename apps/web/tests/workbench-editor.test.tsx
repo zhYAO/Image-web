@@ -244,7 +244,7 @@ describe('V2.1 editor', () => {
     expect(button('拆分为 2 份草稿')).toBeEnabled();
     expect(submit).not.toHaveBeenCalled();
   });
-  it('shows the motion and hem warning before a purchase and removes it for a verified full front', () => {
+  it('keeps the hem warning on worn fronts and removes it for an unworn full front', () => {
     const { data, ready, initial, submit } = props('apparel-catalog');
     ready();
     initial.photos[0]!.garmentView = 'worn';
@@ -253,6 +253,10 @@ describe('V2.1 editor', () => {
     render(<Editor {...data} />);
     expect(screen.getAllByText(/核对开衩、拖尾时/)).toHaveLength(1);
     set('第 1 张服装照片的视图', 'front');
+    const worn = screen.getByRole('checkbox', { name: '第 1 张是穿搭照' });
+    expect(worn).toBeChecked();
+    expect(screen.getAllByText(/核对开衩、拖尾时/)).toHaveLength(1);
+    fireEvent.click(worn);
     expect(screen.queryByText(/核对开衩、拖尾时/)).not.toBeInTheDocument();
     expect(submit).not.toHaveBeenCalled();
   });

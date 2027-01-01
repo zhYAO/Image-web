@@ -31,7 +31,7 @@ export function garmentConstruction(
   name: string,
   view: GarmentView,
   request: string,
-  intent?: { positive: string },
+  intent?: { positive: string; onBody?: boolean },
 ): Construction | undefined {
   if (kind === 'set') return;
   const knit =
@@ -67,10 +67,17 @@ export function garmentConstruction(
     };
   }
   if ((kind === 'dress' || kind === 'bottom') && skirt && !coat) {
+    const observed = uncertain || !!intent?.onBody;
     const strapless = !!intent && /抹胸|无肩带|无吊带|strapless|bandeau/iu.test(name);
     const motion =
       !!intent &&
       /(?:保留|保持|表现|拍出|需要|希望|让|要有|呈现|展示|带有).{0,10}(?:风吹|飘动|飞扬|扬起|飘起|飘逸感|动态|动感)|(?:裙摆|裙角)(?:随风|飘动|飞扬|扬起)|\b(?:windswept|blowing in the wind|keep (?:the )?motion)\b/iu.test(
+        intent.positive,
+      );
+    // Keep deliberate skirt lifting distinct from a temporary pull in a worn photo.
+    const held =
+      intent?.onBody &&
+      /(?:保留|保持|展示|呈现|需要|模特|双手|一手|手指).{0,10}(?:手提|提裙|拎裙|提起|拎起|提着|拉起|捏住)|(?:提起|提着|拎起|拎着|拉起|捏住|手提|掀起|扬起).{0,5}(?:裙角|裙边|裙摆)|\b(?:hold(?:ing)?|lift(?:ing)?|gather(?:ing)?) (?:up )?(?:the |her )?(?:hem|skirt|dress)\b/iu.test(
         intent.positive,
       );
     const designed =
@@ -83,9 +90,9 @@ export function garmentConstruction(
       hangingDress: kind === 'dress' && !motion && !strapless,
       strapless,
       motion,
-      hem: intent && !motion && uncertain ? (designed ? 'designed' : 'natural') : undefined,
+      hem: intent && !motion && observed ? (designed || held ? 'designed' : 'natural') : undefined,
       caution:
-        intent && uncertain
+        intent && observed
           ? '手提、走动或风吹可能遮住真实裙边。核对开衩、拖尾时，请补一张静止全貌。'
           : undefined,
       check: '沿腰线检查裙片的交叠和收边，确认开衩、透光和拖尾有实拍依据。',

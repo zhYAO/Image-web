@@ -428,6 +428,7 @@ function sourceFor(
 // different kinds of space before reusing an older location. The primary
 // choice is always respected, including a deliberate historical repeat.
 export { sceneFamilies };
+export { studyArea, studyShift } from './shot-composition';
 // Every five adjacent reservations have different families. Moving one
 // start position rotates all five columns through all sixteen locations,
 // so a rare family cannot take most of the wide or balance slots.
@@ -771,8 +772,10 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     )
   ) {
     const frame = shotCamera(plan.brief, { ...slot, shoot: shot }, plan.slots);
-    if (frame.macro && !frame.userFrame && !frame.view?.keepLight && !frame.view?.graphic)
+    if (frame.macro && !frame.userFrame && !frame.view?.keepLight && !frame.view?.graphic) {
       styling.version = 8;
+      if (d.styling === 12 && d.studyShift) shot.composition = (composition + d.studyShift) % 16;
+    }
   }
   if (d.styling === 6 && styling && kind === 'study') {
     const request = automaticDetailFrame(text);

@@ -1,4 +1,4 @@
-import { shotCamera, type CommerceTask } from '@zimage/domain';
+import { shotCamera, studyArea, type CommerceTask } from '@zimage/domain';
 import { fromTask, initialDraft, type Form } from './draft';
 import { deadlinePassed, taskActions } from './useTask';
 
@@ -35,7 +35,11 @@ export function replanFromOriginals(task: CommerceTask): Form {
   if (!canReplan(task)) throw Error('原任务已变化或素材失效，请刷新后核对。');
   const restored = fromTask(task, 'adjust');
   const d = task.editor!.direction!;
+  // canReplan already requires a successful compatible selection for
+  // every slot, including the detail. A reused slot id alone is insufficient.
+  const area = task.slots.map((s) => studyArea(s.shoot)).find((value) => !!value);
   const priorShoot = {
+    ...(area && { study: area }),
     variants: [...new Set([d.variant, ...Object.values(d.override ?? {})])],
     scenes:
       task.scene === 'product-set' || d.sampleScene

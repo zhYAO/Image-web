@@ -1,9 +1,9 @@
 import { Blob } from 'node:buffer';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { sampleRequestSchema, sampleProfileSchema } from '@zimage/domain';
 import { solid, exifJpeg } from './raster-fixture';
-import { measureSample, observeOwnedSample } from '@/server/commerce-analysis/sample';
+import { measureSample, observeOwnedSample, profileOfAuthorizedRow } from '@/server/commerce-analysis/sample';
 const owner = crypto.randomUUID(),
   sessionId = crypto.randomUUID(),
   id = crypto.randomUUID();
@@ -175,6 +175,7 @@ describe('source-driven observation without another provider call', () => {
     const bytes = await solid(300, 300, '#111122', [[50, 10, 180, 280, '#084acc']]);
     const row = {
       id,
+      source_generation_id: null,
       user_id: owner,
       session_id: sessionId,
       status: 'active',
@@ -202,6 +203,89 @@ describe('source-driven observation without another provider call', () => {
     } as unknown as SupabaseClient;
     return { client, row, download };
   }
+
+  describe('native sample reuse', () => {
+    beforeEach(() => {
+      vi.stubEnv('ZIMAGE_BACKEND', 'native');
+      vi.stubEnv('ZIMAGE_NATIVE_PYTHON', '');
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    });
+
+    it('reuses measurements across routes during review, with a fixed expiry and fresh access checks', async () => {
+      const { row, client, download } = await ownedSample(crypto.randomUUID());
+      const start = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+      const read = () => observeOwnedSample(client, owner, { ...input, id: row.id });
+      const observation = await read();
+      clock.mockReturnValue(start + 8 * 60_000);
+      // Next builds the observation and task-write routes as separate modules.
+      vi.resetModules();
+      const writeRoute = await import('@/server/commerce-analysis/sample');
+      const check = () => writeRoute.profileOfAuthorizedRow(client, owner, row);
+      const result = await check();
+      expect(result.fingerprint).toBe(observation.profile.fingerprint);
+      result.palette.pop();
+      expect((await check()).palette).toEqual(observation.profile.palette);
+      expect(download).toHaveBeenCalledTimes(1);
+      for (const patch of [
+        { status: 'deleted' },
+        { write_state: 'pending' },
+        { storage_bucket: 'generated' },
+        { user_id: crypto.randomUUID() },
+        { session_id: crypto.randomUUID() },
+        { upload_expires_at: 'invalid' },
+      ])
+        await expect(
+          writeRoute.profileOfAuthorizedRow(client, owner, { ...row, ...patch }),
+        ).rejects.toMatchObject({ status: 410 });
+      row.status = 'deleted';
+      await expect(read()).rejects.toMatchObject({ status: 410 });
+      row.status = 'active';
+      expect(download).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(start + 20 * 60_000);
+      await check();
+      expect(download).toHaveBeenCalledTimes(2);
+    });
+
+    it('coalesces only identical reads and releases failed work for a later user action', async () => {
+      const { client, row, download } = await ownedSample(crypto.randomUUID());
+      const read = (region?: { x: number; y: number; w: number; h: number }) =>
+        profileOfAuthorizedRow(client, owner, row, region);
+      download.mockRejectedValueOnce(Error('unavailable'));
+      const outcomes = await Promise.allSettled([read(), read(), read()]);
+      for (const result of outcomes)
+        expect(result).toMatchObject({ status: 'rejected', reason: { status: 503, retryable: true } });
+      expect(download).toHaveBeenCalledTimes(1);
+      const a = await Promise.all([read(), read(), read(), read()]);
+      expect(new Set(a.map((p) => p.fingerprint)).size).toBe(1);
+      expect(download).toHaveBeenCalledTimes(2);
+      const region = { x: 0, y: 0.1, w: 0.8, h: 0.9 };
+      const one = await read(region);
+      const two = await read({ h: region.h, w: region.w, y: region.y, x: region.x });
+      expect(one.fingerprint).toBe(two.fingerprint);
+      expect(one.fingerprint).not.toBe(a[0]!.fingerprint);
+      expect((await read({ ...region, x: 0.001 })).fingerprint).not.toBe(one.fingerprint);
+      expect(download).toHaveBeenCalledTimes(4);
+    });
+
+    it('does not borrow another caller’s expiry while a measurement is in flight', async () => {
+      const { client, row, download } = await ownedSample(crypto.randomUUID());
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      const expired = profileOfAuthorizedRow(client, owner, {
+        ...row,
+        upload_expires_at: new Date(now + 1000).toISOString(),
+      });
+      const valid = profileOfAuthorizedRow(client, owner, row);
+      clock.mockReturnValue(now + 1001);
+      await expect(expired).rejects.toMatchObject({ status: 410 });
+      expect((await valid).tone).toBe('cool');
+      expect(download).toHaveBeenCalledTimes(1);
+    });
+  });
 
   function receipt(slot_id: string, generation_id: string = crypto.randomUUID(), status = 'succeeded') {
     return { slot_id, generation_id, generations: { status } };
@@ -243,7 +327,7 @@ describe('source-driven observation without another provider call', () => {
   async function observations() {
     const request = { ...input, id: crypto.randomUUID() };
     const { client } = await ownedSample(request.id);
-    return async (same: unknown[], adjacent: unknown[] = []) => {
+    return async (same: unknown[], adjacent: unknown[] = [], includeStudies = false) => {
       const urls: URL[] = [];
       const db = createClient('https://example.invalid', 'test-key', {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -258,7 +342,7 @@ describe('source-driven observation without another provider call', () => {
           },
         },
       });
-      const result = await observeOwnedSample(client, owner, request, db);
+      const result = await observeOwnedSample(client, owner, request, db, includeStudies);
       expect(urls).toHaveLength(2);
       expect(urls.map((url) => url.searchParams.get('limit')).sort()).toEqual(['18', '20']);
       for (const { pathname, searchParams } of urls) {
@@ -274,6 +358,52 @@ describe('source-driven observation without another provider call', () => {
       return result;
     };
   }
+
+  it('recalls the two most recent different delivered automatic areas past preview-only orders, on opt-in only', async () => {
+    const read = await observations();
+    const closeup = (composition: number, instruction = '', status = 'succeeded') => {
+      const { accepted, run } = purchasedSet(1, composition);
+      const detail = accepted.shots[1]!;
+      return {
+        ...accepted,
+        shots: [
+          accepted.shots[0],
+          {
+            ...detail,
+            instruction,
+            shoot: {
+              ...detail.shoot,
+              version: 2,
+              styling: { version: 8, subject: 'unknown', look: 'diffuse' },
+              light: 0,
+              composition,
+              evidence: 0,
+              surface: 0,
+              layout: 0,
+              mood: 'natural',
+              orientation: 'auto',
+              views: [{ role: 'primary' }],
+              staging: { revision: 4, kind: 'study', emphasis: 'even' },
+              limited: false,
+            },
+          },
+        ],
+        commerce_runs: [run(detail.id, undefined, status)],
+      };
+    };
+    const previews = Array.from({ length: 4 }, (_, i) => purchasedSet(i, 8).preview);
+    const partial = purchasedSet(3, 7).accepted;
+    const skipped = [partial, closeup(2, '只看底部'), closeup(1, '', 'failed'), closeup(1, '', 'unknown')];
+    const rows = [...previews, ...skipped, closeup(0), closeup(9), closeup(1), closeup(2)];
+    const legacy = await read(rows);
+    expect(legacy).not.toHaveProperty('recentStudies');
+    expect(await read(rows, [closeup(2)], true)).toEqual({
+      ...(await read(rows, [closeup(2)])),
+      recentStudies: ['upper', 'middle'],
+    });
+    expect(await read(skipped, [closeup(0)], true)).not.toHaveProperty('recentStudies');
+    expect((await read([partial], [], true)).usedScenes).toEqual([7]);
+  });
 
   it('counts first-shot proofs and their remaining purchases as one delivered set in both windows', async () => {
     const read = await observations();

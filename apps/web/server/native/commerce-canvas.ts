@@ -69,7 +69,7 @@ export async function resolveGeometry(
   if (!record) return;
   const { apparel, slot } = record;
   if (
-    apparel?.presentation?.version === 20 &&
+    (apparel?.presentation?.version === 20 || apparel?.presentation?.version === 21) &&
     !apparel.logoReferenceId &&
     Array.isArray(apparel.modules) &&
     slot?.provider === claim.provider &&

@@ -109,7 +109,13 @@ export class HttpCommerceGateway implements CommerceGateway {
     const body = JSON.stringify(sampleRequestSchema.parse({ ...input, cameraVersion: 4, readUpperArc }));
     const read = () => {
       this.assertOwnerCurrent();
-      return this.json('/api/creative-tasks/observe', sampleReportSchema, { method: 'POST', body });
+      // A capability header is ignored by older servers. Older tabs still
+      // get their strict response shape without a second observation.
+      return this.json('/api/creative-tasks/observe', sampleReportSchema, {
+        method: 'POST',
+        body,
+        ...(readUpperArc && { headers: { 'X-ZImage-Study-History': '1' } }),
+      });
     };
     // This endpoint only reads the original. Never replay the upload,
     // task write, analysis purchase or image order.

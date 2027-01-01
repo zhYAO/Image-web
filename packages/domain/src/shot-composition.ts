@@ -1,5 +1,5 @@
 import type { CommerceSlot } from './commerce';
-import { usesRoomSeries, usesStagedCover, type ShotDesign } from './commerce-direction';
+import { usesRoomSeries, usesStagedCover, type ShotDesign, type StudyArea } from './commerce-direction';
 
 type Stage = NonNullable<ShotDesign['staging']>;
 type Kind = Stage['kind'];
@@ -251,16 +251,58 @@ export function compositionProblem(positive: string, shot: ShotDesign) {
     return '同一画面指定了不同的主体位置，请确认居左、居中或居右。';
 }
 
-function studyTarget(stage: Stage, n: number, detail?: number) {
+function studyIndex(stage: Stage, n: number, detail?: number) {
   const start =
     stage.emphasis && stage.emphasis !== 'even' ? { upper: 0, middle: 1, lower: 2 }[stage.emphasis] : 0;
   // For new automatic studies, use the measured emphasis and advance
   // the visible area when the same palette comes around again.
   if (detail !== undefined) {
     const band = Math.floor(detail / 4);
-    return closeTargets[((start + detail + band) % 4) + (band % 2) * 4]!;
+    return ((start + detail + band) % 4) + (band % 2) * 4;
   }
-  return closeTargets[((start + n) % 4) + (n & 8 ? 4 : 0)]!;
+  return ((start + n) % 4) + (n & 8 ? 4 : 0);
+}
+
+// The second set of close-ups starts on the widest edge. Indices 0 and 5
+// both aim at the upper end, even though their lighting and prose differ.
+const studyAreas = ['upper', 'middle', 'lower', 'edge', 'edge', 'upper', 'middle', 'lower'] as const;
+function compositionNumber(shot: ShotDesign) {
+  return (
+    (shot.composition +
+      approach(shot) +
+      (accent(shot)?.shift ?? 0) +
+      Math.floor((shot.referencePosition ?? 0) / 16)) %
+    16
+  );
+}
+
+export function studyArea(shot?: ShotDesign): StudyArea | undefined {
+  if (
+    shot?.styling?.version !== 8 ||
+    shot.staging?.revision !== 4 ||
+    shot.staging.kind !== 'study' ||
+    shot.source !== 'sample' ||
+    shot.limited ||
+    shot.camera?.whole ||
+    (shot.pieces ?? 1) !== 1 ||
+    shot.views.length !== 1 ||
+    shot.views[0]?.role !== 'primary' ||
+    shot.views[0].region ||
+    shot.views[0].view
+  )
+    return;
+  return studyAreas[studyIndex(shot.staging, compositionNumber(shot))];
+}
+
+export function studyShift(shot: ShotDesign, history?: readonly StudyArea[]) {
+  if (!history?.length) return;
+  const area = studyArea(shot);
+  if (!area || !history.includes(area)) return;
+  // Crossing a phase boundary can keep the same area even after +1.
+  for (const shift of [1, 2, 3] as const) {
+    const next = studyArea({ ...shot, composition: (shot.composition + shift) % 16 });
+    if (next && !history.includes(next)) return shift;
+  }
 }
 
 // The primary detail comes from the photograph. Vary focus and scale
@@ -420,12 +462,7 @@ export function composeFrame(
   const lock = cameraConstraints(text);
   // Four roles recur every fourth clone. Advance one camera when the
   // reference list crosses sixteen without renumbering retained slots.
-  const n =
-    (shot.composition +
-      approach(shot) +
-      (accent(shot)?.shift ?? 0) +
-      Math.floor((shot.referencePosition ?? 0) / 16)) %
-    16;
+  const n = compositionNumber(shot);
   const side = n & 4 ? '右' : '左';
   const cluster = (shot.pieces ?? 1) > 1 || shot.views.some((v) => v.role === 'member');
   const ownFrame = !!specific && (proofOfPosition.test(specific) || lock.position || lock.size || lock.angle);
@@ -477,7 +514,7 @@ export function composeFrame(
   if (macro) {
     focus ||= closeUp.test(positive)
       ? '指定的真实局部及其连接处'
-      : studyTarget(stage, n, detail ? shot.environment : undefined);
+      : closeTargets[studyIndex(stage, n, detail ? shot.environment : undefined)]!;
     add('本张是局部特写。只拍' + focus + '，主动让其余部分出框，保留相邻结构作定位');
     if (!fixed) {
       if (detail) {

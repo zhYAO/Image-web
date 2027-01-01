@@ -4,10 +4,14 @@ import {
   compileCommerceSlot,
   planShot,
   shotCamera,
+  studyArea,
+  studyShift,
+  type StudyArea,
   type CommercePlan,
   type SampleProfile,
 } from '@zimage/domain';
 import { draft, id, completed } from './workbench-fixtures';
+import { replanFromOriginals } from '@/features/commerce/workbench/replan';
 import { buildPlan, shootText } from '@/features/commerce/workbench/plans';
 import { allocateScenes, splitProducts } from '@/features/commerce/workbench/groups';
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
@@ -29,7 +33,7 @@ const observed: SampleProfile = {
 function sample() {
   const form = draft();
   form.description = '';
-  form.photos[0]!.report = { profile: { ...observed }, recent: [], historyAvailable: true };
+  form.photos[0]!.report = { profile: structuredClone(observed), recent: [], historyAvailable: true };
   return form;
 }
 function fixed(source: 'custom' | 'background') {
@@ -799,5 +803,138 @@ describe('upright product camera', () => {
     const adjusted = buildPlan(fromTask(legacy, 'adjust'));
     expect(rendered(adjusted)).toEqual(rendered(legacy));
     expect(rendered(adjusted).join('')).not.toContain('重新投影');
+  });
+});
+
+describe('automatic studio detail areas', () => {
+  const areas: StudyArea[] = ['upper', 'middle', 'lower', 'edge'];
+  function shoot(mode: 'listing' | 'compact' = 'compact') {
+    const d = sample();
+    d.retouchMode = 'first';
+    d.set.mode = mode;
+    d.photos[0]!.report!.profile.emphasis = 'even';
+    return d;
+  }
+  it('treats a rim and its adjoining shoulder as one area, including across a phase boundary', () => {
+    const d = shoot();
+    const first = buildPlan({ ...d, variant: 0 }).retouch!.goal.slots[1]!.shoot!;
+    const second = buildPlan({ ...d, variant: 1 }).retouch!.goal.slots[1]!.shoot!;
+    expect(first.styling?.version).toBe(8);
+    expect(studyArea(first)).toBe('upper');
+    expect(studyArea(second)).toBe('upper');
+    expect(studyShift(second, ['upper'])).toBeDefined();
+    expect(studyArea({ ...second, limited: true })).toBeUndefined();
+    expect(studyArea({ ...second, pieces: 2 })).toBeUndefined();
+    expect(studyArea({ ...second, styling: undefined })).toBeUndefined();
+  });
+  it('finds a different physical area for every measured band and any pair of prior areas', () => {
+    const photo = buildPlan(shoot()).retouch!.goal.slots[1]!.shoot!;
+    for (const emphasis of ['upper', 'middle', 'lower', 'even'] as const) {
+      for (let composition = 0; composition < 16; composition++) {
+        const shot = { ...photo, composition, staging: { ...photo.staging!, emphasis } };
+        for (const first of areas)
+          for (const next of areas) {
+            const history = [first, next];
+            const shift = studyShift(shot, history);
+            expect(Boolean(shift)).toBe(history.includes(studyArea(shot)!));
+            const after = studyArea({ ...shot, composition: (composition + (shift ?? 0)) % 16 });
+            expect(after).toBeDefined();
+            expect(history).not.toContain(after);
+          }
+      }
+    }
+  });
+  it.each(['listing', 'compact'] as const)(
+    'changes only the eligible study in %s and freezes a purchased preview',
+    (mode) => {
+      const form = shoot(mode),
+        i = mode === 'compact' ? 1 : 3;
+      const prev = buildPlan(form).retouch!.goal;
+      const prior = studyArea(prev.slots[i]!.shoot!)!;
+      expect(prior).toBeDefined();
+      form.photos[0]!.report!.recentStudies = [prior];
+      const task = completed(form);
+      const next = task.retouch!.goal;
+      expect(next.editor?.direction?.studyShift).toBeGreaterThan(0);
+      expect(studyArea(next.slots[i]!.shoot!)).not.toBe(prior);
+      expect(next.slots.map((s) => s.shoot!.environment)).toEqual(
+        prev.slots.map((s) => s.shoot!.environment),
+      );
+      const keep = (p: CommercePlan) => rendered(p).filter((_, index) => index !== i);
+      expect(keep(next)).toEqual(keep(prev));
+      const adjusted = fromTask(task, 'adjust');
+      adjusted.photos[0]!.report = {
+        ...form.photos[0]!.report!,
+        recentStudies: [studyArea(next.slots[i]!.shoot!)!],
+      };
+      expect(rendered(buildPlan(adjusted).retouch!.goal)).toEqual(rendered(next));
+      adjusted.set.mode = mode === 'compact' ? 'listing' : 'compact';
+      expect(buildPlan(adjusted).retouch!.goal.editor!.direction!.studyShift).toBeUndefined();
+      const corrupted = structuredClone(next);
+      delete corrupted.editor!.direction!.studyShift;
+      expect(commercePlanSchema.safeParse(corrupted).success).toBe(false);
+      corrupted.editor!.direction!.studyShift = 4 as never;
+      expect(commercePlanSchema.safeParse(corrupted).success).toBe(false);
+    },
+  );
+  it('carries a selected compatible area into a new shoot, blocking mismatched or failed orders', () => {
+    const task = completed(shoot());
+    Object.assign(task, task.retouch!.goal, { retouch: undefined });
+    const detail = task.slots[1]!;
+    const run = task.runs[0]!;
+    for (const slot of task.slots.slice(1)) {
+      const item = { ...run.items[0]!, slotId: slot.id, generationId: id(), compatibilityHash: slot.id };
+      task.slotHashes[slot.id] = slot.id;
+      run.items.push(item);
+      task.selections.push({ ...item, version: 1 });
+    }
+    const remembered = () => replanFromOriginals(task).photos[0]!.priorShoot!.study;
+    expect(remembered()).toBe(studyArea(detail.shoot));
+    task.slotHashes[detail.id] = 'other';
+    expect(remembered).toThrow(/原任务已变化/);
+    task.slotHashes[detail.id] = detail.id;
+    run.items[1]!.status = 'failed';
+    expect(remembered).toThrow(/原任务已变化/);
+  });
+  it('cannot unlock a limited image by passing old detail observations', () => {
+    const d = shoot();
+    d.photos[0]!.report!.profile.clarity = 'limited';
+    d.photos[0]!.report!.recentStudies = ['upper'];
+    expect(() => buildPlan(d)).toThrow(/直接使用原片/);
+  });
+  it('does not redirect hand-picked, explicit or multi-item shots', () => {
+    for (const change of [
+      (d: ReturnType<typeof shoot>) => {
+        d.variant = 1;
+      },
+      (d: ReturnType<typeof shoot>) => {
+        d.set.edits.compact[1] = '特写只看上沿';
+      },
+      (d: ReturnType<typeof shoot>) => {
+        d.creativeMain = false;
+      },
+      (d: ReturnType<typeof shoot>) => {
+        d.photos[0]!.pieces = 2;
+      },
+      (d: ReturnType<typeof shoot>) => {
+        d.photos[0]!.report!.profile.geometry!.busy = true;
+      },
+      (d: ReturnType<typeof shoot>) => {
+        d.retouchMode = undefined;
+      },
+      (d: ReturnType<typeof shoot>) => {
+        d.retouchMode = 'reference';
+      },
+    ]) {
+      const d = shoot();
+      change(d);
+      const p = buildPlan(d);
+      const original = p.retouch?.goal ?? p;
+      for (const area of areas) {
+        d.photos[0]!.report!.recentStudies = [area];
+        const revised = buildPlan(d);
+        expect(rendered(revised.retouch?.goal ?? revised)).toEqual(rendered(original));
+      }
+    }
   });
 });

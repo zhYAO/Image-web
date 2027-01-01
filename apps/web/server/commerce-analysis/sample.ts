@@ -13,11 +13,12 @@ import {
   sampleRequestSchema,
   type ProductRegion,
   type SampleProfile,
+  type StudyArea,
   type SampleReport,
 } from '@zimage/domain';
 import { ApiRouteError } from '../api-error';
 import { decodeRaster, orientRaster, RASTER_LIMITS, withRasterWork } from '../images/raster-engine';
-import { ownedReferenceMetadata } from './owned-references';
+import { activeReference, ownedReferenceMetadata } from './owned-references';
 
 const unavailable = () =>
   new ApiRouteError({
@@ -228,20 +229,64 @@ export function measureSample(owner: string, bytes: Uint8Array, region: ProductR
 }
 
 type OwnedRow = Awaited<ReturnType<typeof ownedReferenceMetadata>>[number]['row'];
-const cache = new Map<string, { expires: number; profile: SampleProfile }>();
-// Only call after checking active, owner-scoped session and metadata. Cache
-// no bytes or bearer URLs. A replacement receives a different immutable ID.
+type Measurements = {
+  results: Map<string, { expires: number; profile: SampleProfile }>;
+  pending: Map<string, Promise<SampleProfile>>;
+};
+
+const measurements = (): Measurements => ({ results: new Map(), pending: new Map() });
+const localMeasurements = measurements();
+const shared = globalThis as typeof globalThis & { __zimageNativeMeasurements?: Measurements };
+
+// Next.js can load the observation and task-write routes separately. Share
+// only bounded measurements of immutable uploads, never bytes, credentials,
+// history or permissions. Each route still checks its own live session first.
 export async function profileOfAuthorizedRow(
   admin: SupabaseClient,
   userId: string,
   row: OwnedRow,
   region?: ProductRegion,
 ) {
-  const expiry = Date.parse(row.upload_expires_at);
-  if (row.user_id !== userId || !(expiry > Date.now())) throw unavailable();
-  const key = JSON.stringify([userId, row.session_id, row.id, row.storage_path, row.size_bytes, region, 1]);
-  const cached = cache.get(key);
-  if (cached && cached.expires > Date.now()) return cached.profile;
+  if (!activeReference(row, userId, row.session_id)) throw unavailable();
+  const native = process.env.ZIMAGE_BACKEND === 'native';
+  const { results, pending } = native
+    ? (shared.__zimageNativeMeasurements ??= measurements())
+    : localMeasurements;
+  const key = JSON.stringify([
+    1, isolatedRaster(), userId, row.session_id, row.id, row.storage_bucket,
+    row.storage_path, row.mime_type, row.size_bytes, region && [region.x, region.y, region.w, region.h],
+  ]);
+  const cached = results.get(key);
+  if (cached) {
+    results.delete(key);
+    if (cached.expires > Date.now()) {
+      results.set(key, cached);
+      return structuredClone(cached.profile);
+    }
+  }
+
+  // The local store has its own timeout. A browser abort or a caller's
+  // earlier expiry must not invalidate another authorized reader's result.
+  const existing = native && pending.get(key);
+  const work = existing || readSample(admin, userId, row, region);
+  if (native && !existing && pending.size < 12) pending.set(key, work);
+  try {
+    const profile = await work;
+    if (!activeReference(row, userId, row.session_id)) throw unavailable();
+    const now = Date.now();
+    for (const [id, entry] of results) if (entry.expires <= now) results.delete(id);
+    if (!results.has(key)) {
+      if (results.size >= 192) results.delete(results.keys().next().value!);
+      const expires = Math.min(Date.parse(row.upload_expires_at), now + (native ? 20 : 5) * 60_000);
+      results.set(key, { expires, profile });
+    }
+    return structuredClone(profile);
+  } finally {
+    if (pending.get(key) === work) pending.delete(key);
+  }
+}
+
+async function readSample(admin: SupabaseClient, userId: string, row: OwnedRow, region?: ProductRegion) {
   const local = recentlyUploaded(row);
   const source = local ? { data: local, error: null } : await admin.storage
     .from('uploads')
@@ -256,11 +301,7 @@ export async function profileOfAuthorizedRow(
   }
   if (!source.data || source.data.size !== row.size_bytes || source.data.size > MAX_UPLOAD_BYTES)
     throw unavailable();
-  const profile = await measureSample(userId, new Uint8Array(await source.data.arrayBuffer()), region);
-  if (!(expiry > Date.now())) throw unavailable();
-  if (cache.size >= 192) cache.delete(cache.keys().next().value!);
-  cache.set(key, { expires: Math.min(expiry, Date.now() + 300_000), profile });
-  return profile;
+  return measureSample(userId, new Uint8Array(await source.data.arrayBuffer()), region);
 }
 
 async function recentDirections(
@@ -268,6 +309,7 @@ async function recentDirections(
   userId: string,
   profile: SampleProfile,
   withCameras: boolean,
+  includeStudies: boolean,
 ) {
   // The FK on commerce_runs is (task_id,revision). A merely saved draft
   // or a rejected/unknown order must never displace a delivered direction.
@@ -299,7 +341,8 @@ async function recentDirections(
     const positions = Array.from({ length: 5 }, () => new Set<number>());
     const earlier = Array.from({ length: 5 }, () => new Set<number>());
     let otherSceneCount = 0;
-    for (const row of deliveredSets(data)) {
+    const studies = new Set<StudyArea>();
+    for (const row of deliveredSets(data, includeStudies && !other)) {
       const { delivered } = row;
       // A supplied room or custom instruction fixes the scenery. Rotate
       // the camera independently, without treating its unused environment
@@ -311,6 +354,9 @@ async function recentDirections(
       const valid = Number.isInteger(value) && value >= 0 && value < 16;
       const free = delivered.filter(({ shoot }) => shoot.source === 'sample' || shoot.source === 'suggested');
       const category = delivered[0]!.module ? 'detail' : 'set';
+      // Look past preview-only revisions before the general three-set cap.
+      if (valid && category === 'set')
+        for (const s of free) if (s.study && studies.size < 2) studies.add(s.study);
       if (valid && (!other || withCameras)) {
         const source = delivered[0]!.shoot.source;
         const scope =
@@ -336,7 +382,7 @@ async function recentDirections(
       }
       if (valid && recent.length < 3) recent.push(value);
     }
-    return { scenes: [...used], recent, positions, framing, earlier };
+    return { scenes: [...used], recent, positions, framing, earlier, studies };
   };
   // Read both windows in parallel under the caller's RLS. Different photos
   // influence only scene priority. Never copy identity, product facts or a
@@ -347,6 +393,7 @@ async function recentDirections(
   ]);
   return {
     historyAvailable: !!same && !!other,
+    ...(same?.studies.size && { recentStudies: [...same.studies] }),
     framing: same?.framing,
     adjacentFraming: other?.framing,
     earlierPositions: same?.earlier.map((values) => [...values]),
@@ -365,6 +412,7 @@ export async function observeOwnedSample(
   userId: string,
   raw: unknown,
   userClient?: SupabaseClient,
+  readStudies = false,
 ): Promise<SampleReport> {
   const { sessionId, id, role, region, cameraVersion, readUpperArc } = sampleRequestSchema.parse(raw);
   const [entry] = await ownedReferenceMetadata(admin, userId, {
@@ -381,7 +429,8 @@ export async function observeOwnedSample(
   // intentionally revoked for the service role used for private storage.
   const history =
     (role === 'product' || (role === 'style' && cameraVersion === 4)) && userClient
-      ? await recentDirections(userClient, userId, profile, cameraVersion === 4).catch(() => ({
+      ? await recentDirections(userClient, userId, profile, cameraVersion === 4,
+        readStudies && cameraVersion === 4 && role === 'product' && !region).catch(() => ({
           historyAvailable: false,
           recent: [],
         }))

@@ -9,6 +9,7 @@ import {
 } from '@zimage/domain';
 import { formSchema, fromTask, garmentInputs, withSubjectUpdate } from '@/features/commerce/workbench/draft';
 import { buildPlan } from '@/features/commerce/workbench/plans';
+import { garmentProofCheck } from '@/features/commerce/workbench/retouch-order';
 import { guardGarmentPreview } from '@/server/commerce/retouch';
 import { completed, draft, id } from './workbench-fixtures';
 
@@ -25,12 +26,27 @@ function worn(view: GarmentView = 'side') {
 }
 
 describe('garment photo evidence', () => {
+  it('asks the reviewer to check only applicable sleeve or drape risks', () => {
+    const form = worn('back');
+    form.retouchMode = 'first';
+    expect(garmentProofCheck(buildPlan(form))).toContain('两侧弯肘');
+    form.photos[0]!.detailState = 'complete';
+    expect(garmentProofCheck(buildPlan(form))).not.toContain('两侧弯肘');
+    const dress = worn('front');
+    dress.retouchMode = 'first';
+    dress.apparel.productName = '红色吊带连衣裙';
+    const note = garmentProofCheck(buildPlan(dress));
+    expect(note).toContain('松手后的垂坠');
+    expect(note).toContain('肩带');
+    expect(note).not.toContain('弯肘');
+  });
+
   it('records a worn side-back view independently of a print and restores both by upload ID', () => {
     const form = worn();
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(20);
+    expect(p.version).toBe(21);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);

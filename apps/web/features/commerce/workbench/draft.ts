@@ -12,6 +12,7 @@ import {
   photoViewSchema,
   productRegionSchema,
   sampleReportSchema,
+  studyAreaSchema,
   APPAREL_AI,
   APPAREL_MODULES,
   DETAIL_MODULES,
@@ -50,6 +51,7 @@ export const photoSchema = z.object({
   priorShoot: z
     .object({
       variants: z.array(directionSchema.shape.variant).min(1).max(16),
+      study: studyAreaSchema.optional(),
       scenes: z.array(directionSchema.shape.variant.nullable()).max(5),
     })
     .optional(),

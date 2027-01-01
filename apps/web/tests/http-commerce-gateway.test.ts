@@ -278,7 +278,19 @@ describe('free product observation', () => {
     expect(read.mock.calls[0]).toEqual(read.mock.calls[1]);
     expect(read.mock.calls[0]?.[0]).toBe('/api/creative-tasks/observe');
     expect(JSON.parse(read.mock.calls[0]?.[2].body)).toEqual({ ...input, cameraVersion: 4, readUpperArc: true });
+    expect(read.mock.calls[0]?.[2].headers).toEqual({ 'X-ZImage-Study-History': '1' });
     expect(owner).toHaveBeenCalledTimes(3);
+  });
+  it('does not request same-product studies for a crop, style or background', async () => {
+    const read = vi.fn().mockResolvedValue({ recent: [], historyAvailable: false });
+    const gateway = new HttpCommerceGateway(read, fetch, vi.fn());
+    await gateway.observeSample({ ...input, region: { x: 0, y: 0, w: 0.5, h: 0.5 } });
+    for (const role of ['style', 'background'] as const) await gateway.observeSample({ ...input, role });
+    expect(read).toHaveBeenCalledTimes(3);
+    for (const [, , options] of read.mock.calls) {
+      expect(options.headers).toBeUndefined();
+      expect(JSON.parse(options.body)).not.toHaveProperty('readUpperArc');
+    }
   });
   it('stops after one retry and never reads another account, an expired reference or a rate-limited request', async () => {
     for (const [reason, expected] of [

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { shotDesignSchema, studyArea } from '@zimage/domain';
 
 // The native adapter matches this projection exactly. Like PostgREST, it
 // returns the JSON ->> fields as text and the revision column as an integer.
@@ -13,6 +14,14 @@ const historicalShot = z.object({
     source: z.enum(['sample', 'suggested', 'background', 'custom', 'style']),
     environment: z.number().int().min(0).max(15),
   }),
+});
+// A partial legacy record may still prove its environment. Do not
+// tighten the old projection to recover a newer detail composition.
+const studioStudy = z.object({
+  id: z.uuid(),
+  instruction: z.string().trim().max(0),
+  module: z.never().optional(),
+  shoot: shotDesignSchema,
 });
 const coverShot = historicalShot.extend({
   retouch: z.object({ kind: z.literal('sample'), neutral: z.literal(false) }),
@@ -40,7 +49,7 @@ type Delivery = {
 const free = ({ shoot }: z.infer<typeof historicalShot>) =>
   shoot.source === 'sample' || shoot.source === 'suggested';
 
-export function deliveredSets(rows: Delivery[]) {
+export function deliveredSets(rows: Delivery[], includeStudies = false) {
   const history = rows.flatMap((row) => {
     if (!Array.isArray(row.shots)) return [];
     const receipts = (row.commerce_runs ?? [])
@@ -55,7 +64,12 @@ export function deliveredSets(rows: Delivery[]) {
     const selected = new Set(receipts.map((item) => item.slot_id));
     const delivered = row.shots.flatMap((shot, index) => {
       const parsed = historicalShot.safeParse(shot);
-      return parsed.success && selected.has(parsed.data.id) ? [{ ...parsed.data, index }] : [];
+      if (!parsed.success || !selected.has(parsed.data.id)) return [];
+      const study =
+        includeStudies && parsed.data.shoot.source === 'sample'
+          ? studyArea(studioStudy.safeParse(shot).data?.shoot)
+          : undefined;
+      return [{ ...parsed.data, index, ...(study && { study }) }];
     });
     if (!delivered.length) return [];
     const order = firstOrder.safeParse(row).data;

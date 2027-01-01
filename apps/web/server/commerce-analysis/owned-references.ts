@@ -6,6 +6,20 @@ import { recentlyUploaded } from '../assets/recent-uploads';
 import { ApiRouteError } from '../api-error';
 import { assertActiveBusinessSession } from '../session-access';
 import { commerceAnalysisRequestSchema, isReferenceMime, isReferenceSize, MAX_UPLOAD_BYTES } from '@zimage/domain';
+import type { Database } from '@/lib/supabase/database.generated';
+
+type ReferenceRow = Pick<Database['public']['Tables']['reference_uploads']['Row'],
+  'user_id' | 'session_id' | 'status' | 'write_state' | 'storage_bucket' | 'storage_path' |
+  'mime_type' | 'size_bytes' | 'upload_expires_at'>;
+
+export function activeReference(row: ReferenceRow, userId: string, sessionId: string) {
+  return row.user_id === userId && row.session_id === sessionId &&
+    row.status === 'active' && row.write_state === 'ready' &&
+    Date.parse(row.upload_expires_at) > Date.now() && row.storage_bucket === 'uploads' &&
+    row.storage_path.startsWith(`${userId}/${sessionId}/references/`) &&
+    isReferenceSize(row.size_bytes) && isReferenceMime(row.mime_type);
+}
+
 type ReferenceRequest = Pick<ReturnType<typeof commerceAnalysisRequestSchema.parse>, "sessionId" | "references">;
 
 export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,request:ReferenceRequest, maxBytes=30*1024*1024) {
@@ -16,7 +30,7 @@ export async function ownedReferenceMetadata(admin:SupabaseClient,userId:string,
  let sourceBytes = 0;
  return request.references.map(ref => {
   const row=data.find(r=>r.id===ref.id);
-  if(!row || row.user_id!==userId || row.session_id!==request.sessionId || row.status!=='active' || row.write_state!=='ready' || !(Date.parse(row.upload_expires_at)>Date.now()) || row.storage_bucket!=='uploads' || !row.storage_path.startsWith(`${userId}/${request.sessionId}/references/`) || !isReferenceSize(row.size_bytes) || !isReferenceMime(row.mime_type)) throw Error('reference_expired_or_forbidden');
+  if (!row || !activeReference(row, userId, request.sessionId)) throw Error('reference_expired_or_forbidden');
   sourceBytes += row.size_bytes;
   if (sourceBytes > maxBytes) throw Error('analysis_input_too_large');
   return {ref,row};

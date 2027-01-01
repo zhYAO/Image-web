@@ -58,6 +58,8 @@ export const sampleRequestSchema = z
   })
   .strict();
 const directionNumber = z.number().int().min(0).max(15);
+export const studyAreaSchema = z.enum(['upper', 'middle', 'lower', 'edge']);
+export type StudyArea = z.infer<typeof studyAreaSchema>;
 const previousVariants = z.array(directionNumber).max(12).optional();
 const framingHistory = z
   .object({
@@ -73,6 +75,7 @@ export const sampleReportSchema = z
     profile: sampleProfileSchema,
     recent: z.array(directionNumber).max(3),
     historyAvailable: z.boolean(),
+    recentStudies: z.array(studyAreaSchema).min(1).max(2).optional(),
     framing: framingHistory.optional(),
     adjacentFraming: framingHistory.optional(),
     usedScenes: z.array(directionNumber).max(16).optional(),
@@ -124,6 +127,8 @@ export const directionSchema = z
     perspective: z.literal([1, 2, 3]).optional(),
     // Only the new opt-in route can select a purpose-compatible studio.
     styling: studioEdition.optional(),
+    // Only the selected adjustment travels with a purchase, not mutable history.
+    studyShift: z.literal([1, 2, 3]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),
     sampleScene: z.literal(true).optional(),
     referencePositions: z.record(z.uuid(), z.number().int().min(0).max(19)).optional(),

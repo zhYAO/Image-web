@@ -83,7 +83,11 @@ export function garmentProofCheck(plan: CommercePlan) {
           ? '若有配饰，先看眼镜、吊坠与印花的边界，再核对单侧装饰。'
           : '检查领边、肩线、袖口与下摆的位置，单侧装饰不要复制到另一面。',
       );
-    if (
+    if (frame?.pose === 'settle')
+      notes.push('检查松手后的垂坠和层次。若裙角仍悬在空中或真实裙片被抹平，请勿采用。');
+    if (frame?.pose === 'rear')
+      notes.push('对照两侧弯肘和肩袖条带。已露出的袖缘要保留，没拍到的袖口若被补画，请勿采用。');
+    else if (
       (goal.apparel?.presentation?.version ?? 0) >= 20 &&
       (frame?.kind === 'top' || frame?.coat) &&
       frame.worn

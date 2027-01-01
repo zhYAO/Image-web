@@ -1296,3 +1296,97 @@ describe('v20 observed garment, separate structure and pattern evidence', () => 
     expect(model).not.toContain('袖口不可见');
   });
 });
+
+describe('v21 visible outline on worn garments', () => {
+  const rear: Photo = { ...back, onBody: true, detailState: 'print' };
+  const gown: Photo = { ...front, onBody: true };
+
+  it('keeps bent sleeves on the far side only where supported, through proof and outfit', () => {
+    const t = catalog('红色绣字夹克', [rear], ['hero', 'outfit']);
+    const [hero, model] = render(t);
+    const proof = retouchPreview(t, 'first');
+    expect(proof.apparel?.presentation?.version).toBe(21);
+    for (const shot of [hero, model, ...render(proof)]) {
+      expect(shot).toContain('逐侧');
+      expect(shot).toContain('弯肘');
+      expect(shot).toContain('前臂');
+      expect(shot).toContain('直袖');
+      expect(shot).toContain('条带');
+      expect(shot).toContain('可见外缘');
+      expect(shot).not.toMatch(
+        /衣物完整入镜|完整保留衣摆、袖缘|袖口装饰留在|人物自然站立|复刻参考人物身份、脸或姿态/,
+      );
+    }
+    expect(model).toContain('指尖');
+    expect(hero).toContain('白');
+    expect(model).not.toContain('隐形人台');
+  });
+
+  it('does not project a back pose onto supporting, oblique, short or fixed views', () => {
+    for (const [name, inputs, instruction] of [
+      ['短袖夹克', [rear], ''],
+      ['半袖上衣', [rear], ''],
+      ['五分袖衬衫', [rear], ''],
+      ['T恤', [rear], ''],
+      ['连帽背心', [rear], ''],
+      ['夹克', [rear], '仅换背景'],
+      ['夹克', [rear], '保持原图姿态'],
+      ['夹克', [rear], '平铺'],
+      ['夹克', [rear], '挂拍'],
+      ['夹克', [rear], '双臂自然下垂'],
+      ['夹克', [rear], '直袖，袖口完整可见'],
+      ['夹克', [rear], '短袖款'],
+      ['夹克', [rear, detail(rear)], ''],
+      ['夹克', [rear, { ...back, id: crypto.randomUUID() }], ''],
+      ['夹克', [rear, { ...back, id: crypto.randomUUID(), detailState: 'complete' }], ''],
+      ['夹克', [{ ...rear, detailState: 'clear' }], ''],
+      ['夹克', [{ ...rear, detailState: 'complete' }], ''],
+      ['夹克', [{ ...profile, onBody: true }], ''],
+      ['夹克', [back], ''],
+      ['夹克', [gown], ''],
+      ['夹克套装', [rear], ''],
+    ] as [string, Photo[], string][]) {
+      const t = catalog(name, inputs, ['hero']);
+      t.brief.description = instruction;
+      expect(render(t)[0], name + instruction).not.toContain('弯肘');
+    }
+  });
+
+  it('keeps archived v20 prompts intact and treats unknown structure as unknown', () => {
+    const t = catalog('绣字夹克', [rear], ['hero', 'outfit'], { version: 20 });
+    const [still, model] = render(t);
+    expect(still).toContain('衣物完整入镜');
+    expect(still).not.toContain('弯肘');
+    expect(model).toContain('完整保留衣摆、袖缘');
+    expect(render(catalog('长款风衣', [{ ...back, onBody: true }], ['hero']))[0]).toContain('弯肘');
+    const marked = catalog('绣字夹克', [{ ...rear, detailState: 'missing' }], ['hero']);
+    expect(() => render(marked)).toThrow(/关键部位/);
+  });
+
+  it('relaxes temporary pulls on a still skirt without losing real overlap at either stage', () => {
+    const t = catalog('红色吊带露肩长连衣裙', [gown], ['hero', 'outfit']);
+    for (const shot of [...render(t), ...render(retouchPreview(t, 'first'))]) {
+      expect(shot).toContain('无风');
+      expect(shot).toContain('外层');
+      expect(shot).toContain('交叠');
+      expect(shot).not.toContain('近侧与远侧的宽度比');
+    }
+    for (const [name, request] of [
+      ['裹身不对称连衣裙', ''],
+      ['长拖尾礼服', ''],
+      ['吊带连衣裙', '保留风吹动感'],
+      ['吊带连衣裙', '保持手提裙摆的姿势'],
+      ['吊带连衣裙', '只换背景'],
+      ['吊带连衣裙', '平铺'],
+      ['吊带连衣裙', '挂拍'],
+      ['吊带连衣裙', '保持原图角度'],
+      ['长款风衣', ''],
+      ['连身裤', ''],
+    ]) {
+      const t = catalog(name!, [gown], ['hero']);
+      t.brief.description = request!;
+      expect(render(t)[0], name! + request).not.toContain('无风');
+    }
+    expect(render(catalog('吊带连衣裙', [gown], ['hero'], { version: 20 }))[0]).not.toContain('无风');
+  });
+});

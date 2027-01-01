@@ -4,6 +4,7 @@ import {
   automaticCaption,
   rankedDirections,
   planShot,
+  studyShift,
   sequenceOf,
   shotCamera,
   shootConflict,
@@ -517,7 +518,8 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
     const override = Object.fromEntries(
       Object.entries(draft.alternatives ?? {}).filter(([id]) => plan.slots.some((s) => s.id === id)),
     );
-    const previous = (draft.previousPlan?.retouch?.goal ?? draft.previousPlan)?.editor?.direction;
+    const originalPlan = draft.previousPlan?.retouch?.goal ?? draft.previousPlan;
+    const previous = originalPlan?.editor?.direction;
     const priorPrimary = previous?.inputs.find((p) => p.role === 'primary');
     const sameSubject =
       priorPrimary?.id === products[0] &&
@@ -598,8 +600,33 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       manual,
       override: Object.keys(override).length ? override : undefined,
     };
+    const direction = plan.editor.direction;
     plan.slots.forEach((slot, i) => {
       slot.shoot = planShot(plan, slot, i);
+      if (direction.styling !== 12 || slot.shoot.styling?.version !== 8) return;
+      // Adjusting an existing order never consults a newer observation.
+      // Preserve the paid detail when a different slot is edited.
+      let shift;
+      if (originalPlan) {
+        if (
+          sameSubject &&
+          previous?.variant === variant &&
+          originalPlan.editor?.mode === plan.editor?.mode &&
+          originalPlan.slots.length === plan.slots.length
+        )
+          shift = previous.studyShift;
+      } else if (freshStudio(draft) && (draft.variant === undefined || draft.family)) {
+        const prior = root.priorShoot?.study,
+          recent = root.report?.recentStudies ?? [];
+        shift = studyShift(
+          slot.shoot,
+          prior ? [prior, ...recent.filter((a) => a !== prior)].slice(0, 2) : recent,
+        );
+      }
+      if (shift) {
+        direction.studyShift = shift;
+        slot.shoot = planShot(plan, slot, i);
+      }
     });
   }
   const parsed = commercePlanSchema.safeParse(plan);

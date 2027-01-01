@@ -1,5 +1,6 @@
 import {
   garmentPrintSource,
+  garmentStructureConfirmed,
   wornPhoto,
   type GarmentPresentation,
   type GarmentShot,
@@ -8,8 +9,63 @@ import type { RetouchEdition } from './commerce-retouch';
 import { accessories, design } from './garment-retouch';
 
 type Photo = GarmentPresentation['inputs'][number];
+type WornPose = 'rear' | 'settle' | undefined;
 type Support = Exclude<GarmentPresentation['heroStyle'], 'auto'>;
-type Subject = { trousers?: boolean; coat?: boolean; belt?: boolean; motion?: boolean; strapless?: boolean };
+type Subject = {
+  hem?: 'natural' | 'designed' | 'conditional';
+  trousers?: boolean;
+  coat?: boolean;
+  belt?: boolean;
+  motion?: boolean;
+  strapless?: boolean;
+};
+
+// A conditional silhouette is a direction for the photographer, never
+// confirmation that a hidden part was observed. Additional views can show
+// a different sleeve position, so leave the multi-view reconciliation alone.
+export function wornPose(
+  p: GarmentPresentation,
+  index: number,
+  kind: GarmentPresentation['garment'],
+  subject: Subject | undefined,
+  facts: string,
+): WornPose {
+  const input = p.inputs[index]!;
+  if (p.version < 21 || !input.onBody || subject?.motion) return;
+  if (subject?.hem === 'natural' && (kind === 'dress' || kind === 'bottom')) return 'settle';
+  if (
+    input.view !== 'back' ||
+    p.inputs.length !== 1 ||
+    !(kind === 'top' || subject?.coat) ||
+    garmentStructureConfirmed(input) ||
+    shortSleeve.test(facts) ||
+    /直袖|双臂|双手|手腕|手肘|前臂|摆臂|插[袋兜]|抱臂|叉腰|袖口|袖长|伸直|举起|挥手|抬手|背手|插腰|姿态|姿势|动作|叠穿|配饰|披肩|围巾|\b(?:arms?|hands?|elbows?|wrists?|cuffs?|pose|pockets?|layered|scarf)\b/iu.test(
+      facts,
+    )
+  )
+    return;
+  return 'rear';
+}
+
+export const shortSleeve =
+  /短袖|半袖|[三四五六七八九3-9]分袖|中袖|无袖|吊带|背心|马甲|抹胸|背带|披风|斗篷|袖子很短|[tＴ][ -]?恤|\b(?:short[- ]sleeve[d]?|sleeveless|tank top|vest|strapless|tee|t[- ]?shirts?|cape|poncho)\b/iu;
+
+export function poseDirections(pose: WornPose, model: boolean) {
+  if (pose === 'rear')
+    return (
+      '后片朝镜头，保持实拍肩线和衣摆位置。逐侧沿肩缝向下追踪。直袖、短袖和露出的袖缘按实拍保留，不让两侧互相复制。' +
+      '仅当该侧原本向身前屈曲且袖口不可见时，让上臂落至弯肘，前臂向前收在胸腹一面，背面视线止于圆润的肘弯，肘下留空。若两侧都如此，前臂在身前横叠，双肘与原衣摆之间的高度差照实保留。' +
+      (model ? '这时手腕及指尖在身前自然隐去。' : '用隐形内撑保持弧度，不留手或支架。') +
+      '若有条带，按领口、肩袖、下摆分别核对色序、数量和间距，不把领口或下摆的条纹延伸到别处。'
+    );
+  if (pose === 'settle')
+    return (
+      '按无风静止状态展示。' +
+      (model ? '手臂放松，手指离开裙边。' : '') +
+      '解除提拉和风力，沿实际腰褶让外层自然向下贴顺同侧裙片，末端以自身重量垂落，侧缘不留向上翘起的悬空尖角。' +
+      '保留缝线证实的交叠、开口、裙量、拖尾与不等长设计。透光和手提时的空隙不作为开衩依据。'
+    );
+}
 
 // Choose one physical setup before the compiler elaborates the silhouette.
 // The camera sees a projection of the garment, not two interchangeable halves.
@@ -56,7 +112,11 @@ export function wornSetup(
 }
 
 type Setup = NonNullable<ReturnType<typeof wornSetup>>;
-export function sourceCamera({ source, support, kind, trousers, strapless }: Setup, angle: boolean) {
+export function sourceCamera(
+  { source, support, kind, trousers, strapless }: Setup,
+  angle: boolean,
+  pose?: WornPose,
+) {
   const bottom = kind === 'bottom';
   const side = source.view === 'side';
   const unlabeled = source.view === 'worn' || source.view === 'auto';
@@ -74,7 +134,9 @@ export function sourceCamera({ source, support, kind, trousers, strapless }: Set
         (side ? '沿实拍侧向侧叠，远侧留在下面。' : unlabeled ? '斜侧照片沿原方向侧叠，不把远面摊开。' : '')
       : support === 'hanger'
         ? hanging + '挂钩与横杆真实连接，衣架和衣物一起按原图所见方向悬垂。'
-        : '用隐形人台从衣物内侧轻撑，保持实拍的机位高度、近侧与远侧的宽度比和遮挡顺序。取走人物与支架，留下真实衣内暗部。';
+        : pose === 'settle'
+          ? '用隐形内撑保持上部原有松量、机位与裁片的前后顺序。裙片按真实重量下垂，不保留提起时的外扩宽度。取走人物与支架。'
+          : '用隐形人台从衣物内侧轻撑，保持实拍的机位高度、近侧与远侧的宽度比和遮挡顺序。取走人物与支架，留下真实衣内暗部。';
   return {
     support,
     title:
@@ -140,6 +202,7 @@ function upperPanels(
   { source, coat, belt, kind, strapless, printed, wrap }: Setup,
   facts: string,
   verified: boolean,
+  pose?: WornPose,
 ) {
   if (wrap)
     return '依照实拍的绕披方向，从腰间叠褶追到搭在肩上的布边。逐层保留包边的粗细、色序、走向与相互遮挡。垂下的披布保持开幅，独立的内搭不并入商品，不将折层或包边画成袖筒或袖箍。';
@@ -148,7 +211,9 @@ function upperPanels(
   const knownSkirt = strapless !== undefined;
   return [
     rear
-      ? '按后领、肩缝和后摆的关系定位后片，背部图案和袖口装饰留在原来的面。'
+      ? pose === 'rear'
+        ? '以后领、肩缝和后摆定位后片，肩袖装饰和背部图案留在实拍的衣片上。'
+        : '按后领、肩缝和后摆的关系定位后片，背部图案和袖口装饰留在原来的面。'
       : side
         ? '按近侧袖窿和侧缝定位已见衣片，远侧继续被遮挡。'
         : '先按领边、肩缝和衣摆的近远关系辨认实拍面向。背向仍拍背面，斜侧只展示原来露出的衣片。',
@@ -168,7 +233,9 @@ function upperPanels(
       : knownSkirt
         ? '静止陈列，保留原裙量、腰线高度与前后长度。只沿真实收边分开开衩，迈步拉开的褶裥归位。'
         : kind === 'top'
-          ? '沿收边追踪领口、袖口、原有口袋、开口与衣摆长短。原本和背景连通的切口留空，不加横向腰片，不补成对称下摆。完整衣片保持完整。'
+          ? pose === 'rear'
+            ? '留住上背的松量与原有收边，衣摆按实拍保留长短和不对称处。'
+            : '沿收边追踪领口、袖口、原有口袋、开口与衣摆长短。原本和背景连通的切口留空，不加横向腰片，不补成对称下摆。完整衣片保持完整。'
           : '保持实拍的长短、各片连接、腰线位置与自然垂坠。',
     accessories(facts, printed || (!coat && design.test(facts)), verified),
   ]
@@ -182,6 +249,7 @@ export function restorePanels(
   facts: string,
   unrolled?: boolean,
   preserveLegs?: boolean,
+  pose?: WornPose,
 ) {
   const { source, trousers, kind, printed } = setup;
   const lower = kind === 'bottom';
@@ -191,8 +259,10 @@ export function restorePanels(
       : trousers
         ? trouserPanels(source, preserveLegs, unrolled)
         : lower
-          ? '从腰头沿侧缝核对前后片。保持腰胯宽度、褶向和原有下摆展开量。若有裙摆，开衩或拼接仅沿实拍中能追到的缝边分开。'
-          : upperPanels(setup, facts, p.version >= 19);
+          ? pose === 'settle'
+            ? '沿腰头、侧缝辨认前后片，保持腰胯宽度、褶向及裙长。'
+            : '从腰头沿侧缝核对前后片。保持腰胯宽度、褶向和原有下摆展开量。若有裙摆，开衩或拼接仅沿实拍中能追到的缝边分开。'
+          : upperPanels(setup, facts, p.version >= 19, pose);
   return [
     (source.view === 'auto' || source.view === 'worn') &&
       '穿着时若有近远层次，重叠的那一侧仍在后，保留原有侧向遮挡，不旋成正面。',

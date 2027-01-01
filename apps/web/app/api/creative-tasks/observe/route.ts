@@ -22,6 +22,7 @@ export async function POST(request: Request) {
       owner,
       await readJson(request),
       client,
+      request.headers.get('X-ZImage-Study-History') === '1',
     );
     return Response.json(report, { headers: { 'cache-control': 'private, no-store' } });
   });
