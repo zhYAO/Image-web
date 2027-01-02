@@ -42,7 +42,7 @@ export function matchScenes(
   const recent = [positions, earlier, others].map((rows) => sceneFamilies[rows[0]?.[0] ?? -1]);
   const night = series && count === 3 && fit?.night;
   const previousFamilies = night ? rooms?.slice(0, 2).map((n) => sceneFamilies[n]) : undefined;
-  const rotate = series && (!!rooms?.length || night);
+  const rotate = series && (!!rooms?.length || planned.length > 0 || night);
   const physical = Array.from({ length: count }, (_, i) => studioPosition(i, count));
   const otherRooms = new Set(planned.flatMap((row) => row.filter((_, i) => studioPosition(i, row.length))));
   // With ten base-six digits the aggregate is still below 6^10 * conflictWeight
@@ -54,7 +54,7 @@ export function matchScenes(
     const sameBatch = planned.some((row) => row[i] === n);
     const samePosition = positions[i]?.includes(n);
     const prior = earlier[i]?.includes(n);
-    // Keep the earlier rules for clients without physical delivery history.
+    // A second product can collide with the first before either has history.
     // For a new series, even a different camera should avoid the last room.
     // Older neighboring products still affect age, after the sample's own fit.
     // Dark sets have two real locations. First protect different places
@@ -74,13 +74,13 @@ export function matchScenes(
           used.has(n),
           i === 0 && !!fit.preferred.length && !fit.preferred.includes(n),
         ]
-      : rotate && rooms
+      : rotate
         ? [
             sameBatch,
             samePosition,
-            physical[i] && rooms.includes(n),
+            physical[i] && rooms?.includes(n),
             prior,
-            i === 0 && family === sceneFamilies[rooms[0]!],
+            i === 0 && family === sceneFamilies[rooms?.[0] ?? -1],
             physical[i] && otherRooms.has(n),
             i === 0 && held.has(family),
             false, // per-family cost, known only when extending a partial assignment
@@ -89,6 +89,10 @@ export function matchScenes(
           ]
         : [sameBatch, samePosition, prior, used.has(n), others[i]?.includes(n)];
     const conflict = priorities.reduce<number>((cost, hit) => cost * 6 + (hit ? 1 : 0), 0);
+    // Digit 6³ is charged only on the cover (held family, 0 or 1). When
+    // every choice reuses some room, keep the last unused one for the cover
+    // before breaking ties by family. The digit stays below the radix.
+    const reusedCover = rotate && i === 0 && otherRooms.has(n) ? 2 * 6 ** 3 : 0;
     const affinity = (i === 0 ? 16 : 1) * rank.indexOf(n) + (preferred[i] === n ? 0 : 2);
     const age = recency(positions[i], n) + recency(earlier[i], n) + recency(others[i], n);
     const crossPosition = (avoid.includes(n) ? 6 : 0) + (old.has(n) ? 1 : 0);
@@ -100,7 +104,13 @@ export function matchScenes(
           (recent.includes(family) ? 320 : 0) +
           (fit && !fit.preferred.includes(n) ? 256 : 0)
         : 0;
-    return conflict * conflictWeight + age * recencyWeight + crossPosition * layoutWeight + affinity + cover;
+    return (
+      (conflict + reusedCover) * conflictWeight +
+      age * recencyWeight +
+      crossPosition * layoutWeight +
+      affinity +
+      cover
+    );
   };
   const size = 1 << count;
   const best = Array<Option | undefined>(size);

@@ -72,18 +72,20 @@ const framingHistory = z
     style: previousVariants,
   })
   .strict();
+const deliveredRooms = z
+  .array(directionNumber)
+  .min(1)
+  .max(3)
+  .refine((v) => new Set(v).size === v.length)
+  .optional();
 export const sampleReportSchema = z
   .object({
     profile: sampleProfileSchema,
     recent: z.array(directionNumber).max(3),
     historyAvailable: z.boolean(),
     recentStudies: z.array(studyAreaSchema).min(1).max(2).optional(),
-    recentRooms: z
-      .array(directionNumber)
-      .min(1)
-      .max(3)
-      .refine((v) => new Set(v).size === v.length)
-      .optional(),
+    recentRooms: deliveredRooms,
+    adjacentRooms: deliveredRooms,
     framing: framingHistory.optional(),
     adjacentFraming: framingHistory.optional(),
     usedScenes: z.array(directionNumber).max(16).optional(),
@@ -107,18 +109,18 @@ export const photoEvidenceSchema = z
 export type PhotoEvidence = z.infer<typeof photoEvidenceSchema>;
 
 const studioEdition = z.literal([
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
 ]);
 
-export function isGuidedNightEdition(version?: number): version is 21 | 22 {
-  return version === 21 || version === 22;
+export function isGuidedNightEdition(version?: number): version is 21 | 22 | 23 {
+  return version === 21 || version === 22 || version === 23;
 }
 
-export function requiresNightRim(version?: number): version is 17 | 19 | 21 | 22 {
+export function requiresNightRim(version?: number): version is 17 | 19 | 21 | 22 | 23 {
   return version === 17 || version === 19 || isGuidedNightEdition(version);
 }
 
-export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 | 21 | 22 {
+export function isNightEdition(version?: number): version is 14 | 15 | 17 | 19 | 21 | 22 | 23 {
   return version === 14 || version === 15 || requiresNightRim(version);
 }
 
@@ -172,7 +174,8 @@ export const directionSchema = z
     // Only the new opt-in route can select a purpose-compatible studio.
     styling: studioEdition.optional(),
     footwearPose: z.literal(1).optional(),
-    sceneLight: z.literal(1).optional(),
+    // 1 is the original three-shot light. 2 binds a separate foreground to each physical set.
+    sceneLight: z.literal([1, 2]).optional(),
     // Only the selected adjustment travels with a purchase, not mutable history.
     studyShift: z.literal([1, 2, 3]).optional(),
     override: z.record(z.uuid(), directionNumber).optional(),

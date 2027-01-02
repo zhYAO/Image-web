@@ -318,6 +318,7 @@ async function recentDirections(
   withCameras: boolean,
   includeStudies: boolean,
   includeRooms: boolean,
+  includeAdjacent: boolean,
 ) {
   // The FK on commerce_runs is (task_id,revision). A merely saved draft
   // or a rejected/unknown order must never displace a delivered direction.
@@ -351,7 +352,8 @@ async function recentDirections(
     let otherSceneCount = 0;
     const studies = new Set<StudyArea>();
     let rooms: number[] | undefined;
-    for (const row of deliveredSets(data, includeStudies && !other, includeRooms && !other)) {
+    const readPhysical = includeRooms && (!other || includeAdjacent);
+    for (const row of deliveredSets(data, includeStudies && !other, readPhysical)) {
       const { delivered } = row;
       // A supplied room or custom instruction fixes the scenery. Rotate
       // the camera independently, without treating its unused environment
@@ -364,9 +366,9 @@ async function recentDirections(
       const free = delivered.filter(({ shoot }) => shoot.source === 'sample' || shoot.source === 'suggested');
       const category = delivered[0]!.module ? 'detail' : 'set';
       // The position lists also contain older and adjacent products. Keep
-      // the latest exact set separate after merging paid previews, without
-      // treating an unrelated job or an unbought draft as a successful room.
-      if (includeRooms && !other && !rooms && valid && category === 'set') {
+      // the two latest sets separate after merging paid previews. Graphic,
+      // study and failed slots must never reserve a physical location.
+      if (readPhysical && !rooms && valid && category === 'set') {
         const shown = new Set(free.flatMap(s => s.room === undefined ? [] : [s.room]));
         if (shown.size && shown.size <= 3) rooms = [...shown];
       }
@@ -411,6 +413,7 @@ async function recentDirections(
     historyAvailable: !!same && !!other,
     ...(same?.studies.size && { recentStudies: [...same.studies] }),
     ...(same?.rooms && { recentRooms: same.rooms }),
+    ...(other?.rooms && { adjacentRooms: other.rooms }),
     framing: same?.framing,
     adjacentFraming: other?.framing,
     earlierPositions: same?.earlier.map((values) => [...values]),
@@ -432,6 +435,7 @@ export async function observeOwnedSample(
   readStudies = false,
   readRooms = false,
   readRim = false,
+  readAdjacent = false,
 ): Promise<SampleReport> {
   const { sessionId, id, role, region, cameraVersion, readUpperArc } = sampleRequestSchema.parse(raw);
   const [entry] = await ownedReferenceMetadata(admin, userId, {
@@ -450,7 +454,7 @@ export async function observeOwnedSample(
   const history =
     (role === 'product' || (role === 'style' && cameraVersion === 4)) && userClient
       ? await recentDirections(userClient, userId, profile, cameraVersion === 4,
-        readStudies && original, readRooms && original).catch(() => ({
+        readStudies && original, readRooms && original, readAdjacent && original).catch(() => ({
           historyAvailable: false,
           recent: [],
         }))

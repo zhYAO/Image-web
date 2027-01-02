@@ -87,9 +87,12 @@ export function recentStudioRooms(form: Form, root: Photo) {
     form.photos.some((p) => p.bindTo === root.key && usesPhoto(form, p))
   )
     return;
-  const selected = root.priorShoot?.rooms,
-    recent = root.report?.recentRooms;
-  return selected ? [...new Set([...selected, ...(recent ?? [])])] : recent;
+  const rooms = new Set([
+    ...(root.priorShoot?.rooms ?? []),
+    ...(root.report.recentRooms ?? []),
+    ...(root.report.adjacentRooms ?? []),
+  ]);
+  return rooms.size ? [...rooms] : undefined;
 }
 
 export function nightStudio(form: Form, root: Photo) {

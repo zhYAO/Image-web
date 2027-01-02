@@ -100,6 +100,8 @@ export function compileCommerceSlot(
       return checkLength([goal,
         (slot.shoot?.perspective ?? 0) >= 2 && usesRoomSeries(slot.shoot?.styling?.version)
           ? '先把实物按本张的水平机位重拍，再整理反光与暗影。原片上因俯视才看得到的顶面自然缩窄，不为展示顶部标识抬高机位。保留实物原色、材质、部件、可见标识和磨损，不补出背面。'
+          : slot.shoot?.styling?.version === 23
+            ? '先按本张水平机位重拍，再整理反光与暗部。保持原色、材质、部件比例与磨损。'
           : slot.shoot?.styling?.version === 22
             ? '保持原色、材质、部件比例与磨损。按新视点整理高光和暗影，只留本机位可见的原标识，不为展示顶部抬高镜头。'
           : slot.shoot?.styling?.version === 15 || requiresNightRim(slot.shoot?.styling?.version)
@@ -108,6 +110,7 @@ export function compileCommerceSlot(
               ? '只整理受光和杂乱暗影，保持侧躺角度与实际着地边，保留实物原色、材质、部件和磨损。'
               : '先按本机位重新布置实物，再控制反光和杂乱暗影，保留轮廓、部件、原色、标签和磨损。以原片可见范围为限，未展示的面保持隐藏。'
       ].join('\n'),slot.role);
+    if (clothing && clothing.fixedFront) return checkLength(goal, slot.role);
     return checkLength([
       apparel
         ? clothing?.observedFront

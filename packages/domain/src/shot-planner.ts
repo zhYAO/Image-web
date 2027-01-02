@@ -561,6 +561,11 @@ function allowsWholeStudy(text: string) {
 
 // Keep the wider vocabulary local to the new lights. Changing the older
 // camera parser would reinterpret already purchased studies and projections.
+// A request for a life-size setting, a garment or a group cannot safely
+// borrow a near display surface. Keep unknown items free of size assumptions.
+const independentScene =
+  /(?:成套|套装|礼盒|包装|套件|组合装|件套|全家福|多件|一对|两件|一双|衣服|衬[衣衫]|外套|裤子|连衣裙|服装|穿搭|模特|衣柜|书柜|冰箱|洗衣机|电视机|大型|大件|家具|床架|沙发|落地灯|自行车|汽车|桌椅|柜子|餐桌|椅子|[书餐]桌|\b(?:pairs?|sets?|bundles?|collection|clothing|apparel|shirt|jacket|dress|model|oversized|life[- ]?size|cabinet|fridge|refrigerator|furniture|sofa|bed|chair|armchair|table|desk|floor lamps?|car|bicycle|packaging|gift box)\b)/iu;
+
 const directedLight =
   /泳池|橱窗|奶油风|工业风|咖啡馆|货架|木架|午后|茶几|餐桌|吧台|厨房|书房|窗台|卧室|客厅|花园|草坪|海滩|露台|天台|街头|街边|大理石|水泥地|木桌|清晨|黎明|晚霞|薄暮|正午|落日|日落|色温|反差|对比度|饱和度?|曝光|柔焦|渐变|[冷暖亮暗]调|单色|[高低]调|[霾雾雨雪阴晴]天|日出|斜阳|朝阳|夕阳|晨曦|黄昏|柔?光箱|软箱|棚(?:内|外|拍)|无缝(?:[彩白黑灰]色?)?纸|[色彩]底|底[板纸布幕]|(?:按|照搬|沿用|参照)(?:这张|该|原始?)?(?:照片|图)|\b(?:golden hour|sunlit|wooden shelf|caf[eé]|poolside|garden|lawn|beach|terrace|marble|kitchen|living room|windowsill|dawn|dusk|twilight|noon|soft[- ]?box(?:es)?|rim[- ]?lit|flash|reflector|diffus(?:er|e|ed)|sun(?:light|rise|set)|daylight|foggy|rainy|overcast|gradient|seamless|contrast|saturation|colou?r temperature|(?:under|over)?expos(?:ure|ed)|low[- ]key|high[- ]key|soft focus)\b/iu;
 
@@ -953,7 +958,9 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     (d.styling === 12 || d.styling === 13 || d.styling === 20) &&
     current &&
     ((plan.editor?.mode === 'compact' && plan.slots.length === 3) ||
-      (plan.editor?.mode === 'listing' && plan.slots.length === 5 && i === 0 && kind === 'signature')) &&
+      (plan.editor?.mode === 'listing' &&
+        plan.slots.length === 5 &&
+        (d.sceneLight === 2 || (i === 0 && kind === 'signature')))) &&
     singleSubjectSample &&
     !ref &&
     !camera &&
@@ -979,7 +986,15 @@ export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): Sho
     const resting =
       shot.sideRest &&
       (kind === 'signature' || kind === 'context' || (styling.version === 13 && kind === 'study'));
-    if (physical || resting) styling.sceneLight = 1;
+    if (d.sceneLight === 1 && (physical || resting)) styling.sceneLight = 1;
+    if (
+      d.sceneLight === 2 &&
+      physical &&
+      d.orientation === 'auto' &&
+      styling.subject !== 'packaging' &&
+      !independentScene.test(request.normalize('NFKC'))
+    )
+      styling.sceneLight = 2;
   }
   return shot;
 }
@@ -1395,6 +1410,7 @@ function compileComposition(
     (shot.styling?.version === 19 || isGuidedNightEdition(shot.styling?.version)) &&
     shot.staging?.kind === 'context';
   const nightCamera = levelNight || shot.styling?.version === 15;
+  const horizontalNight = shot.styling?.version === 23;
   const framedStudy = isFramedStudy(shot.styling?.version) && macro;
   const cropOnly = isCropOnlyStudy(shot.styling?.version) && macro;
   const closeArea = shot.styling?.version === 20 && macro ? studyArea(shot) : undefined;
@@ -1420,15 +1436,21 @@ function compileComposition(
           ? '仅在鞋侧原来的着地点留短接触影。'
           : '只沿鞋侧原来的着地点落接触影，远处投影依本张灯光。') +
         '不要扶正、翻面或在鞋下再加一层平底。保留可见结构与磨损，看不见的底纹、系带和配件不补画。',
+    horizontalNight &&
+      '水平重拍，镜头正对实物中段，保持同一可见面。' +
+        (wideNight ? '相机水平后移。' : '') +
+        '直立实物的水平顶面只留一条窄边，前后沿落在同一水平线，顶面文字自然隐去。保留沿口厚度、侧面部件朝向和底弧。圆顶和提手照实，平放物不立起。',
     shot.styling?.version === 22 &&
       (wideNight
         ? '核对原片承重姿态。直立高侧壁实物沿同一可见面水平后移相机取全景，不抬高视点。'
         : '水平重拍直立高侧壁实物，与原片保持同一可见面。') +
         '用水平长焦，镜头正对实物中段。平直顶面的远近边落在同一水平线，顶面只留一道水平窄边，顶部文字随角度自然隐去。保留上沿实际厚度、侧面部件朝向和接地底弧，竖轴平行画面侧边。斜沿、圆顶、凸起和提手照实保留。平放物或侧壁不清时沿用原承托面与原角度。场景线条仅在背景，不能改变机位。',
     wideNight &&
+      !horizontalNight &&
       shot.styling?.version !== 22 &&
       '核对原片承重姿态。只有直立且有高侧壁的实物按以下远景重拍。相机固定在实物中腰高度，镜头对正可见侧壁，水平后移取全景。主体缩小但机位不升高，视平线仍穿过实物中点。盖面前后沿几乎重合，水平顶面只留一道细边，可见高度不超过宽的十分之一。盖体厚度照实，竖轴与画面侧边平行，底弧极浅，接触影紧贴底缘。保留圆顶、凸起和提手，随视点消失的顶部压印不补画。平放或侧壁不明确时，沿用原承托面与原角度。',
     levelNight &&
+      !horizontalNight &&
       shot.styling?.version !== 22 &&
       !wideNight &&
       '水平重拍直立主体的可见立面。镜头降到主体中段，视平线穿过中点，竖轴与画面侧边平行。重新推算透视，原片俯视才看得到的水平顶面只留一条窄边，可见高度不超过宽的十分之一。上、下沿同轴，底弧浅而贴地。圆顶、凸起和提手照实保留。若为平放物或看不出直立侧壁，保留原来的承托面与角度。',
@@ -1560,9 +1582,11 @@ function compileComposition(
       !view?.userFrame &&
       ((shot.perspective ?? 0) >= 2 && usesRoomSeries(shot.styling?.version)
         ? example + '用于辨认商品，外观取自实拍，投影和明暗取自本张镜头。'
-        : nightCamera
-          ? '商品原图没有锁定取景距离。实物与承托面共用同一透视和光线。降低机位时让顶面标记自然隐去，不照搬原图投影。'
-          : '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。'),
+        : horizontalNight
+          ? '重建水平视点，与新承托面共用透视。'
+          : nightCamera
+            ? '商品原图没有锁定取景距离。实物与承托面共用同一透视和光线。降低机位时让顶面标记自然隐去，不照搬原图投影。'
+            : '按上述镜头重新拍摄，' + example + '没有锁定取景距离。仅在已有外观证据允许时调整视角。'),
     automatic &&
       !nightSet &&
       '风格方向：' +

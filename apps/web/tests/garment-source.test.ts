@@ -59,7 +59,7 @@ describe('garment photo evidence', () => {
     form.retouchMode = 'first';
     const proof = completed(formSchema.parse(form));
     const p = proof.retouch!.goal.apparel!.presentation!;
-    expect(p.version).toBe(31);
+    expect(p.version).toBe(32);
     expect(p.inputs).toEqual([
       { id: form.photos[0]!.id, view: 'side', sideFacing: 'back', onBody: true, detailState: 'print' },
     ]);

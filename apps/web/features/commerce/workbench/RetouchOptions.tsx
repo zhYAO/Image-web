@@ -130,10 +130,10 @@ export function RetouchOptions({
     const upgrade = cameraUpgradeForProof(form);
     if (upgrade) return { issue: upgrade };
     try {
-      // A delivered cover can use a camera that is intentionally unavailable
+      // A direct set or delivered cover can have a camera that is unavailable
       // for separate references. Validate the actual switch, not its old lens.
       const target =
-        mode === 'reference' && proof?.mode === 'first' && (source.editor?.direction?.styling ?? 0) >= 6
+        mode === 'reference' && current !== 'reference' && (source.editor?.direction?.styling ?? 0) >= 6
           ? buildPlan({ ...form, retouchMode: mode }).retouch!.goal
           : source;
       return {

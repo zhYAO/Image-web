@@ -1488,10 +1488,11 @@ describe('v23 front construction and edge order', () => {
     'reads the visible gap and each cuff before embellishments without declaring an opening (%s)',
     (detailState) => {
       const t = catalog('蓝色菱纹短外套', [{ ...worn, detailState }], ['hero', 'outfit']);
-      for (const shot of [...render(t), ...render(retouchPreview(t, 'first'))]) {
-        expect(shot.slice(0, 150)).toContain(cue);
+      const sample = render(retouchPreview(t, 'first'))[0];
+      for (const shot of [...render(t), sample!]) {
+        expect(shot.slice(0, 150)).toContain(shot === sample ? '前中线' : cue);
         expect(shot).toContain('连续露出内搭');
-        expect(shot).toContain('部分扣合');
+        expect(shot).toContain(shot === sample ? '原扣位相接处照旧' : '部分扣合');
         expect(shot).toContain('逐侧');
         expect(shot).toContain('反面');
         expect(shot).not.toMatch(/自然展开到袖口|手臂沿原有方向自然屈肘|将该侧空袖沿原弯向/);
@@ -1901,7 +1902,10 @@ describe('v26 front fastening evidence', () => {
       expect(render(accepted)[0]).toBe(render(proof)[0]);
       for (const t of [...render(plan), ...render(accepted), ...render(retouchPreview(plan, 'reference'))]) {
         expect(t.split(cue)).toHaveLength(2);
-        expect(t).toContain('双排');
+        if (photos.length === 1 && t === render(proof)[0]) {
+          expect(t).toContain('逐边按原间距');
+          expect(t).not.toContain('双排');
+        } else expect(t).toContain('双排');
         expect(t).toContain('扣眼');
         expect(t).toContain('袋扣');
         expect(t).toContain('原间距');
@@ -2303,6 +2307,50 @@ describe('front fasteners observed on a worn photo', () => {
     expect(createHash('sha256').update(JSON.stringify(v30)).digest('hex')).toBe(
       'b511f5b37170ae6d88d38433acf0552141c1f7c06472d06f74eb20e7d64de834',
     );
+    const v31 = [...views, [marked], [marked, detail(marked)]].map((inputs) =>
+      sequence(catalog(jacket, inputs, ['hero', 'outfit'], { version: 31 })),
+    );
+    expect(createHash('sha256').update(JSON.stringify(v31)).digest('hex')).toBe(
+      '0f76da7576571012ba98ffc3fc6c6f96c8a2797873454fa282e42b78ca26ed95',
+    );
+  });
+  it('uses a single observed shape for a new front sample without listing other ways to fasten or pose', () => {
+    const shots = sequence(catalog(jacket, [first], ['hero', 'outfit']));
+    const previous = sequence(catalog(jacket, [first], ['hero', 'outfit'], { version: 31 }));
+    expect(shots[2]).toBe(shots[4]);
+    expect(shots[2]).not.toBe(previous[2]);
+    for (const i of [0, 1, 3, 5]) expect(shots[i]).toBe(previous[i]);
+    const proof = shots[2]!;
+    expect(proof.length).toBeLessThan(480);
+    expect(proof).toContain('移走内搭');
+    expect(proof).toContain('两襟之间');
+    expect(proof).toContain('独立');
+    expect(proof).toContain('白底');
+    expect(proof).toContain('不执行图中');
+    expect(proof).toContain(jacket);
+    expect(proof).not.toMatch(
+      /闭合或部分扣合|直袖仍伸直|确有双排|肩袖条带|贴章|尽量放大|若有条纹|[1-9]颗|[0-9]+%/,
+    );
+  });
+  it('keeps the confirmed placket, sleeve faces, observed pockets, identity and brand separate', () => {
+    const annotated = catalog(jacket, [marked], ['hero', 'outfit'], {}, crypto.randomUUID());
+    annotated.brief.description = '只取蓝款';
+    const proof = sequence(annotated)[2]!;
+    for (const evidence of [
+      '画面左襟共5颗明扣',
+      '胸前袋盖只在画面左侧可见',
+      '腰间袋盖只在画面左侧可见',
+      '画面左袖翻边露出正面',
+      '画面右袖翻边露出反面',
+      '从领口到下摆完全分开',
+      '第2张仅为透明品牌标识',
+      '只取蓝款',
+    ]) {
+      expect(proof).toContain(evidence);
+    }
+    expect(proof).not.toMatch(/闭合处|扣合处|确有双排/);
+    const partial: Photo = { ...first, wornDetails: { placket: 'partial' } };
+    expect(sequence(catalog(jacket, [partial], ['hero', 'outfit']))[2]).toContain('只有实拍相接的那一段扣合');
   });
   it('keeps the width and height measurements tied to the same observed jacket on both views', () => {
     for (const source of [first, marked]) {

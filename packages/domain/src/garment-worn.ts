@@ -278,6 +278,24 @@ export function frontLandmarks(model: boolean, details?: WornDetails, version = 
     return start + '单独按实拍袖缘最外一小段的颜色和纹理还原。';
   };
   const marked = details?.leftCuff && details.rightCuff;
+  if (version >= 32 && !model) {
+    // Removing the wearer must not turn the observed outline into a stock pose.
+    // A confirmed fold specifies the visible surface, never the height of an arm.
+    const state = details?.placket;
+    return (
+      (state ? opening[state] : '从领口沿前中线向下，原扣位相接处照旧。连续露出内搭处保持贯通。') +
+      (state === 'closed'
+        ? ''
+        : '把两襟之间露出的内搭轮廓当作开口。移走内搭，原位露出衣内暗面。胸、腰、下摆逐处保持开口占同处衣身宽度的比例。') +
+      '用隐形内撑固定原姿。左右独立对齐肩、肘、袖端，保留弯向和腰侧空隙。按手腕与袖缘交界保持袖端相对下摆和腰线的高度，不拉直或拉齐。袖缘被挡时保持原遮挡。' +
+      (details?.leftCuff || details?.rightCuff
+        ? sleeve('左', details.leftCuff) + sleeve('右', details.rightCuff)
+        : '') +
+      (marked ? '' : '逐侧沿卷边各自的折线认清布面，露反面处正面花纹止于折线，未翻折处照旧。') +
+      (details?.buttonRow ? '' : '逐边按原间距保留可见明扣与扣眼，单侧一列就只留这一列。') +
+      '分左右胸口和腰间四个区域核对袋盖，袋扣不并入门襟，遮挡处不补对称。'
+    );
+  }
   if (version >= 31) {
     // Measure on the clothing, not on the frame. A new crop must not change
     // the opening or turn the two forearms into equal, vertical sleeves.

@@ -27,7 +27,10 @@ import { allocateScenes, splitProducts } from '@/features/commerce/workbench/gro
 import { detailPreset, fromTask, refPhoto } from '@/features/commerce/workbench/draft';
 import { chargeableSlots } from '@/features/commerce/workbench/billing';
 
-function savedStudio(d: ReturnType<typeof sample>, version: 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21) {
+function savedStudio(
+  d: ReturnType<typeof sample>,
+  version: 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22,
+) {
   const goal = buildPlan(d).retouch!.goal;
   goal.editor!.direction!.styling = version;
   delete goal.editor!.direction!.footwearPose;
@@ -898,7 +901,9 @@ describe('automatic studio detail areas', () => {
     for (const i of [0, 2]) {
       expect(rendered(previousCrop.retouch!.goal)[i]).toBe(rendered(old)[i]);
       expect(now.slots[i]!.shoot!.environment).toBe(old.slots[i]!.shoot!.environment);
-      expect(camera(now, i).art.frame).toBe(camera(old, i).art.frame);
+      expect(camera(previousCrop.retouch!.goal, i).art.frame).toBe(camera(old, i).art.frame);
+      if (i === 0) expect(camera(now, i).art.frame).toBe(camera(old, i).art.frame);
+      else expect(camera(now, i).art.frame).toContain('约四成');
     }
     expect(rendered(now)[1]).toBe(rendered(previousCrop.retouch!.goal)[1]);
     d.photos[0]!.report!.recentStudies = [studyArea(old.slots[1]!.shoot!)!];
@@ -1163,6 +1168,154 @@ describe('the last physical studio set', () => {
   const rooms = (d: ReturnType<typeof studio>) =>
     buildPlan(d).retouch!.goal.slots.map((s) => s.shoot!.environment);
 
+  it('reserves real sets across positions even before one product has a delivery history', () => {
+    const assigned: number[][] = [];
+    const physical = new Set<number>();
+    for (let n = 0; n < 5; n++) {
+      const row = allocateScenes(all, 5, [], [], assigned, [], [], true).sequence;
+      expect(new Set(row).size).toBe(5);
+      for (const [i, room] of row.entries()) {
+        expect(assigned.some((prior) => prior[i] === room)).toBe(false);
+        if (i % 2 === 0) {
+          expect(physical.has(room)).toBe(false);
+          physical.add(room);
+        }
+      }
+      assigned.push(row);
+    }
+    expect(physical.size).toBe(15);
+    // The sixth product cannot have 18 distinct physical sets among 16 rooms.
+    const last = allocateScenes(all, 5, [], [], assigned, [], [], true).sequence;
+    expect(new Set(last).size).toBe(5);
+    expect(physical.has(last[0]!)).toBe(false);
+  });
+  it('looks across camera positions of the most recent neighboring product only on a fresh automatic set', () => {
+    for (const mode of ['compact', 'listing'] as const) {
+      const d = studio(mode);
+      const prior = rooms(d);
+      const shown = prior.filter((_, i) => i % 2 === 0);
+      d.photos[0]!.report!.adjacentRooms = shown;
+      expect(
+        rooms(d)
+          .filter((_, i) => i % 2 === 0)
+          .some((n) => shown.includes(n)),
+      ).toBe(false);
+      const task = completed(d);
+      const edit = fromTask(task, 'adjust');
+      edit.photos[0]!.report = {
+        ...d.photos[0]!.report!,
+        adjacentRooms: rooms(d).filter((_, i) => i % 2 === 0),
+      };
+      const same = buildPlan(edit);
+      expect(rendered(same)).toEqual(rendered(task));
+      expect(chargeableSlots(edit, same)).toEqual([]);
+      const manual = studio(mode);
+      manual.variant = prior[0]!;
+      const selected = rooms(manual);
+      manual.photos[0]!.report!.adjacentRooms = shown;
+      expect(rooms(manual)).toEqual(selected);
+    }
+  });
+  it('freezes the original compact lights, the old expansion and saved unlit listings', () => {
+    for (const mode of ['compact', 'listing'] as const) {
+      const base = completed(studio(mode));
+      const goal = base.retouch!.goal;
+      if (mode === 'compact') goal.editor!.direction!.sceneLight = 1;
+      else delete goal.editor!.direction!.sceneLight;
+      goal.slots.forEach((s, i) => (s.shoot = planShot(goal, s, i)));
+      const proof = commercePlanSchema.parse(retouchPreview(commercePlanSchema.parse(goal), 'first'));
+      expect(studioDigest(proof)).toBe(
+        mode === 'compact'
+          ? 'd2485f356255e50e39d93970a91dd197d85a46f39fde608b3b23c5f6abdc4eb0'
+          : '60b456197cb3dd2b2f54e50e22f6556586de726a6ec8992315cb7dabbe6ba317',
+      );
+      const reopened = fromTask({ ...base, ...proof }, 'adjust');
+      expect(studioDigest(buildPlan(reopened))).toBe(studioDigest(proof));
+      reopened.set.mode = mode === 'compact' ? 'listing' : 'compact';
+      const expanded = commercePlanSchema.parse(buildPlan(reopened));
+      expect(studioDigest(expanded)).toBe(
+        mode === 'compact'
+          ? '46741bd18c79c2759f6df86719349fb81589ff076207c4dc2dab9f118fff40f2'
+          : '608d0933f1b3bfe5c40815022d6d1a3ab4395dc5861ff155a50d534c065ae82a',
+      );
+    }
+  });
+
+  it.each(['listing', 'compact'] as const)(
+    'separates the foreground only in supported physical views of a new %s',
+    (mode) => {
+      const surfaces = new Set<string>();
+      for (const variant of all) {
+        const d = studio(mode);
+        d.family = id();
+        d.variant = variant;
+        d.arrangement = [0, 1, 8, 3, 4].slice(0, mode === 'listing' ? 5 : 3).map((n) => (variant + n) % 16);
+        const plan = commercePlanSchema.parse(buildPlan(d));
+        const g = plan.retouch!.goal;
+        expect(g.editor!.direction!.sceneLight).toBe(2);
+        expect(g.slots.map((s) => s.shoot?.styling?.sceneLight)).toEqual(
+          g.slots.map((_, i) => (i === 0 || i === 2 ? 2 : undefined)),
+        );
+        const list = rendered(g);
+        for (const i of [0, 2]) {
+          expect(list[i]).toContain('原背景和承托面');
+          expect(list[i]).toContain('实际大小');
+          expect(list[i]).not.toMatch(/商品放在干燥的岸边|原图桌面不变|实物在清晰中景|原片的台面不变/);
+          const room = g.slots[i]!.shoot!.environment;
+          if ([3, 4, 5, 7, 8, 9, 10, 11, 14, 15].includes(room)) {
+            expect(list[i]).toContain('前景');
+            expect(list[i]).toContain('后缘');
+          }
+        }
+        surfaces.add(camera(g, 0).art.surface);
+        expect(list[2]).not.toMatch(/接近一半|上方的三分交点/);
+        expect(list[2]).toContain('四成');
+        const forged = structuredClone(g);
+        forged.slots[2]!.shoot!.styling!.sceneLight = 1;
+        expect(commercePlanSchema.safeParse(forged).success).toBe(false);
+        if (mode === 'listing') for (const index of [1, 3, 4]) expect(list[index]).not.toContain('实际大小');
+      }
+      expect(surfaces.size).toBeGreaterThanOrEqual(14);
+    },
+  );
+  it('lets deactivated and adjusted shots keep their own instructions when reopening five shots', () => {
+    const d = studio('listing');
+    const t = completed(d);
+    const edit = fromTask(t, 'adjust');
+    edit.set.edits.listing[0] = '白底均匀光';
+    const changed = commercePlanSchema.parse(buildPlan(edit)).retouch!.goal;
+    expect(changed.slots[0]!.shoot?.styling?.sceneLight).toBeUndefined();
+    expect(changed.slots[2]!.shoot?.styling?.sceneLight).toBe(2);
+    edit.set.edits.listing[2] = '实拍指定木桌';
+    const plain = commercePlanSchema.parse(buildPlan(edit)).retouch!.goal;
+    expect(plain.editor?.direction?.sceneLight).toBeUndefined();
+    const old = structuredClone(changed);
+    old.editor!.direction!.sceneLight = 1;
+    expect(commercePlanSchema.safeParse(old).success).toBe(false);
+    const reduce = fromTask(t, 'adjust');
+    reduce.set.mode = 'compact';
+    const compact = commercePlanSchema.parse(buildPlan(reduce));
+    expect(rendered(compact)[0]).toBe(rendered(t)[0]);
+    expect(chargeableSlots(reduce, compact)).toEqual([]);
+  });
+  it.each([
+    '超大双门冰箱',
+    '实木床架',
+    '落地书柜',
+    '三件套',
+    '衬衣',
+    '礼品包装盒',
+    'leather armchair',
+    'pair of headphones',
+    'floor lamp',
+    'large refrigerator',
+  ])('does not miniaturize %s', (description) => {
+    const d = studio('listing');
+    d.description = description;
+    const p = commercePlanSchema.parse(buildPlan(d));
+    expect(p.retouch!.goal.editor?.direction?.sceneLight).toBeUndefined();
+    expect(rendered(p).join('')).not.toContain('实际大小');
+  });
   it('lights each physical set from its own sources without consulting another shot', () => {
     const heroLights = new Set<string>(),
       wideLights = new Set<string>();
@@ -1173,8 +1326,8 @@ describe('the last physical studio set', () => {
       d.arrangement = [variant, (variant + 1) % 16, (variant + 8) % 16];
       const order = commercePlanSchema.parse(buildPlan(d));
       const g = order.retouch!.goal;
-      expect(g.editor!.direction!.sceneLight).toBe(1);
-      expect(g.slots.map((s) => s.shoot?.styling?.sceneLight)).toEqual([1, undefined, 1]);
+      expect(g.editor!.direction!.sceneLight).toBe(2);
+      expect(g.slots.map((s) => s.shoot?.styling?.sceneLight)).toEqual([2, undefined, 2]);
       expect(g.slots.map((s) => s.shoot?.environment)).toEqual(d.arrangement);
       const [hero, study, wide] = rendered(g);
       expect(rendered(order)[0]).toContain(hero);
@@ -1243,12 +1396,18 @@ describe('the last physical studio set', () => {
     const d = studio();
     d.photos[0]!.report!.profile.upperArc = true;
     const task = completed(d);
-    expect(task.slots[0]!.shoot?.styling?.sceneLight).toBe(1);
+    expect(task.slots[0]!.shoot?.styling?.sceneLight).toBe(2);
     const more = fromTask(task, 'adjust');
     more.set.mode = 'listing';
     const expanded = commercePlanSchema.parse(buildPlan(more));
     expect(expanded.slots[0]!.id).toBe(task.slots[0]!.id);
-    expect(expanded.retouch!.goal.slots.slice(1).some((s) => s.shoot?.styling?.sceneLight)).toBe(false);
+    expect(expanded.retouch!.goal.slots.map((s) => s.shoot?.styling?.sceneLight)).toEqual([
+      2,
+      undefined,
+      2,
+      undefined,
+      undefined,
+    ]);
     expect(rendered(expanded)[0]).toBe(rendered(task)[0]);
     expect(chargeableSlots(more, expanded)).toEqual([]);
   });
@@ -1327,14 +1486,14 @@ describe('the last physical studio set', () => {
       '安全锁扣不烫手的保温杯',
     ]) {
       const g = buildPlan({ ...d, description }).retouch!.goal;
-      expect(g.slots[0]!.shoot?.styling?.sceneLight, description).toBe(1);
+      expect(g.slots[0]!.shoot?.styling?.sceneLight, description).toBe(2);
     }
   });
   it('leaves past, manually staged, direct and unmeasured products on their own lighting', () => {
     const d = studio();
     for (const order of [
       savedStudio(d, 20),
-      buildPlan(studio('listing')),
+      savedStudio(studio('listing'), 20),
       buildPlan({ ...d, variant: 0 }),
       buildPlan({ ...d, retouchMode: undefined }),
       buildPlan({ ...d, keepMood: false }),
@@ -1475,6 +1634,63 @@ describe('a single product in colored low light', () => {
   };
   const versions = (p: CommercePlan) => p.slots.map((s) => s.shoot?.styling?.version);
 
+  function retainedNight(version: 14 | 15 | 17 | 19 | 21 | 22 | 23, mode: 'compact' | 'listing') {
+    const d = automatic();
+    d.photos[0]!.report!.profile.rimAboveColumn = true;
+    d.set.mode = mode;
+    const task = completed(d);
+    const goal = task.retouch!.goal;
+    goal.editor!.direction!.styling = version;
+    goal.slots.forEach((slot, i) => (slot.shoot = planShot(goal, slot, i)));
+    const proof = commercePlanSchema.parse(retouchPreview(commercePlanSchema.parse(goal), 'first'));
+    return { ...task, ...proof };
+  }
+  it.each([14,15,17,19,21,22,23] as const)('preserves a paid v%s night cover when widening and narrowing its set', (version) => {
+    const t = retainedNight(version,'compact');
+    const f = fromTask(t,'adjust');
+    expect(chargeableSlots(f,buildPlan(f))).toEqual([]);
+    f.set.mode = 'listing';
+    const wide = commercePlanSchema.parse(buildPlan(f));
+    const goal = wide.retouch!.goal;
+    expect(rendered(wide)).toEqual(rendered(t));
+    expect(wide.slots[0]?.id).toBe(t.slots[0]?.id);
+    expect(chargeableSlots(f,wide)).toEqual([]);
+    expect(versions(goal)).toEqual([version,3,version,3,3]);
+    const guide=version>=21;
+    expect(wide.retouch!.guideSlotIds).toEqual(guide?[goal.slots[2]!.id]:[]);
+    const accepted=commercePlanSchema.parse(applyRetouch(wide,{
+      taskId:t.id,revision:t.revision,generationId:t.selections[0]!.generationId,selectionVersion:1,
+      ...(guide&&{referenceId:id()})
+    }));
+    expect(rendered(accepted)[0]).toEqual(rendered(t)[0]);
+    for(const [i,s] of accepted.slots.entries()) expect(s.referenceIds.length).toBe(guide && i===2 ? 2 : 1);
+    const re = fromTask({...t,...wide},'adjust');
+    expect(chargeableSlots(re,buildPlan(re))).toEqual([]);
+    expect(rendered(buildPlan(re))).toEqual(rendered(t));
+    re.set.mode='compact';
+    expect(rendered(buildPlan(re))).toEqual(rendered(t));
+    expect(chargeableSlots(re,buildPlan(re))).toEqual([]);
+    re.set.mode='listing';
+    re.set.edits.listing[2]='从上方斜拍，使用原图';
+    const edited=commercePlanSchema.parse(buildPlan(re));
+    expect(chargeableSlots(re,edited)).toEqual([]);
+    expect(edited.retouch!.guideSlotIds).toEqual([]);
+    re.set.edits.listing[0]='换成用户选定的红色墙面';
+    expect(chargeableSlots(re,buildPlan(re))).toEqual([t.slots[0]!.id]);
+  });
+  it.each([14,15,17,19,21,22] as const)('keeps an archived five-shot v%s set on its original camera', (version) => {
+    const t = retainedNight(version,'listing');
+    expect(versions(t.retouch!.goal)).toEqual([3,3,3,3,3]);
+    const f=fromTask(t,'adjust');
+    expect(rendered(buildPlan(f))).toEqual(rendered(t));
+    f.set.mode='compact';
+    const changed=commercePlanSchema.parse(buildPlan(f));
+    expect(rendered(changed)).toEqual(rendered(t));
+    expect(chargeableSlots(f,changed)).toEqual([]);
+    const restored=fromTask({...t,...changed},'adjust');
+    restored.set.mode='listing';
+    expect(rendered(buildPlan(restored))).toEqual(rendered(t));
+  });
   it('keeps paid night views and manually selected variations unchanged', () => {
     const d = automatic();
     d.photos[0]!.report!.profile.rimAboveColumn = true;
@@ -1484,6 +1700,9 @@ describe('a single product in colored low light', () => {
     expect(studioDigest(savedStudio(original, 20))).toBe(
       '627b713ef983ef7ddf984f427a00207778a734b101f91e1ed077d827b342f7b5',
     );
+    const v22 = savedStudio(d, 22);
+    expect(studioDigest(v22)).toBe('e0a5741c17cb1cc008cd769a172d5323cfdf9dffcb9b012e9350806a98de5d0b');
+    expect(rendered(v22)[0]).toContain('沿用原承托面与原角度');
     const older = savedStudio(d, 21);
     expect(studioDigest(older)).toBe('32d50623a7e8c344b04c86eaeb91547c6e6f438b95683b99f5831a74c89e0a44');
     const oldSet = older.retouch!.goal;
@@ -1509,7 +1728,7 @@ describe('a single product in colored low light', () => {
       expect(versions(manual)).toEqual([17, 3, 17]);
     }
     const split = buildPlan({ ...d, family: id(), variant: 0, arrangement: [0, 1, 2] }).retouch!.goal;
-    expect(versions(split)).toEqual([22, 3, 22]);
+    expect(versions(split)).toEqual([23, 3, 23]);
     expect(rendered(split)[2]).toContain('水平后移');
   });
   it.each(['vertical', 'balanced'] as const)(
@@ -1521,14 +1740,15 @@ describe('a single product in colored low light', () => {
       input.rimAboveColumn = true;
       const task = completed(d),
         p = task.retouch!.goal;
-      expect(versions(p)).toEqual([22, 3, 22]);
+      expect(versions(p)).toEqual([23, 3, 23]);
       expect(task.retouch!.guideSlotIds).toEqual([p.slots[2]!.id]);
       const old = savedStudio(d, 21).retouch!.goal.slots;
       expect(usesNightCoverProjection(p.slots[2]!.shoot, old[0]!.shoot)).toBe(false);
       expect(usesNightCoverProjection(old[2]!.shoot, p.slots[0]!.shoot)).toBe(false);
       const [hero, study, wide] = rendered(p);
       for (const t of [rendered(task)[0]!, hero!, wide!]) {
-        expect(t.startsWith(t === wide ? '核对原片承重姿态' : '水平重拍')).toBe(true);
+        expect(t.startsWith('水平重拍')).toBe(true);
+        expect(t).not.toMatch(/原图投影|原角度|沿用原承托面|原片俯拍透视/);
         expect(t.split('顶面只留')).toHaveLength(2);
         expect(t).toContain('圆顶');
         expect(t).toContain('平放');
@@ -1569,7 +1789,7 @@ describe('a single product in colored low light', () => {
         generationId: task.selections[0]!.generationId,
         selectionVersion: 1,
       });
-      expect(versions(commercePlanSchema.parse(full))).toEqual([22, 3, 22]);
+      expect(versions(commercePlanSchema.parse(full))).toEqual([23, 3, 23]);
       expect(rendered(full)[0]).toBe(rendered(task)[0]);
       expect(rendered(full)[1]).toBe(study);
       expect(full.slots[1]!.referenceIds).toEqual(p.brief.productReferenceIds);

@@ -451,6 +451,21 @@ const physicalSets = sets.map(([, [name, , , base], , landmark], i) => {
   return original;
 });
 
+// A real building or path belongs behind a product. Giving each location
+// its own support keeps a wide shot from making a watch as big as a window.
+const foregrounds: Readonly<Record<number, readonly [surface: string, background: string]>> = {
+  3: ['薄层深蓝板岩的细颗粒面', '远处岩壁落入海湾，海平线和一小段白浪在侧面露出'],
+  4: ['带青绿色磨边的雾面玻璃', '街廊两层玻璃错开，折射出远楼轮廓，无字无人'],
+  5: ['完整的枣红漆木面', '远处木格长廊沿一侧收拢，榫接木梁上明暗相间'],
+  7: ['赤陶素坯的浅粉砂面', '陶土拱门内壁一明一暗，庭院尽头露出一弯明亮天空'],
+  8: ['炭蓝色细粒橡胶面', '运动场的白色跑道弯线引向后方看台，无数字无标志'],
+  9: ['无拼缝的深胡桃木横断面', '窄木栈道穿过雾林，斑驳叶影落在远处的旧木板上'],
+  10: ['淡青釉陶板的圆润边面', '隔着水面能看见拱桥和桥洞的椭圆倒影'],
+  11: ['水平的细拉丝锡面', '高空桁架接入三角天窗，梁影只投在远墙'],
+  14: ['深墨色的低反光瓷面', '下方水庭映出曲线水光，浅池与池沿在侧后方，商品不沾水'],
+  15: ['带折边的深绿珐琅面', '隔窗远望，红砖建筑的阶梯形屋顶和内凹小窗退入城市天际线'],
+};
+
 // Indexed by the same physical room as locations. Compose each shot
 // independently, including when the accepted cover is the only paid view.
 const setLights: readonly [signature: string, context: string][] = [
@@ -543,6 +558,8 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
   const [, pieces, alternate, legacyLandmark] = sets[i]!;
   const [legacyName, close, legacyWide, base] = series ? pieces : rooms[i]!;
   const location = shot.styling!.version === 12 ? physicalSets[i] : undefined;
+  const separated = !!location && shot.styling?.sceneLight === 2;
+  const near = separated ? foregrounds[i] : undefined;
   const { name, wide, landmark } = location ?? {
     name: legacyName,
     wide: legacyWide,
@@ -552,6 +569,8 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
   // Ground a new cover on its own set. Keep the earlier material rotation
   // for secondary views and receipts already sold.
   const surface =
+    near?.[0] ??
+    (separated && i === 12 ? '无拼缝的浅灰蓝细纹亚麻布，平整紧绷' : undefined) ??
     location?.surface ??
     (stagedCover && shot.styling!.version === 11
       ? (coverSurfaces[i] ?? base)
@@ -574,24 +593,31 @@ export function roomArt(shot: ShotDesign, colors: readonly string[], subject: st
     : distant
       ? '场地材料原色铺满前中景，只在远处小面积点入' + colors[(palette + 1) % colors.length]
       : colors[palette] + '区分背景主色与少量辅色，保留场地固有材质色';
-  const set = distant
-    ? wide +
-      (series
-        ? '。实物在清晰中景，前后景从其轮廓外延伸，利用远近层次交代尺度，保持真实宽高比例'
-        : '。商品在中景，前景只占画角，不遮挡实物。近大远小的尺度和透视连续')
-    : balance
-      ? location
-        ? location.edge + '只出现在商品同侧的边缘，保持实物轮廓清楚，对侧整片净空，只有均匀柔和的底色'
-        : '只取' + name + '的光影，实物与大片净空分居两侧，明暗分界沿外轮廓经过，空白侧没有实体陈设'
-      : stagedCover
-        ? landmark +
-          '。这处实景结构在商品旁占约四分之一画面，缩小仍可辨认，边缘和明暗层次清楚。留在轮廓外，不遮挡实物'
-        : close;
+  const set = near
+    ? near[1] +
+      (distant ? '。拉开前后景，建筑或景物退远缩小' : '。后景只在商品一侧占约四分之一画幅') +
+      '。实物放在镜头前独立的前景承托面上，后缘从商品两侧露出，与远景清楚断开。焦点在商品上，后方略虚仍可辨认'
+    : distant
+      ? wide +
+        (separated
+          ? '。商品是清晰的前景，布景沿其轮廓外向后退，保持真实宽高比例'
+          : series
+            ? '。实物在清晰中景，前后景从其轮廓外延伸，利用远近层次交代尺度，保持真实宽高比例'
+            : '。商品在中景，前景只占画角，不遮挡实物。近大远小的尺度和透视连续')
+      : balance
+        ? location
+          ? location.edge + '只出现在商品同侧的边缘，保持实物轮廓清楚，对侧整片净空，只有均匀柔和的底色'
+          : '只取' + name + '的光影，实物与大片净空分居两侧，明暗分界沿外轮廓经过，空白侧没有实体陈设'
+        : stagedCover
+          ? landmark +
+            '。这处实景结构在商品旁占约四分之一画面，缩小仍可辨认，边缘和明暗层次清楚。留在轮廓外，不遮挡实物'
+          : close;
   return {
     name,
     scene:
       set +
       '。' +
+      (separated ? '商品按实际大小陈列，承托面的纹理与投影符合实物比例。' : '') +
       clearance +
       '。布景用' +
       backdrop +

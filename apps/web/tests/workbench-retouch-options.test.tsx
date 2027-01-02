@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { TRIAL_CREDIT_CATALOG } from '@zimage/domain';
+import { fromTask } from '@/features/commerce/workbench/draft';
+import { planShot, TRIAL_CREDIT_CATALOG } from '@zimage/domain';
 import { RetouchOptions } from '@/features/commerce/workbench/RetouchOptions';
 import { buildPlan } from '@/features/commerce/workbench/plans';
-import { draft } from './workbench-fixtures';
+import { completed, draft } from './workbench-fixtures';
 import { createTestGateway } from './workspace-test-fixtures';
 
 function show(form: ReturnType<typeof draft>, active = true, ready = true) {
@@ -25,6 +26,43 @@ function show(form: ReturnType<typeof draft>, active = true, ready = true) {
 }
 
 describe('proof options before any purchase', () => {
+  it('allows a saved v6 direct set to switch to an independent sample without changing the old plan', () => {
+    const d = draft();
+    d.description = '';
+    d.retouchMode = undefined;
+    d.set.mode = 'compact';
+    d.photos[0]!.report = {
+      profile: {
+        version: 1,
+        fingerprint: 'a'.repeat(32),
+        structure: '722020202024027f',
+        geometry: { axis: 'vertical', busy: false },
+        light: 'mid',
+        tone: 'cool',
+        ground: 'mixed',
+        contrast: 'high',
+        clarity: 'usable',
+        angle: 'even',
+        palette: ['32327c'],
+      },
+      recent: [],
+      historyAvailable: true,
+    };
+    const t = completed(d);
+    t.editor!.direction!.styling = 6;
+    t.slots.forEach((s, i) => (s.shoot = planShot(t, s, i)));
+    const form = fromTask(t, 'adjust');
+    expect(buildPlan(form).editor?.direction?.styling).toBe(6);
+    const { change, submit } = show(form);
+    const option = screen.getByRole('radio', { name: /单独美化作参考/ });
+    expect(option).toBeEnabled();
+    fireEvent.click(option);
+    const next = buildPlan(change.mock.calls[0]![0](form));
+    expect(next.retouch?.mode).toBe('reference');
+    expect(next.retouch?.goal.editor?.direction?.styling).toBe(5);
+    expect(buildPlan(form).editor?.direction?.styling).toBe(6);
+    expect(submit).not.toHaveBeenCalled();
+  });
   it('explains the adopted camera and the upload quota before a dark wide shot is ordered', () => {
     const form = draft();
     form.description = '';
@@ -70,7 +108,7 @@ describe('proof options before any purchase', () => {
     d.retouchMode = 'first';
     expect(() => buildPlan(d)).toThrow(/升级拍摄方式/);
     d.apparel.latestCamera = true;
-    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(31);
+    expect(buildPlan(d).retouch?.goal.apparel?.presentation?.version).toBe(32);
     expect(submit).not.toHaveBeenCalled();
   });
   it.each(['detail', 'clone', 'product-set'] as const)(

@@ -199,8 +199,9 @@ function validateTarget(plan: CommerceTarget, context: z.RefinementCtx) {
       if (direction.sceneLight &&
           (!slots.some((s) => s.shoot?.styling?.sceneLight) ||
             !(editor.mode === 'compact' && slots.length === 3 ||
-              editor.mode === 'listing' && slots.length === 5 && slots[0]?.shoot?.styling?.sceneLight) ||
-            ![12, 13, 20].includes(direction.styling ?? 0) || direction.inputs.length !== 1 ||
+              editor.mode === 'listing' && slots.length === 5 &&
+                (direction.sceneLight === 2 || slots[0]?.shoot?.styling?.sceneLight === 1)) ||
+            !(direction.sceneLight === 2 ? [12, 20] : [12, 13, 20]).includes(direction.styling ?? 0) || direction.inputs.length !== 1 ||
             !direction.creativeMain || direction.manual || !direction.keepMood))
         issue('请核对商品套图的场景布光设置。', 'editor');
       if (direction.footwearPose && !direction.styling) issue('请核对商品分镜的摆放设置。', 'editor');

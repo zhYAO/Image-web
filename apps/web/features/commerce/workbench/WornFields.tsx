@@ -110,7 +110,11 @@ export function WornFields({
       <div className={s.group}>
         <small>选填，按画面分左右。只标看得清的地方，换视图会清除本张标注。</small>
         {suggestSleeves && view === 'front' && (
-          <small>沿每只袖子看折线外露出的布面。两边可能不同，看不清就保留「按实拍判断」。</small>
+          <small>
+            先看两襟之间露出多少内搭，再沿每只袖子看翻边露出的布面。左右可能不同。
+            {allowFrontMarks && '门襟扣与袋扣分开数，只标看得见的扣位。'}
+            看不清就保留「按实拍判断」。
+          </small>
         )}
         {suggestSleeves && view === 'back' && (
           <small>

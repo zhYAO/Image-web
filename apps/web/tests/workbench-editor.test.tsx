@@ -590,7 +590,7 @@ describe('V2.1 editor', () => {
     expect(screen.getByLabelText('第 1 张的腰间袋盖')).toHaveValue('');
     for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
   });
-  it('offers sleeve evidence once on a new printed worn jacket without inventing answers', () => {
+  it('offers the original opening and cuffs on a new worn jacket without requiring an earlier print assertion', () => {
     const { data, ready, initial, create, submit } = props('apparel-catalog');
     ready();
     initial.apparel.productName = '菱纹短外套';
@@ -600,7 +600,9 @@ describe('V2.1 editor', () => {
     render(<Editor {...data} />);
     const panel = () => screen.getByText('穿搭细节').closest('details')!;
     const marks = '第 1 张的印花与结构';
-    expect(panel().open).toBe(false);
+    expect(panel().open).toBe(true);
+    expect(screen.getByLabelText(marks)).toHaveValue('');
+    expect(screen.getByText(/门襟扣与袋扣分开数/)).toBeVisible();
     set(marks, 'print');
     expect(panel().open).toBe(true);
     expect(screen.getByText(/沿每只袖子看/)).toBeVisible();
@@ -620,23 +622,24 @@ describe('V2.1 editor', () => {
     expect(screen.getByLabelText('第 1 张的画面左袖')).toHaveValue('');
     for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
   });
-  it.each(['reference', 'dress', 'partial-print', 'supplement'] as const)(
+  it.each(['reference', 'dress', 'partial-print', 'missing', 'supplement', 'short', 'off-body'] as const)(
     'does not open the jacket prompts for %s',
     (variant) => {
       const { data, ready, initial } = props('apparel-catalog');
       ready();
-      initial.apparel.productName = variant === 'dress' ? '连衣裙' : '短外套';
+      initial.apparel.productName = variant === 'dress' ? '连衣裙' : variant === 'short' ? '短袖夹克' : '短外套';
       initial.retouchMode = variant === 'reference' ? 'reference' : 'first';
       initial.apparel.selected = ['hero'];
       Object.assign(initial.photos[0]!, {
         garmentView: 'front',
-        onBody: true,
-        detailState: variant === 'partial-print' ? 'partial-print' : 'print',
+        onBody: variant !== 'off-body',
+        detailState: variant === 'partial-print' || variant === 'missing' ? variant : variant === 'short' || variant === 'off-body' ? undefined : 'print',
       });
       if (variant === 'supplement')
         initial.photos.push({ ...refPhoto(id(), 'product'), garmentView: 'back' });
       render(<Editor {...data} />);
-      expect(screen.getByText('穿搭细节').closest('details')!.open).toBe(false);
+      if (variant === 'off-body') expect(screen.queryByText('穿搭细节')).toBeNull();
+      else expect(screen.getByText('穿搭细节').closest('details')!.open).toBe(false);
     },
   );
   it('only confirms two concealed arms on request, preserving contrary choices and visible-cuff states', () => {

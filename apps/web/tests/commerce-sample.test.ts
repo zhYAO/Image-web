@@ -148,7 +148,7 @@ describe('source-driven observation without another provider call', () => {
       root.report = await read(request, true);
       root.report.profile.rimAboveColumn = true;
       const order = buildPlan(d);
-      expect(order.retouch!.goal.editor!.direction!.styling).toBe(22);
+      expect(order.retouch!.goal.editor!.direction!.styling).toBe(23);
       const check = authorizeCommercePlan(client, owner, order, sessionId);
       if (shape === 'dome') await expect(check).rejects.toMatchObject({ status: 400 });
       else await expect(check).resolves.toBeUndefined();
@@ -417,6 +417,7 @@ describe('source-driven observation without another provider call', () => {
       adjacent: unknown[] = [],
       includeStudies = false,
       includeRooms = false,
+      includeAdjacent = false,
     ) => {
       const urls: URL[] = [];
       const db = createClient('https://example.invalid', 'test-key', {
@@ -432,7 +433,16 @@ describe('source-driven observation without another provider call', () => {
           },
         },
       });
-      const result = await observeOwnedSample(client, owner, request, db, includeStudies, includeRooms);
+      const result = await observeOwnedSample(
+        client,
+        owner,
+        request,
+        db,
+        includeStudies,
+        includeRooms,
+        false,
+        includeAdjacent,
+      );
       expect(urls).toHaveLength(2);
       expect(urls.map((url) => url.searchParams.get('limit')).sort()).toEqual(['18', '20']);
       for (const { pathname, searchParams } of urls) {
@@ -549,6 +559,12 @@ describe('source-driven observation without another provider call', () => {
     expect(v1).not.toHaveProperty('recentRooms');
     const updated = await read(history, foreign, true, true);
     expect(updated).toEqual({ ...v1, recentRooms: [1, 14] });
+    const cross = await read(history, foreign, true, true, true);
+    expect(cross).toEqual({ ...updated, adjacentRooms: [11, 7] });
+    expect(await read(history, skipped, true, true, true)).not.toHaveProperty('adjacentRooms');
+    expect(await read(history, foreign, true, false, true)).not.toHaveProperty('adjacentRooms');
+    for (const bad of [[], [1, 1], [1, 2, 3, 4], [-1], [16], [0.2], ['1']])
+      expect(sampleReportSchema.safeParse({ ...v1, adjacentRooms: bad }).success).toBe(false);
     expect((await read([first.proof, ...foreign], [], true, true)).recentRooms).toEqual([1]);
     expect((await read([first.rest, ...foreign], [], true, true)).recentRooms).toEqual([14]);
     expect(await read(skipped, foreign, true, true)).not.toHaveProperty('recentRooms');

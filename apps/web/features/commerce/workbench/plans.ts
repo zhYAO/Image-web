@@ -595,7 +595,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       : inputs.length === 1 && !plan.brief.facts?.trim() && nightStudio(draft, root)
         ? measuredNightRim(inputs[0]?.profile)
           ? automatic
-            ? 22
+            ? 23
             : 17
           : 15
         : 12;
@@ -664,7 +664,10 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       automaticSet &&
       first &&
       (set.mode === 'compact' ||
-        (set.mode === 'listing' && originalPlan?.slots[0]?.shoot?.styling?.sceneLight)) &&
+        (set.mode === 'listing' &&
+          (previous
+            ? previous.sceneLight === 2 || originalPlan?.slots[0]?.shoot?.styling?.sceneLight === 1
+            : direction.styling !== 13))) &&
       inputs.length === 1 &&
       direction.creativeMain &&
       (direction.styling === 12 || direction.styling === 13 || direction.styling === 20) &&
@@ -672,7 +675,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
         ? previous.sceneLight && sameSubject && previous.variant === variant
         : freshStudio(draft) && automatic)
     )
-      direction.sceneLight = 1;
+      direction.sceneLight = previous?.sceneLight ?? (direction.styling === 13 ? 1 : 2);
     // Preserve the pose rules chosen when the proof was created. Never
     // reinterpret an older order based on its current description.
     if (direction.styling) {

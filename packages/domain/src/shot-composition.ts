@@ -547,7 +547,9 @@ export function composeFrame(
   };
   if (keepSlant)
     add(
-      '照实拍可见面和承重处布置商品，保持物体本身的姿态与透视，校正画面歪斜，不凭斜向轮廓把商品改成俯视平铺',
+      shot.styling?.sceneLight === 2
+        ? '只保留实物自身的斜向姿态、承重边与可见面，舍弃原片桌面与环境，校正画面歪斜，不改成俯视平铺'
+        : '照实拍可见面和承重处布置商品，保持物体本身的姿态与透视，校正画面歪斜，不凭斜向轮廓把商品改成俯视平铺',
     );
   const chosen = !!explicit || fixed || lock.angle || lock.position || lock.size;
   const overhead = shot.camera?.angle === 'high' && topDown.test(positive);
@@ -600,7 +602,8 @@ export function composeFrame(
     switch (kind) {
       case 'signature':
         if (nightSet) {
-          if (!requiresNightRim(shot.styling?.version)) view('中长焦对准实物可见面，保持真实承重面');
+          if (shot.styling?.version === 23) view('水平长焦平视实物侧面，视平线穿过主体中点');
+          else if (!requiresNightRim(shot.styling?.version)) view('中长焦对准实物可见面，保持真实承重面');
           size('完整实物最长边占画幅约' + (shot.environment & 2 ? '三分之二' : '四分之三'));
           place('实物中轴在画面从左数' + (side === '右' ? '六' : '四') + '成处，布景从另一侧入画');
           add('焦点落在实物，接触阴影从底缘生根');
@@ -660,7 +663,11 @@ export function composeFrame(
         break;
       case 'context':
         if (nightSet) {
-          view('沿有实拍依据的一面退远取景，后景结构清楚可辨');
+          view(
+            shot.styling?.version === 23
+              ? '水平长焦沿同一可见面退远取景，保持镜头高度'
+              : '沿有实拍依据的一面退远取景，后景结构清楚可辨',
+          );
           size('完整商品最长边占画幅约四成');
           place(
             shot.styling?.version === 19 || isGuidedNightEdition(shot.styling?.version)
@@ -669,6 +676,14 @@ export function composeFrame(
           );
           add('透视统一，实物锐利，近处承托面与远处环境层次分明');
           focus ||= '实物与周围空间的尺度关系';
+          break;
+        }
+        if (shot.styling?.sceneLight === 2) {
+          if (shot.perspective) view('保持水平中长焦，以环境的前后层次扩大取景');
+          size('完整实物最长边占画幅约四成');
+          place('商品中心靠' + side + '侧三分线，略低于中线，另一侧展开环境');
+          add('近处承托面和商品同在焦内，后景随距离缩小，主体轮廓独立清楚');
+          focus ||= '商品与后景的真实尺度差';
           break;
         }
         if (series && shot.perspective) view('保持水平中长焦，以环境的前后层次扩大取景');

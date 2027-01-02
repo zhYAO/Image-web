@@ -332,7 +332,20 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
     plan?.apparel?.presentation?.inputs.length === 1 &&
     form.photos.filter((p) => p.role === 'product').length === 1 &&
     ((cover?.pose === 'front' &&
-      (coverInput?.detailState === 'print' || coverInput?.detailState === 'complete')) ||
+      (coverInput?.detailState === 'print' ||
+        coverInput?.detailState === 'complete' ||
+        (version >= 32 &&
+          coverInput?.onBody &&
+          coverInput.view === 'front' &&
+          (!coverInput.detailState || coverInput.detailState === 'clear') &&
+          cover.coat &&
+          cover.kind === 'top' &&
+          cover.support === 'volume' &&
+          cover.wear?.traceCuffs &&
+          !cover.locked &&
+          !cover.layers &&
+          !cover.motion &&
+          !cover.problem))) ||
       (cover?.pose === 'rear' &&
         cover.support === 'volume' &&
         cover.kind !== 'bottom' &&
