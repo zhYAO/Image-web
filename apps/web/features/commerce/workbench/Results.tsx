@@ -41,7 +41,7 @@ import { numberOf, toolFor } from './tools';
 import { chargeError, quote, shortage } from './billing';
 import { comparisons, Originals, PhotoView, Viewer } from './Viewer';
 import { originalBlob, renderSize } from './sizing';
-import { type Format, type Output, outputsOf, download, usable, resultReference } from './delivery';
+import { type Format, type Output, deliverySourceOf, outputsOf, download, usable, resultReference } from './delivery';
 import { messageOf } from './uploads';
 import { RetouchDecision } from './RetouchDecision';
 import { useRetouch } from './useRetouch';
@@ -622,6 +622,11 @@ export function Results({
                     </button>
                   )}
                 </div>
+                {valid && (
+                  <small className={s.muted} data-delivery-source>
+                    {deliverySourceOf(task, item)}
+                  </small>
+                )}
                 {valid && item.proof?.error && (
                   <button
                     type="button"
@@ -631,7 +636,7 @@ export function Results({
                     重新载入第 {item.index + 1} 张成品
                   </button>
                 )}
-                {valid && item.proof && (
+                {valid && (item.proof || (item.slot && task.apparel?.presentation)) && (
                   <Review
                     sample={sample?.id === item.id ? sample : undefined}
                     owner={owner}

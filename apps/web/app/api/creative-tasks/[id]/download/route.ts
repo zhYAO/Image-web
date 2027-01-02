@@ -144,6 +144,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (source.length > 20 * 1024 * 1024) throw new Error('export_source_too_large');
       return { source, slot, expires: generation.asset_expires_at };
     }
+    const deliveryHeaders = {
+      'x-zimage-delivery-task': task.id,
+      'x-zimage-delivery-revision': String(task.revision),
+      'x-zimage-delivery-source': input.selections
+        .map((selection) => `${selection.slotId}:${selection.generationId}`)
+        .join(','),
+    };
     if (input.mode === 'preview') {
       const { source } = await loadSelection(input.selections[0]!);
       try {
@@ -154,6 +161,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       return new Response(Buffer.from(source), { headers: {
         'content-type': 'image/png', 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+        ...deliveryHeaders,
       } });
     }
     async function renderSelection(selection: typeof input.selections[number]) {
@@ -199,6 +207,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const zipResponse = (body: ReadableStream<Uint8Array>) => new Response(body, { headers: {
       'content-type': 'application/zip', 'content-disposition': 'attachment; filename="commerce-images.zip"',
       'cache-control': 'private, no-store',
+      ...deliveryHeaders,
     } });
     if (native && input.mode === 'zip' && input.selections.length > 2) {
       async function* staged() {
@@ -234,6 +243,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return new Response(Buffer.from(image.bytes), {headers:{
         'content-type':input.format === 'png' ? 'image/png' : 'image/jpeg',
         'cache-control':'private, no-store','x-content-type-options':'nosniff',
+        ...deliveryHeaders,
         ...('inspection' in image && image.inspection ? {'x-zimage-inspection':JSON.stringify(image.inspection)}:{}),
         'x-image-width': String(image.width),'x-image-height':String(image.height),
       }});
@@ -246,7 +256,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       if (native && input.format === 'png') {
         const body = await stitchNativePng(images, request.signal);
         await checkDelivery(body);
-        return new Response(body, { headers: { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="commerce-long.png"', 'cache-control': 'private, no-store' } });
+        return new Response(body, { headers: { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="commerce-long.png"', 'cache-control': 'private, no-store', ...deliveryHeaders } });
       }
       output = await stitchCommerceImages(images, input.format);
       await checkDelivery(); mime = input.format === 'png' ? 'image/png' : 'image/jpeg'; filename = `commerce-long.${input.format}`;
@@ -256,6 +266,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       return zipResponse(zipCommerceStream(files()));
     }
-    return new Response(Buffer.from(output), { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"`, 'cache-control': 'private, no-store' } });
+    return new Response(Buffer.from(output), { headers: { 'content-type': mime, 'content-disposition': `attachment; filename="${filename}"`, 'cache-control': 'private, no-store', ...deliveryHeaders } });
   });
 }

@@ -2230,7 +2230,7 @@ describe('wrist and pocket landmarks on a worn front jacket', () => {
     expect(render(purchase(marked)).join('')).not.toContain('手腕与袖缘');
   });
   it('leaves older cameras intact and removes only the uncertainty about a known front on the new direct and neutral views', () => {
-    const p = catalog(name, [face], ['hero', 'outfit']);
+    const p = catalog(name, [face], ['hero', 'outfit'], { version: 31 });
     const neutral = purchase(p, 'reference');
     const original = catalog(name, [face], ['hero', 'outfit'], { version: 27 });
     const older = catalog(name, [face], ['hero', 'outfit'], { version: 30 });
@@ -2315,7 +2315,7 @@ describe('front fasteners observed on a worn photo', () => {
     );
   });
   it('uses a single observed shape for a new front sample without listing other ways to fasten or pose', () => {
-    const shots = sequence(catalog(jacket, [first], ['hero', 'outfit']));
+    const shots = sequence(catalog(jacket, [first], ['hero', 'outfit'], { version: 32 }));
     const previous = sequence(catalog(jacket, [first], ['hero', 'outfit'], { version: 31 }));
     expect(shots[2]).toBe(shots[4]);
     expect(shots[2]).not.toBe(previous[2]);
@@ -2573,5 +2573,91 @@ describe('front fasteners observed on a worn photo', () => {
       '夹克，纸质吊牌上有尺码 3，保留衣服原色',
     ])
       expect(() => render(catalog(name, [marked], ['hero'])), name).not.toThrow();
+  });
+});
+
+describe('v33 apparel detail fidelity, strict macro boundaries, and view degradation', () => {
+  const jacket = '菱纹短外套';
+  const wornFrontPhoto: Photo = { ...front, onBody: true, detailState: 'print' };
+  const wornUnlabelled: Photo = { id: crypto.randomUUID(), view: 'worn' };
+  const plainDetail: Photo = { id: crypto.randomUUID(), view: 'detail' };
+
+  it('guards worn-to-still-life fidelity and blocks scarf, posture and background texture bleed without explicit removal text', () => {
+    const direct = catalog(jacket, [wornFrontPhoto], ['hero', 'angles', 'outfit']);
+    const [hero, angles, outfit] = render(direct);
+    for (const stillShot of [hero!, angles!]) {
+      expect(stillShot).toContain('保留真实版型、领型、卷边、扣件数量、口袋、车线与遮挡结构');
+      expect(stillShot).toContain('禁止把围巾、人体姿态或背景纹理带入服装');
+    }
+    expect(outfit).toContain('保留真实版型、领型、卷边、扣件数量、口袋、车线与原有遮挡结构');
+    expect(outfit).toContain('禁止把原图围巾或背景纹理带入服装');
+    expect(outfit).not.toContain('人体姿态或背景纹理带入服装');
+
+    const proof = render(retouchPreview(direct, 'first'))[0]!;
+    expect(proof).toContain('保留真实版型、领型、卷边、扣件数量、口袋、车线与遮挡结构');
+    expect(proof).toContain('禁止把围巾、人体姿态或背景纹理带入服装');
+  });
+
+  it('strictly restricts macro and local references to real selections and forbids neck or expanded framing', () => {
+    const box = { x: 0.2, y: 0.3, w: 0.25, h: 0.25 };
+    const crop: Photo = { id: crypto.randomUUID(), view: 'detail', extract: { id: wornFrontPhoto.id, box } };
+    const focused = catalog(jacket, [wornFrontPhoto, crop], ['fabric'], {
+      fabricFocus: { id: wornFrontPhoto.id, box },
+    });
+    const [focusedPrompt] = render(focused);
+    expect(focusedPrompt).toContain('严格限制在真实选区画面内取景');
+    expect(focusedPrompt).toContain('严禁扩大选区');
+    expect(focusedPrompt).toContain('脖子');
+
+    const standalone = catalog(jacket, [wornFrontPhoto, plainDetail], ['fabric']);
+    const [detailPrompt] = render(standalone);
+    expect(detailPrompt).toContain('第2张实拍局部为唯一取景依据');
+    expect(detailPrompt).toContain('严禁扩大选区');
+    expect(detailPrompt).toContain('脖子');
+    expect(detailPrompt).not.toContain('退到清楚的接缝尺度');
+
+    const unboxed = catalog(jacket, [wornFrontPhoto], ['fabric']);
+    const [unboxedPrompt] = render(unboxed);
+    expect(unboxedPrompt).toContain('严禁扩大选区');
+    expect(unboxedPrompt).toContain('脖子');
+    expect(unboxedPrompt).not.toContain('退到清楚的接缝尺度');
+
+    const oversized = catalog(jacket, [wornFrontPhoto], ['fabric'], {
+      fabricFocus: { id: wornFrontPhoto.id, box: { x: 0.02, y: 0.02, w: 0.96, h: 0.96 } },
+    });
+    expect(commercePlanSchema.safeParse(oversized).success).toBe(false);
+    const legacyOversized = catalog(jacket, [wornFrontPhoto], ['fabric'], {
+      version: 32,
+      fabricFocus: { id: wornFrontPhoto.id, box: { x: 0.02, y: 0.02, w: 0.96, h: 0.96 } },
+    });
+    expect(commercePlanSchema.safeParse(legacyOversized).success).toBe(true);
+  });
+
+  it('blocks missing whole-garment or dual-face references and flags explicit view degradation when direction is unconfirmed', () => {
+    expect(() => render(catalog(jacket, [plainDetail], ['hero']))).toThrow(/请补充能看清全貌的服装照片/);
+    const detailOnlyPlan = catalog(jacket, [plainDetail], ['fabric']);
+    expect(
+      garmentFrame(detailOnlyPlan.apparel!, 'hero', '', '').problem,
+    ).toMatch(/仅有局部细节参考/);
+
+    const dualMissingBack = catalog(jacket, [front], ['hero']);
+    dualMissingBack.brief.description = '同时展示正面和背面';
+    expect(() => render(dualMissingBack)).toThrow(/缺少已标注的背面完整实拍/);
+
+    const dualComplete = catalog(jacket, [front, back], ['hero']);
+    dualComplete.brief.description = '同时展示正面和背面';
+    expect(() => render(dualComplete)).not.toThrow();
+
+    const unconfirmed = catalog(jacket, [wornUnlabelled], ['hero']);
+    const unconfirmedFrame = garmentSlotFrame(unconfirmed.apparel, unconfirmed.slots[0]);
+    expect(unconfirmedFrame?.degraded).toContain('缺少明确的前后方向标注');
+    expect(render(unconfirmed)[0]).toContain('未确认前后方向，已降级为仅按实拍可见面取景');
+
+    const plainSide = catalog(jacket, [{ id: crypto.randomUUID(), view: 'side' }], ['hero']);
+    expect(garmentSlotFrame(plainSide.apparel, plainSide.slots[0])?.degraded).toContain('侧面未标注偏前或偏后朝向');
+
+    const backOnlyHero = catalog(jacket, [back], ['hero', 'angles']);
+    expect(garmentSlotFrame(backOnlyHero.apparel, backOnlyHero.slots[0])?.degraded).toContain('缺少正面参考');
+    expect(garmentSlotFrame(backOnlyHero.apparel, backOnlyHero.slots[1])?.degraded).toContain('缺少多面实拍参考');
   });
 });

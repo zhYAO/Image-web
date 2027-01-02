@@ -220,10 +220,20 @@ describe('authorized EC03 safe download (local RPC/Storage mocks, real WASM code
     const read = (mode: string) => POST(request({ mode, safeExport: undefined, selections: task.selections }), context());
     const proof = await read('proof');
     expect(proof.status).toBe(200);
+    expect(proof.headers.get('x-zimage-delivery-task')).toBe(task.id);
+    expect(proof.headers.get('x-zimage-delivery-revision')).toBe(String(task.revision));
+    expect(proof.headers.get('x-zimage-delivery-source')).toBe(
+      `${task.selections[0]!.slotId}:${task.selections[0]!.generationId}`,
+    );
     const bytes = Buffer.from(await proof.arrayBuffer());
     for (const mode of ['zip', 'long', 'single']) {
       const next = await read(mode);
       expect(next.status).toBe(200);
+      expect(next.headers.get('x-zimage-delivery-task')).toBe(task.id);
+      expect(next.headers.get('x-zimage-delivery-revision')).toBe(String(task.revision));
+      expect(next.headers.get('x-zimage-delivery-source')).toBe(
+        `${task.selections[0]!.slotId}:${task.selections[0]!.generationId}`,
+      );
       const payload = Buffer.from(await next.arrayBuffer());
       if (mode === 'single') expect(payload).toEqual(bytes);
     }

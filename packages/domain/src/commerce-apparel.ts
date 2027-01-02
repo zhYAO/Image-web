@@ -140,7 +140,8 @@ export function hiddenCuff(details?: WornDetails) {
 // 30 binds observed fasteners to the photographed front panel only.
 // 31 preserves the opening and arm positions of a single worn front.
 // 32 isolates the original silhouette on a single worn front cover.
-export const GARMENT_PHOTO_VERSION = 32;
+// 33 guards worn-to-still-life detail fidelity, strict local macro boundaries, and explicit view degradation.
+export const GARMENT_PHOTO_VERSION = 33;
 export const garmentPresentationSchema = z
   .strictObject({
     version: z.literal([
@@ -175,6 +176,7 @@ export const garmentPresentationSchema = z
       29,
       30,
       31,
+      32,
       GARMENT_PHOTO_VERSION,
     ]),
     fabricFocus: garmentFocusSchema.optional(),
@@ -390,6 +392,14 @@ export const commerceApparelSchema = sizingSchema
         !data.modules.some((m) => m.id === 'fabric'))
     ) {
       ctx.addIssue({ code: 'custom', message: '微距选区必须对应本次服装原图和已选择的微距模块。' });
+    }
+    if (
+      focus &&
+      data.presentation &&
+      data.presentation.version >= 33 &&
+      ((focus.box.w === 1 && focus.box.h === 1) || focus.box.w * focus.box.h > 0.85)
+    ) {
+      ctx.addIssue({ code: 'custom', message: '微距选区不能覆盖整张原图，请缩小到真实服装局部。' });
     }
     const keys = new Set(data.sizeColumns.map((col) => col.key));
     if (

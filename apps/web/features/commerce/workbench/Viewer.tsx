@@ -19,7 +19,7 @@ import { Modal } from './Shell';
 import { Choices, Reference } from './Fields';
 import { deadlinePassed } from './useTask';
 import { numberOf } from './tools';
-import { type Output, usable } from './delivery';
+import { type Output, deliverySourceOf, usable } from './delivery';
 import s from './workbench.module.css';
 
 export function PhotoView({
@@ -302,6 +302,8 @@ export function Viewer({
     inspection.source.digest === inspection.final.digest;
   const dimensionKey = JSON.stringify([selected.id, selected.image?.generationId, selected.frame, raw]);
   const inspect = frame && source && task.brief.productReferenceIds.includes(source.id) ? source.id : '';
+  const zoomResult = Boolean(inspect || (frame && selected.image));
+  const deliverySource = deliverySourceOf(task, selected);
   const manyPhotos = frame && options.filter((o) => task.brief.productReferenceIds.includes(o.id)).length > 2;
   const area =
     frame?.focus && source && source.id === task.apparel?.presentation?.fabricFocus?.id
@@ -403,10 +405,10 @@ export function Viewer({
               selected.id,
               raw,
               selected.frame,
-              inspect,
-              inspect && selected.image?.generationId,
+              zoomResult,
+              zoomResult && selected.image?.generationId,
             ])}
-            label={inspect ? '成图' : undefined}
+            label={zoomResult ? '成图' : undefined}
           >
             <PhotoView
               raw={raw}
@@ -534,7 +536,9 @@ export function Viewer({
           <strong>
             {selected.label}　{index + 1} / {images.length}
           </strong>
-          <small>{inspect ? '点按放大或还原，拖动查看细节' : '方向键切换 · Esc 退出'}</small>
+          <small>{zoomResult ? '点按放大或还原，拖动查看细节' : '方向键切换 · Esc 退出'}</small>
+          <small data-delivery-source>{deliverySource}</small>
+          {frame?.degraded && <small role="status">{frame.degraded}</small>}
         </div>
         <div className={s.film}>
           {images.map((item) => (

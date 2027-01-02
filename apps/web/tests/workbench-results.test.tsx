@@ -1084,4 +1084,50 @@ describe('inspection before purchase', () => {
     expect(restored?.retouchMode).toBeUndefined();
     expect(restored?.apparel.selected).toEqual(['hero', 'outfit']);
   });
+  it('retains local zoom in single preview, original comparison, detail verification cues, and traceable delivery source', async () => {
+    const form = draft('apparel-catalog');
+    form.apparel.productName = '菱纹短外套';
+    form.apparel.selected = ['hero', 'fabric'];
+    form.photos[0]!.garmentView = 'worn';
+    const task = completed(form);
+    const { props, submit } = setup(task);
+    render(<TaskPage {...props} />);
+    await screen.findByText('全部完成');
+
+    const sources = document.querySelectorAll('[data-delivery-source]');
+    expect(sources.length).toBeGreaterThanOrEqual(2);
+    expect(sources[0]!.textContent).toContain('任务 #' + task.id.slice(-6));
+    expect(sources[0]!.textContent).toContain('v' + task.revision);
+    expect(sources[0]!.textContent).toContain('成图 #' + task.selections[0]!.generationId.slice(-6));
+    expect(sources[0]!.textContent).toContain('参考图 1 · 上身参考');
+
+    const heroCard = screen.getAllByRole('article')[0]!;
+    const review = within(heroCard).getByText(/核对实物与成品|有 \d+ 处请核对/).closest('details')!;
+    expect(review.textContent).toContain('真实版型、领型、卷边、扣件数量、口袋、车线与遮挡结构');
+    expect(review.textContent).toContain('围巾、人体姿态或背景纹理');
+    expect(review.textContent).toContain('缺少明确的前后方向标注');
+
+    const fabricCard = screen.getAllByRole('article')[1]!;
+    const fabricReview = within(fabricCard).getByText(/核对实物与成品|有 \d+ 处请核对/).closest('details')!;
+    expect(fabricReview.textContent).toContain('严格限制在真实选区内');
+    expect(fabricReview.textContent).toContain('脖子');
+
+    fireEvent.click(within(heroCard).getByRole('button', { name: /预览/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    const [generated] = await dialog.findAllByRole('img', { name: '整套首屏' });
+    Object.defineProperties(generated!, { naturalWidth: { value: 1200 }, naturalHeight: { value: 1600 } });
+    fireEvent.load(generated!);
+    const zoomGenerated = dialog.getByRole('button', { name: '放大成图' });
+    fireEvent.click(zoomGenerated);
+    expect(zoomGenerated).toHaveAttribute('aria-pressed', 'true');
+    expect(dialog.getByText(new RegExp('任务 #' + task.id.slice(-6)))).toBeVisible();
+    expect(dialog.getByText(/缺少明确的前后方向标注/)).toBeVisible();
+
+    fireEvent.click(dialog.getByRole('button', { name: '图 1 · 上身参考对比' }));
+    const source = await dialog.findByRole('img', { name: '图 1 · 上身参考' });
+    Object.defineProperties(source, { naturalWidth: { value: 1200 }, naturalHeight: { value: 1600 } });
+    fireEvent.load(source);
+    expect(dialog.getByRole('button', { name: '放大实拍' })).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
 });

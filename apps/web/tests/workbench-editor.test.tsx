@@ -693,6 +693,16 @@ describe('V2.1 editor', () => {
     expect(panel().open).toBe(false);
     for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
   });
+  it('surfaces explicit view degradation in ApparelEditor when front/back direction is missing', () => {
+    const { data, ready, initial, create, submit } = props('apparel-catalog');
+    ready();
+    initial.apparel.productName = '菱纹短外套';
+    initial.apparel.selected = ['hero', 'angles'];
+    initial.photos[0]!.garmentView = 'worn';
+    render(<Editor {...data} />);
+    expect(screen.getByText(/缺少明确的前后方向标注，已降级为仅按实拍可见面取景/)).toBeVisible();
+    for (const fn of [create, submit]) expect(fn).not.toHaveBeenCalled();
+  });
   it.each(['短袖上衣', '直筒长裤', '吊带连衣裙'])('keeps the rear arm prompt closed for %s', (name) => {
     const { data, ready, initial } = props('apparel-catalog');
     ready();

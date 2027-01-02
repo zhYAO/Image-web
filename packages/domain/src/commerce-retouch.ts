@@ -260,8 +260,8 @@ function productRoute(goal: CommerceTarget, mode: RetouchMode): RetouchRoute {
     !!first &&
     !!cover &&
     !cover.userFrame &&
-    goal.editor?.mode === 'compact' &&
-    goal.slots.length === 3 &&
+    ((goal.editor?.mode === 'compact' && goal.slots.length === 3) ||
+      (goal.editor?.mode === 'listing' && goal.slots.length === 5)) &&
     d.inputs.length === 1 &&
     d.inputs[0]?.id === original &&
     goal.brief.productReferenceIds.length === 1 &&

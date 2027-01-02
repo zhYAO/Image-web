@@ -1,6 +1,8 @@
 import {
   isListingSet,
   garmentDefaultFrame,
+  garmentSlotFrame,
+  garmentViewLabel,
   type CommerceGateway,
   type CommerceFrame,
   type CommerceInspection,
@@ -29,6 +31,27 @@ export type Output = {
   proof?: { blob?: Blob; error?: string; inspection?: CommerceInspection };
 };
 export const usable = (output: Output) => !!(output.size || output.image);
+export function deliverySourceOf(task: CommerceTask, output: Output): string {
+  const parts = ['任务 #' + task.id.slice(-6), 'v' + task.revision];
+  if (output.size) {
+    parts.push('本地排版');
+  } else if (output.image) {
+    parts.push('成图 #' + output.image.generationId.slice(-6));
+  }
+  const presentation = task.apparel?.presentation;
+  const frame =
+    presentation &&
+    output.slot &&
+    garmentSlotFrame(task.apparel, output.slot, task.brief.description, undefined, task.brief.facts);
+  if (frame && presentation) {
+    if (frame.detailIndex >= 0) {
+      parts.push('参考图 ' + (frame.detailIndex + 1) + '（取自图 ' + (frame.index + 1) + '）');
+    } else if (presentation.inputs[frame.index]) {
+      parts.push('参考图 ' + (frame.index + 1) + ' · ' + garmentViewLabel(presentation.inputs[frame.index]!));
+    }
+  }
+  return parts.join(' · ');
+}
 export function outputsOf(task: CommerceTask, size?: Blob): Output[] {
   const { rows } = listingProgress(task);
   const order =

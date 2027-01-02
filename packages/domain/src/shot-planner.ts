@@ -596,6 +596,30 @@ function confirmedShoeSide(description: string, orientation: ShotDesign['orienta
 
 export function planShot(plan: CommercePlan, slot: CommerceSlot, i: number): ShotDesign {
   const d = plan.editor!.direction!;
+  if (
+    slot.shoot &&
+    isNightEdition(d.styling) &&
+    ((slot.shoot.styling?.version === 3 &&
+      ((plan.editor?.mode === 'compact' && plan.slots.length === 3) ||
+        (plan.editor?.mode === 'listing' && plan.slots.length === 5))) ||
+      (plan.editor?.mode === 'listing' &&
+        plan.slots.length === 5 &&
+        (i === 0 || i === 2) &&
+        slot.shoot.styling?.version === d.styling)) &&
+    slot.shoot.source === 'sample' &&
+    d.inputs.length === 1 &&
+    d.creativeMain &&
+    d.keepMood &&
+    !d.manual &&
+    !d.edited.includes(slot.id) &&
+    d.override?.[slot.id] === undefined &&
+    !slot.instruction.trim() &&
+    !plan.brief.description?.trim() &&
+    !plan.brief.visualStrategy?.trim() &&
+    !plan.brief.facts?.trim() &&
+    !plan.brief.sellingPoints?.trim()
+  )
+    return slot.shoot;
   const edition = studioBase(d.styling);
   const referencePosition = d.referencePositions?.[slot.referenceIds.at(-1)!];
   const index = slot.module ? DETAIL_MODULES.indexOf(slot.module) : (referencePosition ?? i);

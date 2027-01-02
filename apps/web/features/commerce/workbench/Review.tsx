@@ -413,14 +413,21 @@ function GarmentCheck({ task, item }: { task: CommerceTask; item: Output }) {
         ? '对照实拍局部图 ' + (frame.detailIndex + 1) + '，取自图 ' + (frame.index + 1)
         : '对照图 ' + (frame.index + 1)}{' '}
       · {frame.title}。{check}
+      {frame.degraded}
+      {frame.worn &&
+        frame.support !== 'model' &&
+        !frame.macro &&
+        !frame.cutout &&
+        '逐项核对真实版型、领型、卷边、扣件数量、口袋、车线与遮挡结构，确认未把围巾、人体姿态或背景纹理带入服装。'}
       {placement}
       {frame.check}
       {frame.layers && '检查' + frame.layers.labels.join('、') + '的纹理和边缘是否误画在衣物上。'}
       {bottom && frame.view === 'side' && '请对照前后方向和侧缝，检查裤脚是否重合或裙摆是否变形。'}
       {frame.macro &&
-        (frame.focus
-          ? '生成纹理仅供展示。核对织法、针脚或印花时，请在对照中下载实拍选区。'
-          : '生成纹理仅供展示。工艺与针脚请以清晰的实拍局部为准。')}
+        '确认画面严格限制在真实选区内，未扩大选区，未带入脖子、皮肤、头发、围巾或背景等无关区域。' +
+          (frame.focus
+            ? '生成纹理仅供展示。核对织法、针脚或印花时，请在对照中下载实拍选区。'
+            : '生成纹理仅供展示。工艺与针脚请以清晰的实拍局部为准。')}
       {frame.support === 'hanger' &&
         frame.hem === 'natural' &&
         '检查挂钩受力和下缘离地距离，确认没有出现额外拖尾。'}

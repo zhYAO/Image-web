@@ -313,6 +313,14 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
   const { frame: cover, input: coverInput } = frameOf('hero');
   const angle = frameOf('angles').frame;
   const caution = cover?.caution ?? angle?.caution;
+  const degradations = [
+    ...new Set(
+      selected.flatMap((id) => {
+        const note = frameOf(id).frame?.degraded;
+        return note ? [note] : [];
+      }),
+    ),
+  ];
   const excluded = [...new Set(selected.flatMap((id) => frameOf(id).frame?.layers?.labels ?? []))];
   const sameSetup =
     cover &&
@@ -612,6 +620,11 @@ export function ApparelEditor({ form, change, uploads, unit, plan }: EditorField
             {caution}
           </p>
         )}
+        {degradations.map((note) => (
+          <p key={note} className={s.muted} role="status">
+            {note}
+          </p>
+        ))}
         {excluded.length > 0 && (
           <p className={s.muted} role="status">
             按拍摄要求会分开处理{excluded.join('、')}

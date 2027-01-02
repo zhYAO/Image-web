@@ -312,7 +312,10 @@ function sourceFor(
     return {
       index: 0,
       change: false,
-      problem: '已排除可用的' + garmentViewLabel(photos[0]!) + '。请补充对应视图或修改拍摄要求。',
+      problem:
+        p.version >= 33 && shot !== 'fabric' && photos.every((photo) => photo.view === 'detail')
+          ? '仅有局部细节参考，缺少完整服装正面、背面或侧面照片，无法生成整衣视角；请补充完整服装实拍，或仅保留微距模块。'
+          : '已排除可用的' + garmentViewLabel(photos[0]!) + '。请补充对应视图或修改拍摄要求。',
     };
   if (face) {
     // A linked crop can answer a face-specific detail request only if
@@ -586,6 +589,19 @@ const closeUp: Frame = {
   photo:
     '拍一处清晰可核实的面料和相邻缝线或收边。让纹理占画面约三分之二，主动让其余部分出框。侧向柔光，留一段真实结构作定位。看不清纱线时退到清楚的接缝尺度，不补织纹、针数或标签。',
 };
+const strictCloseUp: Frame = {
+  title: '微距 · 局部面料与工艺',
+  photo:
+    '仅聚焦原图一处清晰可核实的局部衣料与相邻车线或接缝，让真实面料纹理占满主要画面，允许其余部分出框。严格限制在真实衣料局部内，严禁扩大选区、拉远景别或带入脖子、锁骨、下巴、皮肤、头发、围巾及背景等无关区域，不补织纹、针数或标签。',
+};
+const strictMacroBoundary =
+  '严格限制在真实选区画面内取景，严禁扩大选区、拉远景别或带入脖子、锁骨、下巴、皮肤、头发、围巾及背景等无关区域。';
+const stillLifeFidelity =
+  '保留真实版型、领型、卷边、扣件数量、口袋、车线与遮挡结构，禁止把围巾、人体姿态或背景纹理带入服装。';
+const modelFidelity =
+  '保留真实版型、领型、卷边、扣件数量、口袋、车线与原有遮挡结构，禁止把原图围巾或背景纹理带入服装。';
+const dualFaceRequest =
+  /(?:同时|一起|分别)?(?:展示|拍摄?|生成|呈现)(?:服装|衣服)?(?:的)?(?:正反(?:两)?面|前后(?:两)?面|正面[和与及]背面|背面[和与及]正面)|\b(?:show|shoot)\s+(?:both\s+)?front\s+and\s+back\b/iu;
 
 function styling(
   kind: Kind,
@@ -757,6 +773,17 @@ export function garmentFrame(
     !p.inputs.some((input) => input.sideFacing === requested && !excluded(input.view, input.sideFacing))
   )
     problem = '请核对' + (requested === 'front' ? '侧前方' : '侧后方') + '照片的朝向标注与拍摄要求。';
+  if (p.version >= 33 && !problem && !cutout && id !== 'fabric' && dualFaceRequest.test(positive)) {
+    const hasFront = p.inputs.some((input) => input.view === 'front' && !input.extract && !excluded('front'));
+    const hasBack = p.inputs.some((input) => input.view === 'back' && !input.extract && !excluded('back'));
+    if (!hasFront || !hasBack) {
+      const missingFace = !hasFront && !hasBack ? '正面和背面' : !hasFront ? '正面' : '背面';
+      problem =
+        '拍摄要求同时展示正反面，但缺少已标注的' +
+        missingFace +
+        '完整实拍；请补拍并标注对应视图，或改为单面展示。';
+    }
+  }
   let frame: Frame;
   if (cutout) {
     if (current && isolated.test(common) && apparel.modules.filter((m) => m.kind === 'ai').length > 1)
@@ -772,12 +799,22 @@ export function garmentFrame(
         ? detailDirections(focus?.box, index + 1, local, p.version, detailIndex >= 0)
         : undefined;
     if (target?.problem) problem = target.problem;
+    const baseCloseUp = p.version >= 33 ? strictCloseUp : closeUp;
     frame = target?.photo
       ? {
-          title: focus ? '微距 · 已框选局部' : closeUp.title,
-          photo: precise && focus ? target.photo : target.photo + closeUp.photo,
+          title: focus ? '微距 · 已框选局部' : baseCloseUp.title,
+          photo: precise && focus ? target.photo : target.photo + baseCloseUp.photo,
         }
-      : closeUp;
+      : p.version >= 33 && !focus && p.inputs[index]?.view === 'detail'
+        ? {
+            title: '微距 · 实拍局部选区',
+            photo:
+              '以第' +
+              (index + 1) +
+              '张实拍局部为唯一取景依据，保持四边截断位置和可见结构比例。' +
+              strictMacroBoundary,
+          }
+        : baseCloseUp;
   } else if (id === 'outfit') {
     if (rules && forced && !locked) {
       const preset = still(forced, kind, false);
@@ -932,9 +969,24 @@ export function garmentFrame(
   problem ??= wear?.problem;
   const sideCover =
     id === 'hero' && view === 'side' && frame.support === 'flat' && tableAllowed && !preserveLegs && !motion;
+  const degraded =
+    !cutout && id !== 'fabric' && !problem
+      ? view === 'auto' || view === 'worn'
+        ? '缺少明确的前后方向标注，已降级为仅按实拍可见面取景，禁止推定正背面。'
+        : view === 'side' && !sideFacing
+          ? '侧面未标注偏前或偏后朝向，已降级为仅保留原可见侧，禁止补画完整正背面。'
+          : id === 'hero' && (view === 'back' || view === 'side') && !face
+            ? '缺少正面参考，首屏已降级为仅展示已标注的' + garmentViewLabel(source) + '，禁止虚构正面结构。'
+            : id === 'angles' && change && !face
+              ? '缺少多面实拍参考，多角度已降级为在已证实' +
+                garmentViewLabel(source) +
+                '小幅偏转取景，不展示未拍面。'
+              : undefined
+      : undefined;
   return {
     ...frame,
     sideCover,
+    degraded,
     wear,
     pose,
     sleeve,
@@ -1426,6 +1478,7 @@ export function garmentPhotoInstructions(
       identity && !facts.includes(identity) && '补充资料' + JSON.stringify(identity) + '。',
       description && '共同拍摄要求，' + JSON.stringify(description),
       '白底完整留边。仅松开碎褶，以柔光理清布料层次和缝线。保持原色、厚薄、磨损、版型与标识。印花、织纹、字形和字距按原位保留，禁止镜像、替字、改色或跨缝续花。',
+      p.version >= 33 && stillLifeFidelity,
       /菱纹|格纹|格子|格呢|plaid|check(?:ed)?/iu.test(product) && '格纹沿原有裁片走向。',
       /条纹|条带|罗纹|stripe|ribbing/iu.test(product) && '若有条纹，逐处核对原有顺序、方向和宽度。',
       logo,
@@ -1482,7 +1535,32 @@ export function garmentPhotoInstructions(
         '先找选区中央实际可见的针路。若有透花或花纹条带，保留它相对画幅的宽度、位置和上下端点，带子两旁仍是原来的织面。',
       frame.locked && '沿用原片机位和朝向。',
       '只整理框内织物起伏，以柔和掠射光拍出线迹和真实厚度。保留色泽、纹理方向与边缘形状，避免拉伸或镜像。画幅不同时仅微调边缘的同质布面。' +
-        '选区外的结构不入镜，边界处原本只有局部的就保持局部。不要补针、续花、添加部件或画出选框。人物、配饰与街景不入镜。',
+        '选区外的结构不入镜，边界处原本只有局部的就保持局部。不要补针、续花、添加部件或画出选框。人物、配饰与街景不入镜。' +
+        (p.version >= 33 ? strictMacroBoundary : ''),
+      facts.length && '商品资料仅限定商品身份，' + JSON.stringify(facts),
+      description && '共同要求仅在框内适用，保留用户限制。' + JSON.stringify(description),
+      logo,
+      safety,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return { text, observedFront: false };
+  }
+  if (p.version >= 33 && frame.macro && !frame.focus && p.inputs[frame.index]?.view === 'detail') {
+    const text = [
+      '单幅服装微距摄影，' +
+        slot.aspectRatio +
+        '，' +
+        slot.resolution +
+        '。以第' +
+        (frame.index + 1) +
+        '张实拍局部为唯一取景依据。保持四边的截断位置、可见部件的数量和相对大小，固定拍摄距离，不能根据整件商品的描述把框外部件补入画面。',
+      face,
+      edit && '本张选区内的要求，' + JSON.stringify(edit),
+      frame.locked && '沿用原片机位和朝向。',
+      '只重拍清楚的局部，整理原局部织物起伏，以柔和掠射光拍出车线和真实厚度，允许其余部分出框。保留色泽、纹理方向与边缘形状，避免拉伸或镜像。' +
+        strictMacroBoundary +
+        '不补织纹、针数或标签，不要补针、续花、添加部件或画出选框。',
       facts.length && '商品资料仅限定商品身份，' + JSON.stringify(facts),
       description && '共同要求仅在框内适用，保留用户限制。' + JSON.stringify(description),
       logo,
@@ -1683,7 +1761,20 @@ export function garmentPhotoInstructions(
         : '按新机位重建布料的受力、转折和光影，不直接粘贴原照片。只消除拍摄造成的歪斜与杂乱折痕，保留设计褶和做旧。'),
     current &&
       frame.macro &&
-      '只重拍清楚的局部，保持纹理方向、比例与原来的磨损痕迹。不把被挡住或失焦的缝线、扣件和标识补全。',
+      '只重拍清楚的局部，保持纹理方向、比例与原来的磨损痕迹。不把被挡住或失焦的缝线、扣件和标识补全。' +
+        (p.version >= 33 ? strictMacroBoundary : ''),
+    p.version >= 33 &&
+      !frame.cutout &&
+      !frame.macro &&
+      (frame.view === 'auto' || frame.view === 'worn') &&
+      '未确认前后方向，已降级为仅按实拍可见面取景，禁止推定或翻转向未拍面。',
+    p.version >= 33 &&
+      !front &&
+      !frame.cutout &&
+      !frame.macro &&
+      !frame.locked &&
+      (frame.worn || frame.view === 'auto') &&
+      (onModel ? modelFidelity : stillLifeFidelity),
     current &&
       !front &&
       !frame.cutout &&

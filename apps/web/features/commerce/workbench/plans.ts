@@ -19,6 +19,7 @@ import {
   productSetPlan,
   productOrientation,
   isGuidedNightEdition,
+  isNightEdition,
   studioBase,
   commerceImageInputs,
   compileCommerceSlot,
@@ -608,9 +609,7 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
           // Only a changed variant or a different primary leaves its recipe.
           isGuidedNightEdition(previous?.styling) && (!sameSubject || variant !== previous.variant)
           ? 17
-          : isGuidedNightEdition(previous?.styling) && set.mode !== 'compact'
-            ? 19
-            : previous?.styling;
+          : previous?.styling;
     plan.editor.direction = {
       groupId: root.key,
       family: draft.family,
@@ -689,6 +688,34 @@ export function buildPlan(draft: Form, order?: PackageOrderView): CommercePlan {
       if (previous?.footwearPose || (fresh && /鞋|靴|\b(?:shoe|boot|sneaker)s?\b/iu.test(evidence)))
         direction.footwearPose = 1;
     }
+    const paidNightCover = draft.previousPlan?.slots?.[0]?.shoot;
+    const preservePaidNightCover =
+      paidNightCover &&
+      previous &&
+      isNightEdition(previous.styling) &&
+      sameSubject &&
+      previous.variant === variant &&
+      direction.creativeMain &&
+      direction.keepMood &&
+      inputs.length === 1 &&
+      !direction.edited.includes(plan.slots[0]!.id) &&
+      direction.override?.[plan.slots[0]!.id] === undefined &&
+      !plan.brief.description?.trim() &&
+      !plan.brief.visualStrategy?.trim() &&
+      !plan.brief.facts?.trim() &&
+      !plan.brief.sellingPoints?.trim() &&
+      !plan.slots[0]?.instruction.trim() &&
+      plan.slots[0]?.referenceIds.length === 1 &&
+      plan.slots[0]?.referenceIds[0] === products[0];
+    if (preservePaidNightCover) plan.slots[0]!.shoot = paidNightCover;
+    if (
+      preservePaidNightCover &&
+      originalPlan?.slots?.length === 3 &&
+      plan.slots.length === 5 &&
+      !direction.edited.includes(plan.slots[2]!.id) &&
+      direction.override?.[plan.slots[2]!.id] === undefined
+    )
+      plan.slots[2]!.shoot = originalPlan.slots[2]!.shoot;
     plan.slots.forEach((slot, i) => {
       slot.shoot = planShot(plan, slot, i);
     });

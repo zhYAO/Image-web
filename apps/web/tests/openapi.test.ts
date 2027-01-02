@@ -60,11 +60,12 @@ describe('OpenAPI document', () => {
     expect(paths['/api/creative-tasks/observe']?.post?.description).toContain('X-ZImage-Adjacent-Rooms');
     expect(task).toContain('complete to confirm both');
     expect(task).toContain('1056x1408');
-    expect(task).toContain('v24, v25, v26, v27, v28, v29, v30, v31 and v32 3:4 1K');
+    expect(task).toContain('v24, v25, v26, v27, v28, v29, v30, v31, v32 and v33 3:4 1K');
     expect(task).toContain('buttonRow');
-    expect(task).toContain('A new garment retouch preview requires v32.');
+    expect(task).toContain('A new garment retouch preview requires v33.');
     expect(task).not.toContain('preview requires v21.');
     expect(paths['/api/creative-tasks/{id}/download']?.post?.description).toContain('check expiry again');
+    expect(paths['/api/creative-tasks/{id}/download']?.post?.description).toContain('X-ZImage-Delivery-Source');
   });
 
   it('publishes every Phase 1 application route with unique operation ids', () => {
